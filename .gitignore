@@ -1,0 +1,27 @@
+# Build outputs
+/build/
+/*.exe
+*.test
+*.out
+*.prof
+*.pprof
+coverage.*
+
+# Local save data (normally written to the user config dir; never commit a stray copy)
+nightkeeper_profile.json
+
+# Python caches from design/art scripts
+__pycache__/
+*.pyc
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+
+# Local environment files
+.env
+*.local
