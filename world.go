@@ -1,0 +1,967 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+)
+
+const (
+	stepTime = 1.0 / 60.0
+
+	canvasW = 1280.0
+	canvasH = 720.0
+
+	arenaCX = 640.0
+	arenaCY = 400.0
+	arenaRX = 540.0
+	arenaRY = 275.0
+
+	playerRadius     = 18.0
+	playerSpeed      = 240.0
+	dashDuration     = 0.18
+	dashDistance     = 170.0
+	dashTailInvuln   = 0.08
+	baseDashCooldown = 1.8
+	comboGrace       = 0.45
+	hurtInvuln       = 0.75
+	burstInvuln      = 0.5
+
+	stageClearHealFrac = 0.30
+	energyPerEnemyHit  = 7
+	energyPerKill      = 5
+	energyPerCut       = 4
+)
+
+var playerSpawn = vec{x: 640, y: 520}
+
+type vec struct{ x, y float64 }
+
+func (a vec) add(b vec) vec       { return vec{a.x + b.x, a.y + b.y} }
+func (a vec) sub(b vec) vec       { return vec{a.x - b.x, a.y - b.y} }
+func (a vec) scale(s float64) vec { return vec{a.x * s, a.y * s} }
+func (a vec) len() float64        { return math.Hypot(a.x, a.y) }
+func (a vec) norm() vec {
+	if l := a.len(); l > 1e-9 {
+		return vec{a.x / l, a.y / l}
+	}
+	return vec{}
+}
+func (a vec) dot(b vec) float64 { return a.x*b.x + a.y*b.y }
+
+func lerpVec(a, b vec, t float64) vec {
+	return vec{a.x + (b.x-a.x)*t, a.y + (b.y-a.y)*t}
+}
+
+func aimAt(from, to, fallback vec) vec {
+	if d := to.sub(from).norm(); d.len() > 0 {
+		return d
+	}
+	if f := fallback.norm(); f.len() > 0 {
+		return f
+	}
+	return vec{1, 0}
+}
+
+func clampArena(p vec) vec {
+	dx := (p.x - arenaCX) / arenaRX
+	dy := (p.y - arenaCY) / arenaRY
+	q := dx*dx + dy*dy
+	if q <= 1 {
+		return p
+	}
+	k := 1 / math.Sqrt(q)
+	return vec{arenaCX + (p.x-arenaCX)*k, arenaCY + (p.y-arenaCY)*k}
+}
+
+func arenaSpawn(angle, inset float64) vec {
+	return vec{
+		arenaCX + (arenaRX-inset)*math.Cos(angle),
+		arenaCY + (arenaRY-inset)*math.Sin(angle),
+	}
+}
+
+func insideArena(p vec) bool {
+	dx := (p.x - arenaCX) / arenaRX
+	dy := (p.y - arenaCY) / arenaRY
+	return dx*dx+dy*dy <= 1
+}
+
+type gameState int
+
+const (
+	stateTitle gameState = iota
+	stateSetup
+	stateIntro
+	stateBattle
+	stateStageClear
+	stateUpgrade
+	stateVictory
+	stateDefeat
+)
+
+type soundEvent int
+
+const (
+	evSlash1 soundEvent = iota
+	evSlash2
+	evSlash3
+	evHit
+	evHeavyHit
+	evCut
+	evKill
+	evDash
+	evHurt
+	evBurst
+	evReady
+	evStageClear
+	evChoose
+	evBossPhase
+	evVictory
+	evDefeat
+	evQte
+	evSlow
+	evBow
+	evCrossbow
+	evCast
+	evChakram
+	evMenu
+)
+
+type stepInput struct {
+	move         vec
+	attackHeld   bool
+	attackDir    vec
+	dashPressed  bool
+	burstPressed bool
+}
+
+type player struct {
+	pos, prev, facing vec
+	hp, maxHP         int
+
+	attackTimer   float64
+	attackElapsed float64
+	attackTotal   float64
+	attackStep    int
+	attackDir     vec
+	attackFired   bool
+	comboTimer    float64
+	comboIndex    int
+
+	attackHitEnemies map[int]struct{}
+	attackHitProjs   map[int]struct{}
+
+	dashTimer      float64
+	dashCooldown   float64
+	dashInvuln     float64
+	dashDir        vec
+	dashTrailTimer float64
+	dashSpent      bool
+
+	invuln    float64
+	hurtFlash float64
+	energy    int
+}
+
+func freshPlayer(hero heroKind) player {
+	hp := baseMaxHP + heroDefs[hero].maxHPBonus
+	return player{
+		pos: playerSpawn, prev: playerSpawn, facing: vec{0, -1},
+		hp: hp, maxHP: hp,
+	}
+}
+
+type stageSummary struct {
+	stage int
+	time  float64
+	kills int
+	qtes  int
+	hits  int
+}
+
+type world struct {
+	rng       *rand.Rand
+	combatRng *rand.Rand
+	seed      uint64
+	loadout   loadout
+
+	statsKey   statsCacheKey
+	statsValue combatStats
+	statsValid bool
+
+	state  gameState
+	paused bool
+	stage  int
+	wave   int
+
+	waveBreak     float64
+	spawnQueue    []enemyKind
+	pending       []pendingSpawn
+	spawnCooldown float64
+	spawnAngle    float64
+
+	player      player
+	enemies     []enemy
+	projectiles []projectile
+	hazards     []hazard
+	nextEnemyID int
+	nextProjID  int
+
+	// projDead is scratch storage for stepProjectiles, reused each frame.
+	projDead []bool
+
+	choices []upgradeKind
+	levels  [upgradeCount]int
+
+	runTime        float64
+	stageTime      float64
+	kills          int
+	stageKills     int
+	stageQtes      int
+	stageHits      int
+	retries        int
+	attempts       int
+	lastSlowDur    float64
+	lastSlowAmount float64
+	stageSummaries []stageSummary
+	events         []soundEvent
+
+	particles  []particle
+	popups     []popup
+	shockwaves []shockwave
+	trails     []trailFX
+	impacts    []impactFX
+	arcGhosts  []arcGhost
+	bursts     []burstFX
+
+	banner     string
+	bannerTime float64
+	bannerMax  float64
+	qteFlash   float64
+	shake      float64
+	hitstop    int
+	kick       vec
+	kickTime   float64
+
+	bossDefeated bool
+	bossStarted  bool
+
+	// lastRollCrit only tags the next visual feedback with a critical hit. It is
+	// written by rollDamage after the combat RNG has already been consumed.
+	lastRollCrit bool
+}
+
+func newWorld(seed uint64) *world {
+	l := defaultLoadout()
+	w := &world{
+		rng:     rand.New(rand.NewPCG(seed, seed^0xa0761d6478bd642f)),
+		seed:    seed,
+		loadout: l,
+		state:   stateTitle,
+		player:  freshPlayer(l.hero),
+		events:  make([]soundEvent, 0, 24),
+	}
+	w.resetCombatRng()
+	return w
+}
+
+func (w *world) resetCombatRng() {
+	w.combatRng = rand.New(rand.NewPCG(w.seed^0x9e3779b97f4a7c15, w.seed^0xd1b54a32d192ed03))
+}
+
+func (w *world) currentStage() *stageDef { return &stageDefs[w.stage] }
+
+func (w *world) waveCount() int { return len(stageDefs[w.stage].waves) }
+
+func (w *world) clearBattlefield() {
+	// Truncate instead of dropping the backing arrays so starting another
+	// stage or retrying a battle reuses the capacity already paid for.
+	clear(w.enemies)
+	w.enemies = w.enemies[:0]
+	clear(w.projectiles)
+	w.projectiles = w.projectiles[:0]
+	clear(w.hazards)
+	w.hazards = w.hazards[:0]
+	w.pending = w.pending[:0]
+	w.spawnQueue = w.spawnQueue[:0]
+	clear(w.particles)
+	w.particles = w.particles[:0]
+	clear(w.popups)
+	w.popups = w.popups[:0]
+	w.shockwaves = w.shockwaves[:0]
+	w.trails = w.trails[:0]
+	w.impacts = w.impacts[:0]
+	w.arcGhosts = w.arcGhosts[:0]
+	w.bursts = w.bursts[:0]
+	w.waveBreak = 0
+	w.spawnCooldown = 0
+	w.banner = ""
+	w.bannerTime = 0
+	w.bannerMax = 0
+	w.qteFlash = 0
+	w.shake = 0
+	w.hitstop = 0
+	w.kick = vec{}
+	w.kickTime = 0
+	w.bossDefeated = false
+	w.bossStarted = false
+}
+
+// resetRun clears every trace of the previous run, including rune levels.
+// The loadout itself is kept so retries and "再战" remember it.
+func (w *world) resetRun() {
+	w.clearBattlefield()
+	w.player = freshPlayer(w.loadout.hero)
+	w.levels = [upgradeCount]int{}
+	w.choices = nil
+	w.stage = 0
+	w.wave = 0
+	w.runTime = 0
+	w.stageTime = 0
+	w.kills = 0
+	w.stageKills = 0
+	w.stageQtes = 0
+	w.stageHits = 0
+	w.retries = 0
+	w.attempts = 0
+	w.lastSlowDur = 0
+	w.lastSlowAmount = 0
+	w.stageSummaries = nil
+	w.paused = false
+	w.nextEnemyID = 0
+	w.nextProjID = 0
+	w.resetCombatRng()
+}
+
+// grantStartingRunes applies the four loadout runes at level 1 and refreshes
+// the keeper's health so starting runes such as 铁骨 take effect from the very
+// first battle. Called only when a new run begins; leaving a run keeps the
+// cleared levels from resetRun.
+func (w *world) grantStartingRunes() {
+	for _, kind := range w.loadout.skills {
+		if kind >= 0 && kind < upgradeCount {
+			w.levels[kind] = 1
+		}
+	}
+	w.player.maxHP = w.stats().maxHP
+	w.player.hp = w.player.maxHP
+}
+
+func (w *world) setupValid() bool { return w.loadout.valid() }
+
+// EnterSetup opens the loadout screen, keeping the last chosen loadout.
+func (w *world) EnterSetup() {
+	if w.state != stateTitle && w.state != stateSetup {
+		return
+	}
+	if !w.loadout.valid() {
+		w.loadout = defaultLoadout()
+	}
+	w.paused = false
+	w.choices = nil
+	w.state = stateSetup
+}
+
+// ToggleSetupSkill adds/removes a rune while respecting the four-rune limit.
+// It returns true when the selection changed.
+func (w *world) ToggleSetupSkill(kind upgradeKind) bool {
+	if w.state != stateSetup || kind < 0 || kind >= upgradeCount {
+		return false
+	}
+	for i, k := range w.loadout.skills {
+		if k == kind {
+			w.loadout.skills = append(w.loadout.skills[:i], w.loadout.skills[i+1:]...)
+			return true
+		}
+	}
+	if len(w.loadout.skills) >= 4 {
+		return false
+	}
+	w.loadout.skills = append(w.loadout.skills, kind)
+	return true
+}
+
+// SetSetupSkill replaces one rune slot while keeping the four-rune loadout
+// distinct. Cycling controls use this so the loadout is never left incomplete.
+func (w *world) SetSetupSkill(slot int, kind upgradeKind) bool {
+	if w.state != stateSetup || !w.setupValid() || slot < 0 || slot >= len(w.loadout.skills) {
+		return false
+	}
+	if kind < 0 || kind >= upgradeCount {
+		return false
+	}
+	for i, k := range w.loadout.skills {
+		if i != slot && k == kind {
+			return false
+		}
+	}
+	if w.loadout.skills[slot] == kind {
+		return false
+	}
+	w.loadout.skills[slot] = kind
+	return true
+}
+
+func (w *world) NewRun() {
+	if !w.loadout.valid() {
+		w.loadout = defaultLoadout()
+	}
+	w.resetRun()
+	w.grantStartingRunes()
+	w.state = stateIntro
+}
+
+// StartRun begins a run from the loadout screen. A valid loadout requires
+// exactly four distinct runes.
+func (w *world) StartRun() bool {
+	if w.state != stateSetup || !w.setupValid() {
+		return false
+	}
+	w.NewRun()
+	return true
+}
+
+func (w *world) ReturnToSetup() {
+	w.resetRun()
+	w.state = stateSetup
+}
+
+func (w *world) ToTitle() {
+	w.resetRun()
+	w.state = stateTitle
+}
+
+// prepareStage places the keeper at the start of a stage and clears transient
+// action state. It keeps rune levels and, unless fullHeal is set, current health.
+func (w *world) prepareStage(fullHeal bool) {
+	p := &w.player
+	p.pos = playerSpawn
+	p.prev = playerSpawn
+	p.facing = vec{0, -1}
+	p.attackTimer = 0
+	p.attackElapsed = 0
+	p.attackTotal = 0
+	p.attackStep = 0
+	p.attackDir = vec{}
+	p.attackFired = false
+	p.comboTimer = 0
+	p.comboIndex = 0
+	p.dashTimer = 0
+	p.dashTrailTimer = 0
+	p.dashCooldown = 0
+	p.dashInvuln = 0
+	p.dashDir = vec{}
+	p.dashSpent = false
+	p.invuln = 0
+	p.hurtFlash = 0
+	p.energy = 0
+	if p.attackHitEnemies != nil {
+		clear(p.attackHitEnemies)
+	}
+	if p.attackHitProjs != nil {
+		clear(p.attackHitProjs)
+	}
+	p.maxHP = w.stats().maxHP
+	if fullHeal {
+		p.hp = p.maxHP
+	}
+	p.hp = min(p.hp, p.maxHP)
+}
+
+func (w *world) BeginBattle() {
+	if w.state != stateIntro {
+		return
+	}
+	w.clearBattlefield()
+	w.prepareStage(false)
+	w.paused = false
+	w.attempts++
+	w.stageTime = 0
+	w.stageKills = 0
+	w.stageQtes = 0
+	w.stageHits = 0
+	w.state = stateBattle
+	w.startWave(0)
+}
+
+// RetryStage restarts the current stage after a defeat or from the pause menu.
+// Runes are kept, current health is restored, and transient battle state resets.
+func (w *world) RetryStage() {
+	if w.state != stateDefeat && !(w.state == stateBattle && w.paused) {
+		return
+	}
+	w.clearBattlefield()
+	w.prepareStage(true)
+	w.retries++
+	w.attempts++
+	w.paused = false
+	w.stageTime = 0
+	w.stageKills = 0
+	w.stageQtes = 0
+	w.stageHits = 0
+	w.state = stateBattle
+	w.startWave(0)
+	w.showBanner("重新点灯 · "+waveLabel(stageDefs[w.stage].waves[0], 0), 1.8)
+}
+
+func (w *world) TogglePause() {
+	if w.state != stateBattle {
+		return
+	}
+	w.paused = !w.paused
+}
+
+func (w *world) startWave(index int) {
+	st := &stageDefs[w.stage]
+	if index < 0 || index >= len(st.waves) {
+		return
+	}
+	wd := st.waves[index]
+	w.wave = index
+	w.waveBreak = 0
+	w.spawnQueue = waveOrder(wd)
+	w.spawnCooldown = 0
+	w.spawnAngle = w.rng.Float64() * 2 * math.Pi
+	w.bossStarted = false
+	w.showBanner(waveLabel(wd, index), 1.6)
+}
+
+// pickUpgrades draws up to three distinct runes that are not yet at max level
+// from all runes in the game. Starting runes enter a run at level 1, so the
+// first draft can either upgrade one of them to level 2 or grant a new rune.
+func (w *world) pickUpgrades() []upgradeKind {
+	perm := w.rng.Perm(int(upgradeCount))
+	out := make([]upgradeKind, 0, 3)
+	for _, i := range perm {
+		kind := upgradeKind(i)
+		if w.levels[kind] < maxUpgradeLevel {
+			out = append(out, kind)
+			if len(out) == 3 {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (w *world) ChooseUpgrade(choice int) {
+	if w.state != stateUpgrade || choice < 0 || choice >= len(w.choices) {
+		return
+	}
+	kind := w.choices[choice]
+	oldMax := w.player.maxHP
+	w.levels[kind]++
+	if kind == upHealth {
+		newMax := w.stats().maxHP
+		increase := newMax - oldMax
+		w.player.maxHP = newMax
+		w.player.hp = min(newMax, w.player.hp+increase)
+	}
+	w.events = append(w.events, evChoose)
+	w.advanceStage()
+}
+
+// advanceStage enters the intro for the next stage after an upgrade choice.
+func (w *world) advanceStage() {
+	if w.stage+1 >= len(stageDefs) {
+		return
+	}
+	w.choices = nil
+	w.stage++
+	w.clearBattlefield()
+	w.prepareStage(false)
+	w.paused = false
+	w.state = stateIntro
+}
+
+// finishStage ends the battle and captures a per-stage summary. Every stage,
+// including the final one, stops on the stage-clear screen until confirmed.
+func (w *world) finishStage() {
+	if w.state != stateBattle {
+		return
+	}
+	w.stageSummaries = append(w.stageSummaries, stageSummary{
+		stage: w.stage,
+		time:  w.stageTime,
+		kills: w.stageKills,
+		qtes:  w.stageQtes,
+		hits:  w.stageHits,
+	})
+	w.cancelPlayerAttack(&w.player)
+	heal := int(math.Ceil(float64(w.player.maxHP) * stageClearHealFrac))
+	w.player.hp = min(w.player.maxHP, w.player.hp+heal)
+	w.paused = false
+	w.state = stateStageClear
+	w.clearBattlefield()
+	w.events = append(w.events, evStageClear)
+}
+
+// ContinueStageClear leaves the stage-pass panel. The final stage goes to the
+// run summary; earlier stages open the rune draft (or skip it if all maxed).
+func (w *world) ContinueStageClear() {
+	if w.state != stateStageClear {
+		return
+	}
+	if w.stage+1 >= len(stageDefs) {
+		w.state = stateVictory
+		w.paused = false
+		w.events = append(w.events, evVictory)
+		return
+	}
+	w.choices = w.pickUpgrades()
+	if len(w.choices) == 0 {
+		w.advanceStage()
+		return
+	}
+	w.paused = false
+	w.state = stateUpgrade
+}
+
+func (w *world) beginHitstop(steps int) {
+	w.hitstop = max(w.hitstop, steps)
+}
+
+// gainEnergy adds lantern charge after the hero/rune multiplier and fires a
+// ready cue when the meter first fills.
+func (w *world) gainEnergy(n int) {
+	if n <= 0 {
+		return
+	}
+	n = max(1, int(math.Round(float64(n)*w.stats().energyMul)))
+	p := &w.player
+	before := p.energy
+	p.energy = min(energyMax, before+n)
+	if before < energyMax && p.energy >= energyMax {
+		w.events = append(w.events, evReady)
+	}
+}
+
+// addKick applies a short directional camera nudge along a blow.
+func (w *world) addKick(dir vec, amount float64) {
+	if dir = dir.norm(); dir.len() < 1e-9 {
+		dir = vec{1, 0}
+	}
+	w.kick = w.kick.add(dir.scale(amount))
+	if l := w.kick.len(); l > 11 {
+		w.kick = w.kick.scale(11 / l)
+	}
+	w.kickTime = 0.22
+}
+
+// Step advances one fixed 60 Hz step. It reports whether the battle is still
+// live, which callers use to decide whether to interpolate movement.
+func (w *world) Step(in stepInput) bool {
+	if w.state != stateBattle || w.paused {
+		return false
+	}
+	if w.hitstop > 0 {
+		w.hitstop--
+		return true
+	}
+	dt := stepTime
+	w.runTime += dt
+	w.stageTime += dt
+
+	w.stepPlayer(in, dt)
+	if w.bossDefeated {
+		w.finishStage()
+		return false
+	}
+
+	w.stepSpawns(dt)
+	w.stepEnemies(dt)
+	if w.state != stateBattle {
+		return false
+	}
+	if w.bossDefeated {
+		w.finishStage()
+		return false
+	}
+	w.stepHazards(dt)
+	if w.state != stateBattle {
+		return false
+	}
+	if w.noEnemiesLeft() {
+		w.projectiles = nil
+	}
+	w.stepProjectiles(dt)
+	if w.state != stateBattle {
+		return false
+	}
+	w.stepFX(dt)
+	w.progress()
+	return w.state == stateBattle
+}
+
+func (w *world) noEnemiesLeft() bool {
+	if len(w.spawnQueue) > 0 || len(w.pending) > 0 {
+		return false
+	}
+	for i := range w.enemies {
+		if w.enemies[i].hp > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *world) progress() {
+	if w.waveBreak > 0 {
+		w.waveBreak -= stepTime
+		if w.waveBreak <= 0 {
+			w.waveBreak = 0
+			if w.wave+1 < w.waveCount() {
+				w.startWave(w.wave + 1)
+			}
+		}
+		return
+	}
+	if !w.noEnemiesLeft() {
+		return
+	}
+	if w.wave+1 < w.waveCount() {
+		w.waveBreak = 1.0
+		w.projectiles = nil
+		w.showBanner("妖气又起…", 1.0)
+		return
+	}
+	w.finishStage()
+}
+
+func (w *world) cancelPlayerAttack(p *player) {
+	p.attackTimer = 0
+	p.attackElapsed = 0
+	p.attackTotal = 0
+	p.attackStep = 0
+	p.attackFired = false
+	p.comboTimer = 0
+	p.comboIndex = 0
+	if p.attackHitEnemies != nil {
+		clear(p.attackHitEnemies)
+	}
+	if p.attackHitProjs != nil {
+		clear(p.attackHitProjs)
+	}
+}
+
+func (w *world) wardenGuarding(e *enemy) bool {
+	return e.kind == kindWarden && e.stun <= 0 && e.guardBreak <= 0
+}
+
+// hitFeedback carries presentation-only hit flavour (currently whether the
+// damage roll was a critical). It never changes damage, knockback or RNG use.
+type hitFeedback struct {
+	crit bool
+}
+
+func (w *world) hitEnemy(e *enemy, dmg int, dir vec, knock, stun float64, interrupt, gainHitEnergy bool) {
+	w.hitEnemyWithFeedback(e, dmg, dir, knock, stun, interrupt, gainHitEnergy, hitFeedback{})
+}
+
+func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun float64, interrupt, gainHitEnergy bool, feedback hitFeedback) {
+	if e == nil || e.hp <= 0 {
+		return
+	}
+	if e.kind == kindBoss && e.action == actPhaseShift {
+		return
+	}
+	blocked := false
+	if w.wardenGuarding(e) {
+		// e.dir is the warden's guarded front. A frontal hit is cut to 35%.
+		if w.player.pos.sub(e.pos).norm().dot(e.dir) > 0.35 {
+			dmg = max(1, int(math.Ceil(float64(dmg)*0.35)))
+			blocked = true
+			w.addPopup(vec{e.pos.x, e.pos.y - e.radius - 44}, "格挡", popCyan)
+		}
+	}
+	e.hp -= dmg
+	e.flash = max(e.flash, 0.15)
+	if gainHitEnergy {
+		w.gainEnergy(energyPerEnemyHit)
+	}
+	col := popGold
+	sparkCol := fxGold
+	if e.kind == kindBoss {
+		col = popCream
+		sparkCol = fxCream
+	} else if blocked {
+		col = popCyan
+	}
+	style := popupPlain
+	if e.hp <= 0 {
+		style = popupKill
+	} else if feedback.crit {
+		style = popupCrit
+	}
+	w.addPopupStyled(vec{e.pos.x, e.pos.y - e.radius - 26}, fmt.Sprintf("%d", dmg), col, style)
+	w.addDirectedParticles(e.pos, dir, fxGold, 3, 170, 0.7, 3)
+	w.addSparks(e.pos, dir, sparkCol, 5, 440, 1.0, 21)
+	w.addEmbers(e.pos, sparkCol, 2, 85, 2.8)
+	w.addImpact(e.pos, dir, feedback.crit, sparkCol)
+	w.addKick(dir, 1.9)
+	w.events = append(w.events, evHit)
+
+	if e.hp <= 0 {
+		w.killEnemy(e)
+		return
+	}
+
+	if e.kind == kindBoss {
+		if e.phase == 1 && e.hp*2 <= e.maxHP {
+			w.enterBossPhaseTwo(e)
+		}
+		return
+	}
+
+	if stun > 0 {
+		e.stun = max(e.stun, stun)
+	}
+	if e.kind == kindWarden && (stun > 0 || interrupt) {
+		e.guardBreak = max(e.guardBreak, 1.0+e.stun)
+	}
+	if interrupt {
+		switch e.kind {
+		case kindMoth:
+			if e.action == actWindup {
+				e.action = actChase
+				e.actionTimer = 0
+				e.cooldown = max(e.cooldown, 0.8)
+			}
+		case kindStone:
+			if e.action == actTelegraph || e.action == actCharge {
+				e.cancelAttack()
+				e.action = actRest
+				e.actionTimer = 0.8
+			}
+		case kindCrow:
+			if e.action == actTelegraph || e.action == actCharge {
+				e.cancelAttack()
+				e.action = actRest
+				e.actionTimer = 0.65
+			}
+		case kindWarden:
+			if e.action == actTelegraph || e.action == actBash {
+				e.cancelAttack()
+				e.action = actRest
+				e.actionTimer = 0.75
+				e.dir = vec{}
+				e.guardBreak = max(e.guardBreak, 1.2+e.stun)
+			}
+		case kindImp:
+			if e.action == actWindup {
+				e.action = actChase
+				e.actionTimer = 0
+				e.cooldown = max(e.cooldown, 0.8)
+			}
+		}
+	}
+	lightKnock := e.kind == kindMist || e.kind == kindPaper || e.kind == kindPaperlet ||
+		e.kind == kindCrow || e.kind == kindImp || e.kind == kindMoth
+	if knock > 0 && (interrupt || lightKnock) {
+		e.knockDir = aimAt(w.player.pos, e.pos, dir)
+		e.knockLeft = knock
+		e.knockTime = max(0.10, stun)
+	}
+}
+
+func (w *world) killEnemy(e *enemy) {
+	e.hp = 0
+	w.kills++
+	w.stageKills++
+	if heal := w.stats().killHeal; heal > 0 {
+		w.player.hp = min(w.player.maxHP, w.player.hp+heal)
+	}
+	w.gainEnergy(energyPerKill)
+	w.events = append(w.events, evKill)
+	col := fxMist
+	switch e.kind {
+	case kindMoth, kindImp:
+		col = fxViolet
+	case kindStone, kindWarden, kindPaper, kindPaperlet:
+		col = fxGold
+	case kindBoss:
+		col = fxGold
+	}
+	w.addParticles(e.pos, col, 14, 260, 5)
+	if e.kind == kindBoss {
+		w.bossDefeated = true
+		w.addParticles(e.pos, fxCyan, 26, 380, 6)
+		w.addParticles(e.pos, fxViolet, 20, 320, 6)
+		w.addImpact(e.pos, vec{1, 0.2}, true, fxGold)
+		w.addImpact(e.pos, vec{-0.2, 1}, true, fxCream)
+		w.addBurstFX(e.pos, 290, 0.85, fxGold)
+		w.addSparks(e.pos, vec{1, 0}, fxCream, 24, 720, math.Pi, 34)
+		w.addEmbers(e.pos, fxCream, 18, 150, 4)
+		w.addShockwave(e.pos, 300, 0.7, fxGold)
+		w.addShockwave(e.pos, 420, 0.9, fxCream)
+		w.shake = max(w.shake, 22)
+		w.beginHitstop(5)
+		w.events = append(w.events, evBossPhase)
+	} else {
+		dir := aimAt(w.player.pos, e.pos, vec{1, 0})
+		w.addShockwave(e.pos, 64, 0.26, col)
+		w.addImpact(e.pos, dir, false, fxWhite)
+		w.addSparks(e.pos, dir, col, 7, 450, math.Pi, 21)
+		w.addEmbers(e.pos, col, 4, 90, 2.9)
+		w.beginHitstop(2)
+		w.shake = max(w.shake, 4)
+		if e.kind == kindPaper {
+			w.spawnPaperlets(e.pos)
+		}
+	}
+}
+
+func (w *world) hurtPlayer(dmg int, src vec) bool {
+	p := &w.player
+	if w.state != stateBattle || p.hp <= 0 {
+		return false
+	}
+	if p.invuln > 0 || p.dashInvuln > 0 || p.dashTimer > 0 {
+		return false
+	}
+	dmg = max(1, int(math.Round(float64(dmg)*w.stats().damageTakenMul)))
+	p.hp = max(0, p.hp-dmg)
+	p.invuln = hurtInvuln
+	p.hurtFlash = 0.25
+	w.stageHits++
+	w.shake = max(w.shake, 9)
+	away := aimAt(src, p.pos, vec{0, 1})
+	w.addPopup(vec{p.pos.x, p.pos.y - 52}, fmt.Sprintf("-%d", dmg), popRed)
+	w.addParticles(p.pos, fxRed, 8, 200, 4)
+	w.addSparks(p.pos, away, fxRed, 8, 430, 1.1, 19)
+	w.addImpact(p.pos, away, false, fxRed)
+	w.addShockwave(p.pos, 58, 0.22, fxRed)
+	w.addKick(away, 5.0)
+	w.events = append(w.events, evHurt)
+	if p.hp <= 0 {
+		w.state = stateDefeat
+		w.paused = false
+		p.attackTimer = 0
+		p.dashTimer = 0
+		w.events = append(w.events, evDefeat)
+		w.shake = max(w.shake, 16)
+		w.hitstop = 0
+	} else {
+		w.beginHitstop(2)
+	}
+	return true
+}
+
+func (w *world) nearestEnemy(from vec, maxDist float64) (vec, bool) {
+	best := maxDist
+	var at vec
+	found := false
+	for i := range w.enemies {
+		e := &w.enemies[i]
+		if e.hp <= 0 {
+			continue
+		}
+		if d := e.pos.sub(from).len(); d <= best {
+			best = d
+			at = e.pos
+			found = true
+		}
+	}
+	return at, found
+}

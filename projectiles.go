@@ -1,0 +1,282 @@
+package main
+
+import "math"
+
+type projectileShape int
+
+const (
+	projEnemyOrb projectileShape = iota
+	projArrow
+	projBolt
+	projOrb
+	projChakram
+	projSunArrow
+	projStar
+)
+
+// projectile is shared by enemy bullets and the keeper's weapons. Friendly
+// shots use hitEnemies to avoid hitting one target twice per pass; returning
+// chakrams clear that list at the turn so they can hit again on the way back.
+// A projectile only ever marks a handful of targets, so a slice scanned
+// linearly beats a map in both allocations and speed.
+type projectile struct {
+	id             int
+	pos, prev, vel vec
+	radius         float64
+	damage         int
+	life           float64
+	age            float64
+	friendly       bool
+	shape          projectileShape
+	pierce         int
+	hitEnemies     []int
+	knock, stun    float64
+	interrupt      bool
+	splashRadius   float64
+	splashFrac     float64
+	gainEnergy     bool
+	homing         bool
+	turnRate       float64
+	outTimer       float64
+	returning      bool
+	crit           bool
+}
+
+func (w *world) addFriendlyProjectile(p projectile) *projectile {
+	w.nextProjID++
+	p.id = w.nextProjID
+	p.friendly = true
+	p.prev = p.pos
+	// Most shots hit only a few targets; reserving a small list here keeps
+	// the per-frame collision pass allocation-free for the common case.
+	if p.hitEnemies == nil {
+		p.hitEnemies = make([]int, 0, 4)
+	}
+	w.projectiles = append(w.projectiles, p)
+	return &w.projectiles[len(w.projectiles)-1]
+}
+
+// hasHit reports whether this projectile already damaged the enemy with the
+// given id during its current pass.
+func (pr *projectile) hasHit(enemyID int) bool {
+	for _, id := range pr.hitEnemies {
+		if id == enemyID {
+			return true
+		}
+	}
+	return false
+}
+
+// markHit records an enemy id as damaged during the current pass.
+func (pr *projectile) markHit(enemyID int) {
+	pr.hitEnemies = append(pr.hitEnemies, enemyID)
+}
+
+func turnToward(v, desired vec, maxAngle float64) vec {
+	speed := v.len()
+	if speed < 1e-9 || desired.len() < 1e-9 || maxAngle <= 0 {
+		return v
+	}
+	a := math.Atan2(v.y, v.x)
+	b := math.Atan2(desired.y, desired.x)
+	d := math.Mod(b-a+3*math.Pi, 2*math.Pi) - math.Pi
+	d = max(-maxAngle, min(maxAngle, d))
+	ang := a + d
+	return vec{math.Cos(ang) * speed, math.Sin(ang) * speed}
+}
+
+func (w *world) stepProjectiles(dt float64) {
+	// 1. Advance and expire every projectile.
+	n := 0
+	for i := range w.projectiles {
+		pr := w.projectiles[i]
+		pr.prev = pr.pos
+		pr.age += dt
+		pr.life -= dt
+		if pr.friendly && pr.shape == projOrb && pr.homing && !pr.returning {
+			if at, ok := w.nearestEnemy(pr.pos, 900); ok {
+				pr.vel = turnToward(pr.vel, aimAt(pr.pos, at, pr.vel), pr.turnRate*dt)
+			}
+		}
+		if pr.friendly && pr.shape == projChakram {
+			if !pr.returning {
+				pr.outTimer -= dt
+				if pr.outTimer <= 0 {
+					pr.returning = true
+					pr.hitEnemies = pr.hitEnemies[:0]
+					pr.life = max(pr.life, 1.1)
+				}
+			} else {
+				toPlayer := w.player.pos.sub(pr.pos)
+				if toPlayer.len() <= 26 {
+					continue
+				}
+				pr.vel = toPlayer.norm().scale(620)
+			}
+		}
+		pr.pos = pr.pos.add(pr.vel.scale(dt))
+		if pr.life <= 0 || !insideArena(pr.pos) {
+			continue
+		}
+		w.projectiles[n] = pr
+		n++
+	}
+	clear(w.projectiles[n:])
+	w.projectiles = w.projectiles[:n]
+	if len(w.projectiles) == 0 {
+		return
+	}
+
+	// Reuse the per-world dead buffer across frames. Each frame needs a fresh
+	// all-false prefix of exactly len(w.projectiles).
+	if cap(w.projDead) < len(w.projectiles) {
+		w.projDead = make([]bool, len(w.projectiles))
+	} else {
+		w.projDead = w.projDead[:len(w.projectiles)]
+		clear(w.projDead)
+	}
+	dead := w.projDead
+
+	// 2. Friendly shots cancel enemy bullets on contact.
+	for i := range w.projectiles {
+		f := &w.projectiles[i]
+		if !f.friendly || dead[i] {
+			continue
+		}
+		for j := range w.projectiles {
+			e := &w.projectiles[j]
+			if e.friendly || dead[j] || dead[i] {
+				continue
+			}
+			if f.pos.sub(e.pos).len() < f.radius+e.radius {
+				dead[i] = true
+				dead[j] = true
+				at := lerpVec(f.pos, e.pos, 0.5)
+				w.gainEnergy(energyPerCut)
+				w.events = append(w.events, evCut)
+				w.addSparks(at, vec{0.3, -1}, fxCyan, 5, 360, 0.8, 16)
+				w.addImpact(at, vec{0.2, -1}, false, fxCyan)
+				break
+			}
+		}
+	}
+
+	// 3. Enemy bullets hurt the keeper.
+	for i := range w.projectiles {
+		pr := &w.projectiles[i]
+		if pr.friendly || dead[i] {
+			continue
+		}
+		if pr.pos.sub(w.player.pos).len() < pr.radius+playerRadius {
+			if w.hurtPlayer(pr.damage, pr.pos) {
+				dead[i] = true
+				w.addParticles(pr.pos, fxViolet, 4, 130, 3)
+			}
+		}
+		if w.state != stateBattle {
+			break
+		}
+	}
+
+	// 4. Friendly shots hit enemies, pierce, splash or boomerang back.
+	if w.state == stateBattle {
+		for i := range w.projectiles {
+			if dead[i] || !w.projectiles[i].friendly {
+				continue
+			}
+			w.resolveFriendlyProjectile(i, dead)
+			if w.state != stateBattle {
+				break
+			}
+		}
+	}
+
+	n = 0
+	for i := range w.projectiles {
+		if !dead[i] {
+			w.projectiles[n] = w.projectiles[i]
+			n++
+		}
+	}
+	clear(w.projectiles[n:])
+	w.projectiles = w.projectiles[:n]
+}
+
+func (w *world) resolveFriendlyProjectile(index int, dead []bool) {
+	pr := &w.projectiles[index]
+	for ei := 0; ei < len(w.enemies); ei++ {
+		if dead[index] {
+			return
+		}
+		e := &w.enemies[ei]
+		if e.hp <= 0 {
+			continue
+		}
+		if pr.hasHit(e.id) {
+			continue
+		}
+		if pr.pos.sub(e.pos).len() >= pr.radius+e.radius {
+			continue
+		}
+		pr.markHit(e.id)
+		dir := aimAt(w.player.pos, e.pos, pr.vel.norm())
+		center := e.pos
+		dmg := pr.damage
+		splashRadius := pr.splashRadius
+		splashDamage := max(1, int(math.Round(float64(dmg)*pr.splashFrac)))
+		w.hitEnemyWithFeedback(e, dmg, dir, pr.knock, pr.stun, pr.interrupt, pr.gainEnergy, hitFeedback{crit: pr.crit})
+		w.projectileImpactFX(pr.shape, center, dir)
+		if splashRadius > 0 {
+			for si := 0; si < len(w.enemies); si++ {
+				other := &w.enemies[si]
+				if other.hp <= 0 || other.pos.sub(center).len() > splashRadius+other.radius {
+					continue
+				}
+				if pr.hasHit(other.id) {
+					continue
+				}
+				pr.markHit(other.id)
+				sdir := aimAt(center, other.pos, dir)
+				scenter := other.pos
+				w.hitEnemy(other, splashDamage, sdir, 40, 0.10, false, false)
+				w.addDirectedParticles(scenter, sdir, fxViolet, 3, 150, 0.5, 3)
+			}
+			w.addShockwave(center, splashRadius, 0.20, fxViolet)
+		}
+		if pr.pierce >= 0 {
+			if pr.pierce == 0 {
+				dead[index] = true
+				return
+			}
+			pr.pierce--
+		}
+	}
+}
+
+func (w *world) projectileImpactFX(shape projectileShape, at, dir vec) {
+	switch shape {
+	case projSunArrow:
+		w.addSparks(at, dir, fxCream, 12, 600, 1.2, 26)
+		w.addEmbers(at, fxGold, 7, 110, 3.4)
+		w.addImpact(at, dir, true, fxGold)
+		w.beginHitstop(2)
+		w.shake = max(w.shake, 8)
+	case projBolt:
+		w.addSparks(at, dir, fxGold, 7, 460, 1.0, 22)
+		w.addImpact(at, dir, true, fxGold)
+		w.beginHitstop(2)
+		w.shake = max(w.shake, 5)
+	case projStar:
+		w.addParticles(at, fxCyan, 4, 170, 3)
+		w.addDirectedParticles(at, dir, fxViolet, 3, 150, 0.6, 3)
+	case projOrb:
+		w.addParticles(at, fxViolet, 4, 160, 2.8)
+		w.addSparks(at, dir, fxViolet, 3, 300, 0.7, 16)
+	case projChakram:
+		w.addDirectedParticles(at, dir, fxGold, 3, 170, 0.6, 3)
+		w.addSparks(at, dir, fxGold, 3, 300, 0.7, 16)
+	default:
+		w.addDirectedParticles(at, dir, fxCyan, 3, 150, 0.6, 3)
+		w.addSparks(at, dir, fxCyan, 3, 300, 0.7, 15)
+	}
+}

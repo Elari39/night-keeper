@@ -1,0 +1,1548 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/egoist/mygo/ui"
+)
+
+type boxRect struct{ x, y, w, h float64 }
+
+func (b boxRect) contains(x, y float64) bool {
+	return x >= b.x && x < b.x+b.w && y >= b.y && y < b.y+b.h
+}
+
+// Canonical UI tokens live in ui_theme.go; these legacy aliases point to the
+// exact same colors so battle effects and UI never drift apart.
+var (
+	cCream    = uiPaper
+	cMuted    = uiPaperDim
+	cGold     = uiLamp
+	cGoldSoft = uiGoldSoft
+	cCyan     = uiSpirit
+	cRose     = uiDanger
+	cViolet   = ui.RGB(180, 148, 255)
+	cWhite    = ui.RGB(255, 255, 255)
+	cInk      = uiInk
+)
+
+func ur(x, y, w, h float64) ui.Rect {
+	return ui.Rect{X: float32(x), Y: float32(y), W: float32(w), H: float32(h)}
+}
+
+func clamp01(v float64) float64 { return max(0, min(1, v)) }
+
+// seg draws a true straight segment of any angle with round caps. Mygo's
+// Painter.Line only fills an axis-aligned bounding bar, so diagonal strokes
+// must go through StrokePolyline.
+func seg(pt *ui.Painter, x0, y0, x1, y1, w float32, c ui.Color) {
+	if x0 == x1 || y0 == y1 {
+		// Axis-aligned fast path: one plain rect fill, no path buffer.
+		pt.Line(x0, y0, x1, y1, w, c)
+		return
+	}
+	bp := segPointPool.Get().(*[2][2]float32)
+	bp[0] = [2]float32{x0, y0}
+	bp[1] = [2]float32{x1, y1}
+	pt.StrokePolyline(bp[:], w, c)
+	segPointPool.Put(bp)
+}
+
+// segPointPool reuses the two-point polyline of a diagonal segment. Mygo's
+// StrokePolyline copies points into its own path buffer before returning, so
+// the pooled slice is never retained by the painter.
+var segPointPool = sync.Pool{New: func() any { return new([2][2]float32) }}
+
+func label(pt *ui.Painter, x, y float32, s ui.Span) {
+	s = styleSpan(s)
+	w, _ := pt.MeasureText(0, s)
+	pt.RichText(x-w/2, y, 0, s)
+}
+
+func labelShadow(pt *ui.Painter, x, y float32, s ui.Span) {
+	s = styleSpan(s)
+	s.Shadow = ui.NewTextShadow(0, 2, 4, ui.RGBA(2, 5, 14, 0.80))
+	label(pt, x, y, s)
+}
+
+func fillCircle(pt *ui.Painter, cx, cy, radius float64, c ui.Color) {
+	pt.Fill(ur(cx-radius, cy-radius, radius*2, radius*2), c, float32(radius))
+}
+
+func glow(pt *ui.Painter, cx, cy, radius float64, c ui.Color, alpha float32) {
+	a := float32(clamp01(float64(alpha)))
+	if a <= 0 {
+		return
+	}
+	sp := glowStopPool.Get().(*[]ui.GradientStop)
+	stops := *sp
+	stops[0] = ui.GradientStop{Color: c.Alpha(a), At: 0}
+	stops[1] = ui.GradientStop{Color: c.Alpha(a * 0.32), At: 0.55}
+	stops[2] = ui.GradientStop{Color: c.Alpha(0)}
+	pt.FillRadialGradient(
+		ur(cx-radius, cy-radius, radius*2, radius*2),
+		ui.RadialGradient{
+			Stops:  stops,
+			Radius: float32(radius),
+		},
+		0,
+	)
+	glowStopPool.Put(sp)
+}
+
+// glowStopPool reuses the three gradient stops of a radial glow. Mygo's
+// radial painter copies stops into the scene's stop table synchronously.
+var glowStopPool = sync.Pool{New: func() any {
+	stops := make([]ui.GradientStop, 3)
+	return &stops
+}}
+
+func drawBar(pt *ui.Painter, x, y, w, h, ratio float64, fill, track, border ui.Color, radius float32) {
+	r := ur(x, y, w, h)
+	pt.Fill(r, track, radius)
+	ratio = clamp01(ratio)
+	if ratio > 0 {
+		pt.Fill(ur(x, y, max(1, w*ratio), h), fill, radius)
+	}
+	if border.A > 0 {
+		pt.Stroke(r, border, radius, 1)
+	}
+}
+
+func strokeEllipse(pt *ui.Painter, cx, cy, rx, ry float64, width float32, c ui.Color) {
+	const segments = 72
+	bp := ellipsePointPool.Get().(*[][2]float32)
+	pts := *bp
+	for i := range segments + 1 {
+		a := 2 * math.Pi * float64(i) / segments
+		pts[i] = [2]float32{float32(cx + rx*math.Cos(a)), float32(cy + ry*math.Sin(a))}
+	}
+	pt.StrokePolyline(pts, width, c)
+	ellipsePointPool.Put(bp)
+}
+
+var ellipsePointPool = sync.Pool{New: func() any {
+	pts := make([][2]float32, 73)
+	return &pts
+}}
+
+func strokeCircle(pt *ui.Painter, cx, cy, radius float64, width float32, c ui.Color) {
+	strokeEllipse(pt, cx, cy, radius, radius, width, c)
+}
+
+const arcSegments = 18
+
+var arcPointPool = sync.Pool{New: func() any {
+	pts := make([][2]float32, arcSegments+1)
+	return &pts
+}}
+
+// withArcPoints fills a pooled circular-arc polyline and hands it to paint.
+// The slice is valid only for the duration of the callback: paint is expected
+// to stroke immediately, which copies the points inside Mygo.
+func withArcPoints(cx, cy, radius, from, to float64, paint func(pts [][2]float32)) {
+	bp := arcPointPool.Get().(*[][2]float32)
+	pts := *bp
+	for i := range arcSegments + 1 {
+		a := from + (to-from)*float64(i)/arcSegments
+		pts[i] = [2]float32{float32(cx + radius*math.Cos(a)), float32(cy + radius*math.Sin(a))}
+	}
+	paint(pts)
+	arcPointPool.Put(bp)
+}
+
+// strokeArc strokes one circular arc using a pooled polyline.
+func strokeArc(pt *ui.Painter, cx, cy, radius, from, to float64, width float32, c ui.Color) {
+	withArcPoints(cx, cy, radius, from, to, func(pts [][2]float32) {
+		pt.StrokePolyline(pts, width, c)
+	})
+}
+
+func fxUI(c fxColor) ui.Color {
+	switch c {
+	case fxGold:
+		return cGold
+	case fxCream:
+		return cCream
+	case fxCyan:
+		return cCyan
+	case fxRed:
+		return cRose
+	case fxViolet:
+		return cViolet
+	case fxMist:
+		return ui.RGB(112, 170, 190)
+	default:
+		return cWhite
+	}
+}
+
+func popUI(c popupColor) ui.Color {
+	switch c {
+	case popRed:
+		return cRose
+	case popCyan:
+		return cCyan
+	case popCream:
+		return cCream
+	case popViolet:
+		return cViolet
+	default:
+		return cGold
+	}
+}
+
+func formatTime(sec float64) string {
+	s := max(0, int(sec))
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+func upgradeSummary(levels [upgradeCount]int) string {
+	parts := make([]string, 0, upgradeCount)
+	for i := range upgradeKind(upgradeCount) {
+		if levels[i] > 0 {
+			parts = append(parts, fmt.Sprintf("%s ×%d", upgradeDefs[i].name, levels[i]))
+		}
+	}
+	if len(parts) == 0 {
+		return "无"
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (w *world) upgradePreview(kind upgradeKind) string {
+	lv := w.levels[kind]
+	switch kind {
+	case upHealth:
+		return fmt.Sprintf("生命上限 %d → %d", w.player.maxHP, w.player.maxHP+25)
+	case upEdge:
+		return fmt.Sprintf("主武伤害 ×%.2f → ×%.2f", math.Pow(1.25, float64(lv)), math.Pow(1.25, float64(lv+1)))
+	case upCadence:
+		return fmt.Sprintf("出手间隔 ×%.2f → ×%.2f", math.Pow(0.85, float64(lv)), math.Pow(0.85, float64(lv+1)))
+	case upRange:
+		return fmt.Sprintf("主武范围 ×%.2f → ×%.2f", math.Pow(1.15, float64(lv)), math.Pow(1.15, float64(lv+1)))
+	case upCrit:
+		return fmt.Sprintf("暴击率 %d%% → %d%%", 12*lv, 12*(lv+1))
+	case upEnergy:
+		return fmt.Sprintf("灯能获取 ×%.2f → ×%.2f", math.Pow(1.20, float64(lv)), math.Pow(1.20, float64(lv+1)))
+	case upUltDamage:
+		return fmt.Sprintf("绝技伤害 ×%.2f → ×%.2f", math.Pow(1.25, float64(lv)), math.Pow(1.25, float64(lv+1)))
+	case upUltSize:
+		return fmt.Sprintf("绝技体积 ×%.2f → ×%.2f", math.Pow(1.15, float64(lv)), math.Pow(1.15, float64(lv+1)))
+	case upArmor:
+		return fmt.Sprintf("承受伤害 ×%.2f → ×%.2f", math.Pow(0.88, float64(lv)), math.Pow(0.88, float64(lv+1)))
+	case upDash:
+		return fmt.Sprintf("闪步冷却 ×%.2f → ×%.2f", math.Pow(0.82, float64(lv)), math.Pow(0.82, float64(lv+1)))
+	case upMove:
+		return fmt.Sprintf("移动速度 ×%.2f → ×%.2f", math.Pow(1.10, float64(lv)), math.Pow(1.10, float64(lv+1)))
+	case upSlow:
+		return fmt.Sprintf("迟滞 +%.0fs / +%d%% → +%.0fs / +%d%%", baseSlowDuration+float64(lv), int(45+8*float64(lv)), baseSlowDuration+float64(lv+1), 45+8*(lv+1))
+	case upQte:
+		return fmt.Sprintf("完美闪避窗口 +%.2f 秒", 0.03*float64(lv+1))
+	case upLeech:
+		return fmt.Sprintf("击杀回复 %d → %d", 3*lv, 3*(lv+1))
+	default:
+		return ""
+	}
+}
+
+func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
+	w := g.w
+	switch w.state {
+	case stateTitle:
+		if g.recordsOpen {
+			g.drawRecordsScreen(pt)
+		} else {
+			g.drawTitleScreen(pt)
+		}
+	case stateSetup:
+		g.drawSetupScreen(pt)
+	case stateIntro:
+		g.drawScene(pt, 1)
+		g.drawIntroLayer(pt)
+	case stateBattle:
+		g.drawScene(pt, alpha)
+		if w.player.hurtFlash > 0 && !g.ui.reduced {
+			g.drawHurtVignette(pt, clamp01(w.player.hurtFlash/0.25)*0.82)
+		}
+		g.drawHUDModern(pt)
+		if w.paused {
+			g.drawPauseLayer(pt)
+		}
+	case stateStageClear:
+		g.drawScene(pt, 1)
+		g.drawStageClearLayer(pt)
+	case stateUpgrade:
+		g.drawScene(pt, 1)
+		g.drawUpgradeLayer(pt)
+	case stateVictory:
+		g.drawScene(pt, 1)
+		g.drawVictoryLayer(pt)
+	case stateDefeat:
+		g.drawScene(pt, 1)
+		g.drawDefeatLayer(pt)
+	}
+}
+
+// drawHurtVignette adds an edge-only red pulse on top of the arena; the centre
+// stays clear so damage never hides incoming attacks.
+func (g *nightGame) drawHurtVignette(pt *ui.Painter, k float64) {
+	a := float32(clamp01(k))
+	if a <= 0 {
+		return
+	}
+	edge := ui.RGBA(206, 44, 62, 0.30*a)
+	clearCol := ui.RGBA(206, 44, 62, 0)
+	pt.FillGradient(ur(0, 0, canvasW, 150), ui.LinearGradient{Angle: 180, From: edge, To: clearCol}, 0)
+	pt.FillGradient(ur(0, canvasH-170, canvasW, 170), ui.LinearGradient{Angle: 180, From: clearCol, To: edge}, 0)
+	pt.FillGradient(ur(0, 0, 160, canvasH), ui.LinearGradient{Angle: 90, From: edge, To: clearCol}, 0)
+	pt.FillGradient(ur(canvasW-160, 0, 160, canvasH), ui.LinearGradient{Angle: 90, From: clearCol, To: edge}, 0)
+}
+
+func (g *nightGame) drawBackground(pt *ui.Painter, bm *ui.Bitmap) {
+	full := ur(0, 0, canvasW, canvasH)
+	pt.ImageRegion(bm, ui.Rect{}, full, ui.ImageOptions{})
+	pt.FillGradient(full, ui.LinearGradient{
+		Angle: 180, From: ui.RGBA(4, 8, 22, 0.48), To: ui.RGBA(4, 8, 22, 0.10),
+	}, 0)
+	pt.FillGradient(ur(0, canvasH-170, canvasW, 170), ui.LinearGradient{
+		Angle: 180, From: ui.RGBA(3, 6, 16, 0), To: ui.RGBA(3, 6, 16, 0.66),
+	}, 0)
+}
+
+// ambientTime freezes looping shimmer under reduced flashing while leaving
+// event-driven effects (shockwaves, rings, damage numbers) running.
+func (g *nightGame) ambientTime() float64 {
+	if g.ui.reduced {
+		return 0.37
+	}
+	return g.steps / 60
+}
+
+func (g *nightGame) battlePulse(rate, phase float64) float64 {
+	if g.ui.reduced {
+		return 0.5
+	}
+	return 0.5 + 0.5*math.Sin(g.steps*rate+phase)
+}
+
+// drawArenaDepth inserts the layer between the painted backdrop and the
+// actors: drifting low haze bands and a few breathing lamp pools. Everything
+// is deterministic and built from a handful of primitives.
+func (g *nightGame) drawArenaDepth(pt *ui.Painter) {
+	t := g.ambientTime()
+	bands := []struct {
+		y, h, drift, phase float64
+		col                ui.Color
+	}{
+		{286, 56, 26, 0.0, ui.RGB(146, 174, 210)},
+		{358, 74, -34, 1.9, ui.RGB(100, 134, 178)},
+		{452, 66, 20, 3.4, ui.RGB(64, 104, 142)},
+	}
+	for i, b := range bands {
+		x := 110 + b.drift*math.Sin(t*0.14+b.phase) + float64(i)*16
+		y := b.y + 5*math.Cos(t*0.11+b.phase)
+		pt.Fill(ur(x, y, 1060, b.h), b.col.Alpha(0.036), float32(b.h/2))
+		pt.Fill(ur(x+80, y+12, 860, b.h*0.44), b.col.Alpha(0.025), float32(b.h*0.22))
+	}
+	poolDefs := []struct {
+		x, y, r float64
+		col     ui.Color
+		phase   float64
+	}{
+		{282, 308, 118, ui.RGB(255, 190, 104), 0.2},
+		{974, 338, 104, ui.RGB(125, 207, 215), 2.1},
+		{628, 466, 136, ui.RGB(255, 196, 118), 1.2},
+	}
+	for _, p := range poolDefs {
+		breath := g.battlePulse(0.62, p.phase)
+		glow(pt, p.x, p.y, p.r*(0.94+0.06*breath), p.col, float32(0.042+0.026*breath))
+		fillCircle(pt, p.x, p.y, 3.0, p.col.Alpha(float32(0.25+0.12*breath)))
+		strokeCircle(pt, p.x, p.y, 11+2*breath, 1, p.col.Alpha(float32(0.10+0.08*breath)))
+	}
+}
+
+// drawMotes draws slow fireflies around the edge of the arena. They are
+// computed from the deterministic step counter, never from the world RNG.
+func (g *nightGame) drawMotes(pt *ui.Painter) {
+	t := g.ambientTime()
+	for layer := range 2 {
+		count := 7
+		lf := float64(layer)
+		for i := range count {
+			fi := float64(i) + lf*31
+			angle := t*(0.12+0.03*lf) + fi*1.73
+			rx := arenaRX*(0.56+0.30*lf) + 20*math.Sin(t*0.41+fi*1.1)
+			ry := arenaRY*(0.52+0.29*lf) + 16*math.Cos(t*0.37+fi*0.7)
+			x := arenaCX + rx*math.Cos(angle)
+			y := arenaCY - 8 + ry*math.Sin(angle)
+			blink := g.battlePulse(1.5+0.6*lf, fi*2.3)
+			col := cGold
+			if i%3 == 0 {
+				col = cCyan
+			}
+			size := 1.05 + 0.65*lf + 0.55*blink
+			alpha := float32((0.15 + 0.12*lf) * (0.55 + 0.45*blink))
+			if layer == 1 {
+				glow(pt, x, y, 12+4*blink, col, alpha*1.25)
+			}
+			fillCircle(pt, x, y, size, col.Alpha(min(0.65, alpha+0.16)))
+		}
+	}
+}
+
+type renderActor struct {
+	footY float64
+	index int
+	hero  bool
+}
+
+func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
+	w := g.w
+	g.drawBackground(pt, g.art.bg[w.stage])
+	draw := func(painter *ui.Painter) {
+		g.drawArenaDepth(painter)
+		g.drawArenaRim(painter)
+		g.drawMotes(painter)
+		g.drawBursts(painter)
+		g.drawShockwaves(painter)
+		g.drawTrails(painter)
+		g.drawPending(painter)
+		// Transition overlays dim the arena; the keeper is not part of the
+		// reward or victory tableaux and would otherwise peek between cards.
+		keepKeeper := w.state != stateUpgrade && w.state != stateVictory && w.state != stateStageClear
+		if keepKeeper {
+			g.drawArcGhosts(painter)
+		}
+		g.drawActorShadows(painter, alpha)
+		g.drawActors(painter, alpha, keepKeeper)
+		g.drawProjectiles(painter, alpha)
+		if keepKeeper {
+			g.drawSlashArc(painter, alpha)
+		}
+		g.drawParticles(painter)
+		g.drawImpacts(painter)
+		// Warnings sit above ground texture and all ambient/particle layers so
+		// a busy nova can never dim the shape or timing of an incoming attack.
+		g.drawHazards(painter)
+		g.drawTelegraphs(painter)
+		g.drawBossPhaseSweep(painter)
+		g.drawQteSpeedLines(painter, alpha)
+		g.drawPopups(painter)
+		g.drawQteFlash(painter)
+	}
+	if !g.ui.reduced && (w.shake > 0 || w.kick.len() > 0.05) {
+		t := w.runTime * 78
+		dx := math.Sin(t)*w.shake + w.kick.x
+		dy := math.Cos(t*1.27)*w.shake*0.7 + w.kick.y
+		pt.Transform(ui.Translation(float32(dx), float32(dy)), 0, 0, func() { draw(pt) })
+		return
+	}
+	draw(pt)
+}
+
+func (g *nightGame) drawArenaRim(pt *ui.Painter) {
+	// Broken arcs replace the old full ellipse so the boundary reads as a
+	// painted frame instead of another closed range indicator.
+	segments := []struct {
+		a0, a1 float64
+		warm   bool
+	}{
+		{0.04, 0.58, true}, {0.74, 1.38, true}, {1.55, 2.18, false},
+		{2.36, 3.04, true}, {3.22, 3.86, false}, {4.04, 4.72, true},
+		{4.90, 5.48, false}, {5.64, 6.22, true},
+	}
+	for i, s := range segments {
+		col := ui.RGB(255, 218, 158)
+		alpha := float32(0.20)
+		if !s.warm {
+			col = ui.RGB(125, 209, 211)
+			alpha = 0.12
+		}
+		withEllipseArcPoints(arenaCX, arenaCY, arenaRX, arenaRY, s.a0, s.a1, 14, func(pts [][2]float32) {
+			pt.StrokePolyline(pts, 9, col.Alpha(alpha*0.22))
+			pt.StrokePolyline(pts, 2, col.Alpha(alpha))
+			end := pts[len(pts)-1]
+			fillCircle(pt, float64(end[0]), float64(end[1]), 2.2+float64(i%2)*0.5, col.Alpha(alpha*1.4))
+		})
+	}
+	withEllipseArcPoints(arenaCX, arenaCY, arenaRX-18, arenaRY-12, 0.30, 2.72, 22, func(pts [][2]float32) {
+		pt.StrokePolyline(pts, 1, ui.RGBA(127, 216, 218, 0.08))
+	})
+}
+
+var ellipseArcPool = sync.Pool{New: func() any {
+	pts := make([][2]float32, 0, 25)
+	return &pts
+}}
+
+// withEllipseArcPoints fills a pooled elliptical-arc polyline and hands it to
+// paint; the slice is only valid during the callback.
+func withEllipseArcPoints(cx, cy, rx, ry, from, to float64, steps int, paint func(pts [][2]float32)) {
+	if steps < 2 {
+		steps = 2
+	}
+	bp := ellipseArcPool.Get().(*[][2]float32)
+	pts := (*bp)[:0]
+	for i := 0; i <= steps; i++ {
+		a := from + (to-from)*float64(i)/float64(steps)
+		pts = append(pts, [2]float32{
+			float32(cx + rx*math.Cos(a)),
+			float32(cy + ry*math.Sin(a)),
+		})
+	}
+	paint(pts)
+	*bp = pts[:0]
+	ellipseArcPool.Put(bp)
+}
+
+func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
+	w := g.w
+	pulse := g.battlePulse(0.42, 0)
+	for i := range w.enemies {
+		e := &w.enemies[i]
+		if e.hp <= 0 {
+			continue
+		}
+		if e.kind == kindWarden && e.action == actTelegraph && e.dir.len() > 1e-6 {
+			base := math.Atan2(e.dir.y, e.dir.x)
+			reach := 110 + e.radius
+			progress := clamp01(1 - e.actionTimer/wardenWindup)
+			col := ui.RGBA(255, 122, 104, float32(0.30+0.22*pulse))
+			lp := vec{e.pos.x + math.Cos(base-math.Pi/3)*reach, e.pos.y + math.Sin(base-math.Pi/3)*reach}
+			rp := vec{e.pos.x + math.Cos(base+math.Pi/3)*reach, e.pos.y + math.Sin(base+math.Pi/3)*reach}
+			// A soft sector band grows from one boundary: fill is distinct
+			// from the full sector outline and from the active hit area.
+			if progress > 0.01 {
+				fillEnd := base - math.Pi/3 + (2*math.Pi/3)*progress
+				fillCol := ui.RGBA(255, 154, 112, float32(0.13+0.07*progress))
+				withArcPoints(e.pos.x, e.pos.y, reach*0.84, base-math.Pi/3, fillEnd, func(pts [][2]float32) {
+					pt.StrokePolyline(pts, 18, fillCol)
+					pt.StrokePolyline(pts, 4, ui.RGBA(255, 196, 152, 0.38))
+				})
+			}
+			seg(pt, float32(e.pos.x), float32(e.pos.y), float32(lp.x), float32(lp.y), 3, col)
+			seg(pt, float32(e.pos.x), float32(e.pos.y), float32(rp.x), float32(rp.y), 3, col)
+			strokeArc(pt, e.pos.x, e.pos.y, reach, base-math.Pi/3, base+math.Pi/3, 4, ui.RGBA(255, 146, 108, 0.72))
+			strokeArc(pt, e.pos.x, e.pos.y, reach-7, base-math.Pi/3, base+math.Pi/3, 1.5, ui.RGBA(255, 218, 170, 0.34))
+			for _, sign := range []float64{-1, 1} {
+				tipAngle := base + sign*math.Pi/3
+				tip := vec{e.pos.x + math.Cos(tipAngle)*reach, e.pos.y + math.Sin(tipAngle)*reach}
+				fillCircle(pt, tip.x, tip.y, 3.5, ui.RGBA(255, 206, 158, 0.75))
+			}
+			glow(pt, e.pos.x+e.dir.x*70, e.pos.y+e.dir.y*70, 46, cRose, float32(0.08+0.07*pulse))
+			continue
+		}
+		if (e.kind != kindStone && e.kind != kindBoss && e.kind != kindCrow) || e.action != actTelegraph {
+			continue
+		}
+		if e.dir.len() < 1e-6 {
+			continue
+		}
+		length := e.chargeSpeed * e.chargeTime
+		thickness := 24.0
+		duration := stoneWindup
+		if e.kind == kindBoss {
+			thickness = 34
+			duration = bossChargeWindup
+		} else if e.kind == kindCrow {
+			thickness = 18
+			duration = crowWindup
+		}
+		end := e.pos.add(e.dir.scale(length))
+		progress := clamp01(1 - e.actionTimer/duration)
+		perp := vec{-e.dir.y, e.dir.x}
+		seg(pt, float32(e.pos.x), float32(e.pos.y), float32(end.x), float32(end.y),
+			float32(thickness), ui.RGBA(255, 96, 86, float32(0.11+0.04*pulse)))
+		// Parallel borders and quarter ticks turn the lane into a measured
+		// runway; the filled inner band shows charge progress without moving
+		// the destination arrow.
+		for _, sign := range []float64{-1, 1} {
+			off := perp.scale(sign * thickness * 0.50)
+			a := e.pos.add(off)
+			b := end.add(off)
+			seg(pt, float32(a.x), float32(a.y), float32(b.x), float32(b.y), 1.5, ui.RGBA(255, 168, 132, 0.40))
+		}
+		for tick := 1; tick <= 4; tick++ {
+			mid := e.pos.add(e.dir.scale(length * float64(tick) / 5))
+			a := mid.add(perp.scale(-thickness * 0.50))
+			b := mid.add(perp.scale(thickness * 0.50))
+			seg(pt, float32(a.x), float32(a.y), float32(b.x), float32(b.y), 1.3, ui.RGBA(255, 194, 152, 0.28))
+		}
+		if progress > 0.01 {
+			fillEnd := e.pos.add(e.dir.scale(length * progress))
+			seg(pt, float32(e.pos.x), float32(e.pos.y), float32(fillEnd.x), float32(fillEnd.y),
+				float32(thickness*0.62), ui.RGBA(255, 134, 100, float32(0.20+0.06*pulse)))
+		}
+		seg(pt, float32(e.pos.x), float32(e.pos.y), float32(end.x), float32(end.y),
+			float32(thickness*0.26), ui.RGBA(255, 190, 148, float32(0.62+0.14*pulse)))
+		base := math.Atan2(e.dir.y, e.dir.x)
+		for _, sign := range []float64{-1, 1} {
+			a := base + math.Pi + sign*0.48
+			tip := end.add(vec{math.Cos(a), math.Sin(a)}.scale(28))
+			seg(pt, float32(end.x), float32(end.y), float32(tip.x), float32(tip.y), 4.5, ui.RGBA(255, 212, 166, 0.85))
+		}
+		strokeCircle(pt, e.pos.x, e.pos.y, e.radius*1.25, 2, ui.RGBA(255, 138, 112, float32(0.34+0.12*pulse)))
+	}
+	for i := range w.enemies {
+		e := &w.enemies[i]
+		if e.hp > 0 && e.kind == kindImp && e.action == actWindup {
+			r := 30 + 6*pulse
+			progress := clamp01(1 - e.actionTimer/impWindup)
+			glow(pt, e.pos.x, e.pos.y-10, 58, ui.RGB(255, 134, 86), float32(0.19+0.08*pulse))
+			strokeCircle(pt, e.pos.x, e.pos.y, r, 2, ui.RGBA(255, 140, 102, 0.34))
+			// Countdown arc closes as the windup completes; little outward
+			// diamonds mark the danger radius without adding a new fill.
+			if progress > 0.01 {
+				strokeArc(pt, e.pos.x, e.pos.y, r+5, -math.Pi/2, -math.Pi/2+2*math.Pi*progress, 4, ui.RGBA(255, 214, 160, 0.85))
+			}
+			twinkle := g.ambientTime()*0.9 + float64(i)*0.8
+			for k := range 4 {
+				a := twinkle + float64(k)*math.Pi/2
+				x := e.pos.x + math.Cos(a)*(r+14)
+				y := e.pos.y + math.Sin(a)*(r+14)
+				fillCircle(pt, x, y, 2.2, ui.RGBA(255, 190, 132, 0.58))
+			}
+		}
+	}
+}
+
+const (
+	stoneWindup      = 0.75
+	crowWindup       = 0.50
+	wardenWindup     = 0.55
+	impWindup        = 0.35
+	bossChargeWindup = 0.85
+)
+
+func (g *nightGame) drawHazards(pt *ui.Painter) {
+	w := g.w
+	spinTime := g.ambientTime()
+	for i := range w.hazards {
+		h := &w.hazards[i]
+		k := clamp01(1 - h.fuse/max(0.01, h.maxFuse))
+		pulse := g.battlePulse(0.6, float64(i))
+		// The inner disc closes in as the fuse runs out so danger reads at a glance.
+		strokeCircle(pt, h.pos.x, h.pos.y, h.radius, 3, ui.RGBA(255, 117, 104, float32(0.48+0.18*pulse)))
+		strokeCircle(pt, h.pos.x, h.pos.y, h.radius+5, 1.2, ui.RGBA(255, 180, 126, 0.28))
+		strokeCircle(pt, h.pos.x, h.pos.y, h.radius*(1-0.85*k), 2, ui.RGBA(255, 200, 142, float32(0.62+0.18*pulse)))
+		strokeCircle(pt, h.pos.x, h.pos.y, max(2, h.radius*0.12), 1.5, ui.RGBA(255, 224, 172, float32(0.55*k)))
+		glow(pt, h.pos.x, h.pos.y, h.radius*0.9, ui.RGB(255, 112, 84), float32(0.08+0.18*k))
+		for j := range 6 {
+			a := spinTime*1.8 + float64(j)*math.Pi/3
+			x := h.pos.x + math.Cos(a)*h.radius*0.82
+			y := h.pos.y + math.Sin(a)*h.radius*0.82
+			fillCircle(pt, x, y, 3.4, ui.RGBA(255, 200, 138, float32(0.62+0.20*pulse)))
+		}
+	}
+}
+
+func (g *nightGame) drawQteFlash(pt *ui.Painter) {
+	if g.ui.reduced {
+		return
+	}
+	a := g.w.qteFlashAlpha()
+	if a <= 0 {
+		return
+	}
+	edge := ui.RGBA(92, 236, 234, float32(0.20*a))
+	clearCol := ui.RGBA(92, 236, 234, 0)
+	pt.FillGradient(ur(0, 0, canvasW, 170), ui.LinearGradient{Angle: 180, From: edge, To: clearCol}, 0)
+	pt.FillGradient(ur(0, canvasH-190, canvasW, 190), ui.LinearGradient{Angle: 180, From: clearCol, To: edge}, 0)
+	pt.FillGradient(ur(0, 0, 180, canvasH), ui.LinearGradient{Angle: 90, From: edge, To: clearCol}, 0)
+	pt.FillGradient(ur(canvasW-180, 0, 180, canvasH), ui.LinearGradient{Angle: 90, From: clearCol, To: edge}, 0)
+}
+
+// drawBossPhaseSweep is the readable announcement that the boss crossed its
+// half-health threshold. It is a single top-to-bottom light pass beneath the
+// boss gauge, not a screen flicker, and is skipped entirely in reduced mode.
+func (g *nightGame) drawBossPhaseSweep(pt *ui.Painter) {
+	if g.ui.reduced {
+		return
+	}
+	for i := range g.w.enemies {
+		e := &g.w.enemies[i]
+		if e.kind != kindBoss || e.action != actPhaseShift || e.actionTimer <= 0 {
+			continue
+		}
+		remaining := clamp01(e.actionTimer / 1.0)
+		progress := 1 - remaining
+		y := 138 + 78*progress
+		fade := math.Sin(progress * math.Pi)
+		if fade <= 0.01 {
+			continue
+		}
+		x0, x1 := 384.0, 896.0
+		seg(pt, float32(x0), float32(y), float32(x1), float32(y), 18, ui.RGBA(223, 152, 255, float32(0.08*fade)))
+		seg(pt, float32(x0+60), float32(y), float32(x1-60), float32(y), 4, ui.RGBA(237, 196, 255, float32(0.36*fade)))
+		seg(pt, float32(x0+150), float32(y-3), float32(x1-150), float32(y-3), 1.4, ui.RGBA(255, 246, 226, float32(0.50*fade)))
+		for _, side := range []float64{x0, x1} {
+			fillCircle(pt, side, y, 2.6, ui.RGBA(241, 204, 255, float32(0.65*fade)))
+		}
+	}
+}
+
+// drawQteSpeedLines are localised to the keeper's dodge: short radial strokes
+// fade outward over the same 0.35s window as the QTE trigger. The arena stays
+// visible (no full-screen freeze), and reduced flashing skips the effect.
+func (g *nightGame) drawQteSpeedLines(pt *ui.Painter, alpha float64) {
+	if g.ui.reduced {
+		return
+	}
+	a := clamp01(g.w.qteFlashAlpha())
+	if a <= 0.01 {
+		return
+	}
+	at := lerpVec(g.w.player.prev, g.w.player.pos, alpha)
+	progress := 1 - a
+	const rayCount = 12
+	for i := range rayCount {
+		angle := float64(i)*2*math.Pi/rayCount + 0.19 + float64(i%2)*0.08
+		inner := 58 + 46*progress + float64(i%3)*6
+		length := 34 + float64((i*5)%4)*9
+		ca, sa := math.Cos(angle), math.Sin(angle)
+		x0 := at.x + ca*inner
+		y0 := at.y - 6 + sa*inner*0.82
+		x1 := at.x + ca*(inner+length)
+		y1 := at.y - 6 + sa*(inner+length)*0.82
+		width := float32(2.6 - 1.1*progress)
+		seg(pt, float32(x0), float32(y0), float32(x1), float32(y1), width, ui.RGBA(164, 244, 240, float32((0.34+0.16*float64(i%2))*a)))
+		if i%3 == 0 {
+			seg(pt, float32(x1-7), float32(y1), float32(x1+3), float32(y1+2), width, ui.RGBA(240, 255, 248, float32(0.46*a)))
+		}
+	}
+	// A broken halo separates the keeper from the streaks and reads as a
+	// deliberate, timed effect rather than an ambient aura.
+	for k := range 3 {
+		start := float64(k)*2*math.Pi/3 + 0.36 + 0.22*progress
+		strokeArc(pt, at.x, at.y-4, 46+18*progress, start, start+1.25, 2.4, ui.RGBA(183, 247, 240, float32(0.48*a)))
+	}
+}
+
+func (g *nightGame) drawPending(pt *ui.Painter) {
+	w := g.w
+	t := g.steps / 60
+	for _, ps := range w.pending {
+		radius := 34.0
+		life := 0.65
+		col := cViolet
+		switch ps.kind {
+		case kindImp:
+			col = ui.RGB(255, 164, 104)
+		case kindPaper, kindPaperlet:
+			col = ui.RGB(244, 224, 178)
+		case kindWarden:
+			radius, col = 42, ui.RGB(126, 218, 208)
+		case kindCrow:
+			radius, col = 32, cCyan
+		}
+		if ps.kind == kindBoss {
+			radius = 72
+			life = 0.95
+			col = cGold
+		}
+		prog := 1 - clamp01(ps.timer/life)
+		pulse := 0.5 + 0.5*math.Sin(t*15+float64(ps.pos.x)*0.03)
+		glow(pt, ps.pos.x, ps.pos.y, radius*1.5, col, float32(0.16+0.18*prog))
+		glow(pt, ps.pos.x, ps.pos.y, radius*0.65, cViolet, float32(0.28+0.20*pulse))
+		strokeCircle(pt, ps.pos.x, ps.pos.y, radius*(0.75+0.32*prog), 2.5, col.Alpha(float32(0.40+0.35*prog)))
+		strokeCircle(pt, ps.pos.x, ps.pos.y, radius*(1.2-0.25*prog), 1, cCream.Alpha(float32(0.14+0.20*prog)))
+		for k := range 6 {
+			a := t*1.8 + float64(k)*math.Pi/3
+			r0 := radius * (0.4 + 0.25*prog)
+			r1 := radius * (0.58 + 0.25*prog)
+			seg(pt,
+				float32(ps.pos.x+math.Cos(a)*r0), float32(ps.pos.y+math.Sin(a)*r0),
+				float32(ps.pos.x+math.Cos(a)*r1), float32(ps.pos.y+math.Sin(a)*r1),
+				3, col.Alpha(float32(0.35+0.35*prog)),
+			)
+		}
+		fillCircle(pt, ps.pos.x, ps.pos.y, 4+5*prog, cCream.Alpha(float32(0.45+0.45*prog)))
+	}
+}
+
+func enemySpriteSize(e *enemy) float64 {
+	switch e.kind {
+	case kindMist:
+		return 96
+	case kindMoth:
+		return 102
+	case kindStone:
+		return 124
+	case kindCrow:
+		return 104
+	case kindImp:
+		return 96
+	case kindWarden:
+		return 126
+	case kindPaper:
+		return 98
+	case kindPaperlet:
+		return 58
+	default:
+		return 212
+	}
+}
+
+func (g *nightGame) enemyBitmap(e *enemy) *ui.Bitmap {
+	switch e.kind {
+	case kindMist:
+		return g.art.mist
+	case kindMoth:
+		return g.art.moth
+	case kindStone:
+		return g.art.stone
+	case kindCrow:
+		return g.art.crow
+	case kindImp:
+		return g.art.imp
+	case kindWarden:
+		return g.art.warden
+	case kindPaper, kindPaperlet:
+		return g.art.paper
+	default:
+		return g.art.boss
+	}
+}
+
+func drawFootShadow(pt *ui.Painter, x, y, rx, alpha float64) {
+	pt.Transform(ui.Scaling(1, 0.36), float32(x), float32(y), func() {
+		glow(pt, x, y, rx, ui.RGB(2, 5, 14), float32(alpha))
+		fillCircle(pt, x, y, rx*0.56, ui.RGBA(2, 5, 14, float32(alpha*0.36)))
+	})
+}
+
+// drawActorShadows is a separate ground pass so shadows stay attached to the
+// floor even when bodies are drawn above or below each other.
+func (g *nightGame) drawActorShadows(pt *ui.Painter, alpha float64) {
+	w := g.w
+	for i := range w.enemies {
+		e := &w.enemies[i]
+		if e.hp <= 0 {
+			continue
+		}
+		at := lerpVec(e.prev, e.pos, alpha)
+		drawFootShadow(pt, at.x, at.y+e.radius*0.82, e.radius*1.8, 0.56)
+	}
+	if w.state != stateUpgrade && w.state != stateVictory && w.state != stateStageClear {
+		at := lerpVec(w.player.prev, w.player.pos, alpha)
+		drawFootShadow(pt, at.x, at.y+17, 42, 0.58)
+	}
+}
+
+// drawActors depth-sorts by foot position on alternating frames/hitstop frames
+// (alpha interpolates between prev and pos), so a closing enemy occludes the
+// keeper and a keeper who advances overlaps enemies naturally.
+func (g *nightGame) drawActors(pt *ui.Painter, alpha float64, keepKeeper bool) {
+	w := g.w
+	actors := make([]renderActor, 0, len(w.enemies)+1)
+	for i := range w.enemies {
+		e := &w.enemies[i]
+		if e.hp <= 0 {
+			continue
+		}
+		at := lerpVec(e.prev, e.pos, alpha)
+		actors = append(actors, renderActor{footY: at.y + e.radius*0.82, index: i})
+	}
+	if keepKeeper {
+		at := lerpVec(w.player.prev, w.player.pos, alpha)
+		actors = append(actors, renderActor{footY: at.y + 17, index: -1, hero: true})
+	}
+	sort.SliceStable(actors, func(i, j int) bool { return actors[i].footY < actors[j].footY })
+	for _, a := range actors {
+		if a.hero {
+			g.drawKeeper(pt, alpha)
+		} else {
+			g.drawEnemy(pt, &w.enemies[a.index], alpha)
+		}
+	}
+}
+
+func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
+	w := g.w
+	t := g.ambientTime()
+	{
+		at := lerpVec(e.prev, e.pos, alpha)
+		size := enemySpriteSize(e)
+
+		bob := 0.0
+		scaleY := 1.0
+		switch e.kind {
+		case kindMist:
+			bob = math.Sin(t*4.1+float64(e.id)*1.3) * 2.4
+			scaleY = 1 + 0.035*math.Sin(t*5.0+float64(e.id))
+		case kindMoth:
+			bob = math.Sin(t*5.3+float64(e.id)*1.7) * 5.0
+			scaleY = 1 + 0.055*math.Sin(t*8.0+float64(e.id)*1.7)
+		case kindStone:
+			bob = math.Sin(t*2.2+float64(e.id)) * 1.2
+		case kindCrow:
+			bob = math.Sin(t*7.0+float64(e.id)) * 3.0
+			scaleY = 1 + 0.05*math.Sin(t*11+float64(e.id))
+		case kindImp:
+			bob = math.Sin(t*6.0+float64(e.id)) * 2.0
+		case kindWarden:
+			bob = math.Sin(t*1.8+float64(e.id)) * 0.8
+		case kindPaper, kindPaperlet:
+			bob = math.Sin(t*6.0+float64(e.id)*1.2) * 3.5
+		case kindBoss:
+			bob = math.Sin(t*1.8) * 4.0
+			scaleY = 1 + 0.02*math.Sin(t*2.7)
+			aura := cViolet
+			if e.phase >= 2 {
+				aura = ui.RGB(232, 125, 218)
+			}
+			if e.action == actPhaseShift {
+				aura = cCyan
+			}
+			glow(pt, at.x, at.y-4, 185, aura, 0.20)
+			strokeCircle(pt, at.x, at.y+8, 78+6*math.Sin(t*3.0), 2, aura.Alpha(0.28))
+		}
+		if g.ui.reduced {
+			bob = 0
+			scaleY = 1
+		}
+
+		if e.kind == kindStone && e.action == actTelegraph {
+			glow(pt, at.x, at.y, 80, ui.RGB(255, 112, 96), float32(0.14+0.12*math.Sin(t*14)))
+		}
+		if e.kind == kindMoth && e.action == actWindup {
+			dir := aimAt(e.pos, w.player.pos, vec{1, 0})
+			glow(pt, at.x+dir.x*14, at.y+dir.y*10, 36, cViolet, float32(0.24+0.18*math.Sin(t*18)))
+		}
+		if (e.kind == kindStone || e.kind == kindBoss || e.kind == kindCrow) && e.action == actCharge {
+			seg(pt, float32(at.x-e.dir.x*46), float32(at.y-e.dir.y*46), float32(at.x), float32(at.y),
+				26, ui.RGBA(255, 124, 100, 0.20))
+		}
+		if e.kind == kindWarden && e.action == actTelegraph {
+			glow(pt, at.x, at.y, 68, ui.RGB(130, 230, 210), float32(0.10+0.10*math.Sin(t*10)))
+		}
+		if e.kind == kindImp && e.action == actWindup {
+			glow(pt, at.x, at.y-8, 54, ui.RGB(255, 156, 90), float32(0.20+0.16*math.Sin(t*20)))
+		}
+
+		tint := ui.Color{}
+		if e.flash > 0 {
+			tint = ui.RGBA(255, 234, 204, 1)
+		} else if e.kind == kindStone && e.action == actCharge {
+			tint = ui.RGBA(255, 206, 186, 1)
+		} else if e.kind == kindBoss && e.phase >= 2 {
+			tint = ui.RGBA(255, 222, 255, 1)
+		}
+		opts := ui.ImageOptions{FlipX: w.player.pos.x < at.x, Tint: tint}
+		rect := ur(at.x-size/2, at.y-size/2+bob, size, size)
+		if scaleY != 1 {
+			pt.Transform(ui.Scaling(1, float32(scaleY)), float32(at.x), float32(at.y+bob), func() {
+				pt.ImageRegion(g.enemyBitmap(e), ui.Rect{}, rect, opts)
+			})
+		} else {
+			pt.ImageRegion(g.enemyBitmap(e), ui.Rect{}, rect, opts)
+		}
+		if e.flash > 0 {
+			glow(pt, at.x, at.y+bob, size*0.42, cCream, float32(0.16+min(0.3, e.flash*2)))
+		}
+		if e.stun > 0 && e.kind != kindBoss {
+			for k := range 3 {
+				a := t*5.0 + float64(k)*2*math.Pi/3
+				x := at.x + math.Cos(a)*17
+				y := at.y - size*0.46 + bob + math.Sin(a)*4
+				fillCircle(pt, x, y, 3.2, cCyan.Alpha(0.9))
+			}
+		}
+		if e.slowT > 0 {
+			// Frost arcs hug the feet, while a small six-spoke snow mark sits
+			// beside the head so slow reads even in crowded groups.
+			phase := g.ambientTime() * 1.5
+			for k := range 2 {
+				a0 := phase + float64(k)*math.Pi + 0.25
+				withArcPoints(at.x, at.y+e.radius*0.78, e.radius*1.38, a0, a0+math.Pi*0.55, func(pts [][2]float32) {
+					pt.StrokePolyline(pts, 3.2, ui.RGBA(112, 232, 236, 0.68))
+					pt.StrokePolyline(pts, 8, ui.RGBA(112, 232, 236, 0.10))
+				})
+			}
+			mx := at.x + size*0.26
+			my := at.y - size*0.27 + bob
+			glow(pt, mx, my, 15, cCyan, 0.36)
+			spin := phase * 0.45
+			for k := range 3 {
+				a := spin + float64(k)*math.Pi/3
+				seg(pt, float32(mx-math.Cos(a)*7), float32(my-math.Sin(a)*7),
+					float32(mx+math.Cos(a)*7), float32(my+math.Sin(a)*7), 2.0, ui.RGBA(196, 246, 244, 0.88))
+			}
+			fillCircle(pt, mx, my, 2.0, ui.RGBA(230, 252, 248, 0.92))
+		}
+		if e.hp < e.maxHP && e.kind != kindBoss {
+			const bw, bh = 58.0, 7.0
+			x0 := at.x - bw/2
+			// Keep small enemy bars out from under the top HUD glass panels.
+			y0 := max(106.0, at.y-size*0.48+bob-12)
+			ratio := float64(e.hp) / float64(e.maxHP)
+			bar := cRose.Alpha(0.95)
+			if e.kind == kindWarden {
+				bar = ui.RGB(126, 218, 208).Alpha(0.95)
+			} else if e.kind == kindImp {
+				bar = ui.RGB(255, 176, 108).Alpha(0.95)
+			}
+			drawBar(pt, x0, y0, bw, bh, ratio, bar, ui.RGBA(4, 8, 20, 0.88), ui.RGBA(255, 246, 228, 0.32), 3.5)
+		}
+	}
+}
+
+func (g *nightGame) drawProjectiles(pt *ui.Painter, alpha float64) {
+	w := g.w
+	for i := range w.projectiles {
+		pr := &w.projectiles[i]
+		at := lerpVec(pr.prev, pr.pos, alpha)
+		prev := lerpVec(pr.prev, pr.pos, max(0, alpha-0.08))
+		if !pr.friendly {
+			pulse := g.battlePulse(7.0, float64(pr.id)*0.9)
+			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*1.25), ui.RGBA(176, 132, 255, 0.22))
+			glow(pt, at.x, at.y, pr.radius*3.2, cViolet, 0.32)
+			// A dark seat and a hot rose-to-cream rim keep round bullets
+			// identifiable against gold fire, cyan frost and bright particle
+			// clusters alike. The rim pulse freezes in reduced flashing.
+			fillCircle(pt, at.x, at.y, pr.radius*1.48, ui.RGBA(12, 7, 28, 0.66))
+			strokeCircle(pt, at.x, at.y, pr.radius*(1.30+0.10*pulse), 2.2, ui.RGBA(255, 186, 226, 0.82))
+			strokeCircle(pt, at.x, at.y, pr.radius*1.78, 1.1, ui.RGBA(177, 132, 255, 0.42))
+			fillCircle(pt, at.x, at.y, pr.radius*0.72, ui.RGB(225, 194, 255))
+			fillCircle(pt, at.x, at.y, pr.radius*0.34, cCream)
+			// Two small notches read as an enemy sigil without adding text.
+			seg(pt, float32(at.x-pr.radius*0.52), float32(at.y-pr.radius*0.52),
+				float32(at.x-pr.radius*0.85), float32(at.y-pr.radius*0.85), 1.8, ui.RGBA(255, 207, 232, 0.72))
+			seg(pt, float32(at.x+pr.radius*0.52), float32(at.y+pr.radius*0.52),
+				float32(at.x+pr.radius*0.85), float32(at.y+pr.radius*0.85), 1.8, ui.RGBA(255, 207, 232, 0.72))
+			continue
+		}
+		ang := math.Atan2(pr.vel.y, pr.vel.x)
+		switch pr.shape {
+		case projArrow, projSunArrow:
+			col := cCyan
+			if pr.shape == projSunArrow {
+				col = cGold
+			}
+			length := 26.0 + pr.radius*0.8
+			if pr.shape == projSunArrow {
+				length, col = 58, cGold
+				glow(pt, at.x, at.y, 46, col, 0.46)
+				seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), 9, col.Alpha(0.30))
+			}
+			if l := pr.vel.len(); l > 1e-6 {
+				tail := at.sub(pr.vel.scale(min(34, l*0.05) / l))
+				seg(pt, float32(tail.x), float32(tail.y), float32(at.x), float32(at.y), 10, ui.RGBA(4, 9, 22, 0.58))
+			}
+			pt.Transform(ui.Rotation(float32(ang*180/math.Pi)), float32(at.x), float32(at.y), func() {
+				// Thin dark backing separates the silhouette from telegraph
+				// amber and fire bursts while the color still names the shot.
+				seg(pt, -float32(length), 0, float32(length*0.36), 0, 7.5, ui.RGBA(4, 9, 22, 0.72))
+				seg(pt, float32(length*0.36), 0, float32(length*0.08), -float32(length*0.20), 7.5, ui.RGBA(4, 9, 22, 0.72))
+				seg(pt, float32(length*0.36), 0, float32(length*0.08), float32(length*0.20), 7.5, ui.RGBA(4, 9, 22, 0.72))
+				fillCircle(pt, length*0.36, 0, 6.2, ui.RGBA(4, 9, 22, 0.78))
+				seg(pt, -float32(length), 0, float32(length*0.36), 0, 3.2, col)
+				seg(pt, float32(length*0.36), 0, float32(length*0.08), -float32(length*0.20), 3.2, cCream)
+				seg(pt, float32(length*0.36), 0, float32(length*0.08), float32(length*0.20), 3.2, cCream)
+				fillCircle(pt, length*0.36, 0, 3.4, cCream)
+			})
+		case projBolt:
+			col := ui.RGB(255, 206, 132)
+			glow(pt, at.x, at.y, 28, col, 0.42)
+			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*1.15), col.Alpha(0.30))
+			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*1.15+7), ui.RGBA(4, 9, 22, 0.62))
+			pt.Transform(ui.Rotation(float32(ang*180/math.Pi)), float32(at.x), float32(at.y), func() {
+				seg(pt, -22, 0, 18, 0, 9.5, ui.RGBA(4, 9, 22, 0.74))
+				seg(pt, 18, 0, 7, -8, 8.5, ui.RGBA(4, 9, 22, 0.74))
+				seg(pt, 18, 0, 7, 8, 8.5, ui.RGBA(4, 9, 22, 0.74))
+				fillCircle(pt, 18, 0, 6.5, ui.RGBA(4, 9, 22, 0.78))
+				seg(pt, -22, 0, 18, 0, 5, col)
+				seg(pt, 18, 0, 7, -8, 4, cCream)
+				seg(pt, 18, 0, 7, 8, 4, cCream)
+				seg(pt, -22, 0, -28, -7, 3, cCyan)
+				seg(pt, -22, 0, -28, 7, 3, cCyan)
+			})
+		case projChakram:
+			spin := math.Atan2(pr.vel.y, pr.vel.x)
+			if pr.returning {
+				spin += math.Pi
+			}
+			col := cGold
+			if pr.returning {
+				col = cCyan
+			}
+			fade := clamp01(pr.life/0.22 + 0.35)
+			glow(pt, at.x, at.y, pr.radius*2.2, col, float32(0.32*fade))
+			pt.Transform(ui.Rotation(float32(spin*180/math.Pi)), float32(at.x), float32(at.y), func() {
+				withArcPoints(0, 0, pr.radius, 0.35, math.Pi*1.65, func(pts [][2]float32) {
+					pt.StrokePolyline(pts, 10, ui.RGBA(4, 9, 22, float32(0.62*fade)))
+					pt.StrokePolyline(pts, 5, cCream.Alpha(float32(fade)))
+				})
+				withArcPoints(0, 0, pr.radius*0.46, 0.35, math.Pi*1.65, func(pts [][2]float32) {
+					pt.StrokePolyline(pts, 7, ui.RGBA(4, 9, 22, float32(0.52*fade)))
+				})
+				strokeArc(pt, 0, 0, pr.radius*0.84, 0.35, math.Pi*1.65, 9, col.Alpha(float32(0.35*fade)))
+				fillCircle(pt, pr.radius*0.35, 0, 4, cCream.Alpha(float32(fade)))
+				strokeCircle(pt, 0, 0, pr.radius*1.23, 1.6, cCream.Alpha(float32(0.34*fade)))
+			})
+		default:
+			col := cCyan
+			if pr.homing {
+				col = cGold
+			}
+			glow(pt, at.x, at.y, pr.radius*2.9, col, 0.40)
+			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*0.9), col.Alpha(0.30))
+			fillCircle(pt, at.x, at.y, pr.radius*0.94, ui.RGBA(4, 9, 22, 0.66))
+			strokeCircle(pt, at.x, at.y, pr.radius*0.86, 1.8, col.Alpha(0.78))
+			fillCircle(pt, at.x, at.y, pr.radius*0.64, col)
+			fillCircle(pt, at.x, at.y, pr.radius*0.30, cCream)
+			if pr.shape == projStar {
+				for j := range 4 {
+					a := float64(j)*math.Pi/2 + float64(pr.age)*7
+					ra := float32(pr.radius * 0.5)
+					rb := float32(pr.radius * 1.42)
+					ca, sa := float32(math.Cos(a)), float32(math.Sin(a))
+					seg(pt, float32(at.x)+ca*ra, float32(at.y)+sa*ra, float32(at.x)+ca*rb, float32(at.y)+sa*rb, 5.2, ui.RGBA(4, 9, 22, 0.62))
+					seg(pt, float32(at.x+math.Cos(a)*pr.radius*0.5), float32(at.y+math.Sin(a)*pr.radius*0.5),
+						float32(at.x+math.Cos(a)*pr.radius*1.4), float32(at.y+math.Sin(a)*pr.radius*1.4), 2.5, cCream.Alpha(0.82))
+				}
+			}
+		}
+	}
+}
+
+func (g *nightGame) drawTrails(pt *ui.Painter) {
+	w := g.w
+	for _, tr := range w.trails {
+		k := clamp01(tr.life / tr.maxLife)
+		tint := ui.RGBA(132, 228, 236, float32(0.34*k))
+		size := 92.0
+		pt.ImageRegion(g.art.heroes[w.loadout.hero], ui.Rect{}, ur(tr.pos.x-size/2, tr.pos.y-size/2-6, size, size),
+			ui.ImageOptions{Tint: tint, FlipX: tr.dir.x < -0.1})
+	}
+}
+
+func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
+	w := g.w
+	pl := &w.player
+	at := lerpVec(pl.prev, pl.pos, alpha)
+	t := g.ambientTime()
+	pulse := g.battlePulse(3.4, 0)
+
+	glow(pt, at.x, at.y-2, 104, ui.RGB(255, 194, 110), float32(0.12+0.045*pulse))
+	glow(pt, at.x+18, at.y-8, 42, ui.RGB(255, 210, 135), float32(0.17+0.07*pulse))
+	if pl.energy >= energyMax {
+		glow(pt, at.x, at.y, 112, cCyan, float32(0.10+0.08*pulse))
+		strokeCircle(pt, at.x, at.y+6, 56+3*pulse, 2, cGold.Alpha(float32(0.36+0.28*pulse)))
+		for k := range 4 {
+			a := t*2.2 + float64(k)*math.Pi/2
+			x := at.x + math.Cos(a)*63
+			y := at.y + 6 + math.Sin(a)*63
+			glow(pt, x, y, 13, cGold, 0.46)
+		}
+	}
+
+	// Blink only during the brief hurt flash. The longer post-hit and
+	// lantern-burst i-frames keep the keeper readable while the HUD and FX
+	// still show that the hit was absorbed.
+	blink := pl.hurtFlash > 0 && int(pl.hurtFlash*24)%2 == 0
+	if !blink {
+		size := 100.0
+		bob := 0.0
+		if pl.pos.sub(pl.prev).len() > 0.02 || pl.dashTimer > 0 {
+			bob = math.Sin(t*12) * 2.2
+		}
+		if g.ui.reduced {
+			bob = 0
+		}
+		lunge := vec{}
+		if pl.attackTimer > 0 && pl.attackTotal > 0 {
+			prog := 1 - pl.attackTimer/pl.attackTotal
+			lunge = pl.attackDir.scale(math.Sin(prog*math.Pi) * 7)
+		}
+		cx := at.x + lunge.x
+		cy := at.y - 7 + bob + lunge.y
+		look := pl.facing
+		tilt := -look.x * 10
+		if pl.attackTimer > 0 {
+			tilt = -pl.attackDir.x * 15
+			look = pl.attackDir
+		}
+		opts := ui.ImageOptions{FlipX: look.x < -0.10}
+		if pl.dashTimer > 0 {
+			opts.Tint = ui.RGBA(140, 232, 238, 1)
+		} else if pl.hurtFlash > 0 {
+			opts.Tint = ui.RGBA(255, 166, 150, 1)
+		}
+		rect := ur(cx-size/2, cy-size/2, size, size)
+		pt.Transform(ui.Rotation(float32(tilt)), float32(cx), float32(cy), func() {
+			pt.ImageRegion(g.art.heroes[w.loadout.hero], ui.Rect{}, rect, opts)
+		})
+	}
+}
+
+func (g *nightGame) drawSlashArc(pt *ui.Painter, alpha float64) {
+	w := g.w
+	pl := &w.player
+	if w.currentWeaponClass() != classSword || pl.attackTimer <= 0 || pl.attackTotal <= 0 {
+		return
+	}
+	at := lerpVec(pl.prev, pl.pos, alpha)
+	def := w.currentSlashDef()
+	base := math.Atan2(pl.attackDir.y, pl.attackDir.x)
+	sign := 1.0
+	if pl.attackStep == 1 {
+		sign = -1
+	}
+	start := base - def.halfArc*sign
+	end := base + def.halfArc*sign
+	activeSpan := def.activeEnd - def.activeStart
+	tp := clamp01((pl.attackElapsed - def.activeStart*0.55) / (activeSpan + 0.10))
+	opacity := 1.0
+	if pl.attackElapsed < 0.035 {
+		opacity = pl.attackElapsed / 0.035
+	}
+	if fadeStart := def.activeEnd + 0.015; pl.attackElapsed > fadeStart {
+		opacity = max(0, 1-(pl.attackElapsed-fadeStart)/(def.duration-fadeStart))
+	}
+	if opacity <= 0 {
+		return
+	}
+	as := float32(opacity)
+	mainCol := cGold
+	hotCol := cCream
+	if pl.attackStep == 2 {
+		mainCol = ui.RGB(255, 230, 172)
+	}
+
+	// A faint full crescent shows the reach of the swing.
+	strokeArc(pt, at.x, at.y, def.reach*0.93, start, end, 6, mainCol.Alpha(0.10*as))
+	lead := start + (end-start)*tp
+	if math.Abs(lead-start) > 1e-4 {
+		for k, layer := range []struct {
+			r, w float32
+			a    float32
+		}{
+			{0.66, 18, 0.15}, {0.82, 10, 0.33}, {0.98, 4, 0.68},
+		} {
+			if k == 0 && pl.attackStep != 2 {
+				continue
+			}
+			col := mainCol
+			if k == 2 {
+				col = hotCol
+			}
+			strokeArc(pt, at.x, at.y, def.reach*float64(layer.r), start, lead, layer.w, col.Alpha(layer.a*as))
+		}
+	}
+	// The leading edge of the blade is a bright ray that sweeps across the arc.
+	leadDir := vec{math.Cos(lead), math.Sin(lead)}
+	r0 := def.reach * 0.24
+	r1 := def.reach * 1.04
+	seg(pt,
+		float32(at.x+leadDir.x*r0), float32(at.y+leadDir.y*r0),
+		float32(at.x+leadDir.x*r1), float32(at.y+leadDir.y*r1),
+		4, hotCol.Alpha(0.78*as),
+	)
+	glow(pt, at.x+leadDir.x*def.reach*0.86, at.y+leadDir.y*def.reach*0.86, 24, mainCol, 0.34*as)
+}
+
+func (g *nightGame) drawShockwaves(pt *ui.Painter) {
+	for _, sw := range g.w.shockwaves {
+		k := clamp01(sw.life / sw.maxLife)
+		col := fxUI(sw.color)
+		if sw.maxRadius > 120 {
+			glow(pt, sw.pos.x, sw.pos.y, sw.maxRadius*0.8, col, float32(0.08*k))
+		}
+		strokeCircle(pt, sw.pos.x, sw.pos.y, sw.radius, 3.5, col.Alpha(float32(0.65*k)))
+		strokeCircle(pt, sw.pos.x, sw.pos.y, sw.radius*0.92, 8, col.Alpha(float32(0.12*k)))
+	}
+}
+
+// drawBursts paints the lantern-burst nova: a warm floor bloom, rotating rays
+// and three staggered rings behind the real damage shockwaves.
+func (g *nightGame) drawBursts(pt *ui.Painter) {
+	for i := range g.w.bursts {
+		b := &g.w.bursts[i]
+		k := clamp01(b.age / b.life)
+		fade := 1 - k
+		if fade <= 0 {
+			continue
+		}
+		col := fxUI(b.color)
+		grow := math.Sqrt(k)
+		glow(pt, b.pos.x, b.pos.y, b.radius*(0.55+0.22*grow), col, float32(0.32*fade))
+		glow(pt, b.pos.x, b.pos.y, b.radius*0.38*(1-0.45*k)+26, cCream, float32(0.46*fade*fade))
+		spin := k*0.5 + 0.22
+		for ray := range 20 {
+			a := spin + float64(ray)*math.Pi/10
+			inner := b.radius * (0.24 + 0.1*float64(ray%3))
+			outer := b.radius * (0.72 + 0.30*grow) * (0.82 + 0.09*float64((ray*5)%3))
+			x0, y0 := float32(b.pos.x+math.Cos(a)*inner), float32(b.pos.y+math.Sin(a)*inner)
+			x1, y1 := float32(b.pos.x+math.Cos(a)*outer), float32(b.pos.y+math.Sin(a)*outer)
+			if ray%4 == 0 {
+				seg(pt, x0, y0, x1, y1, float32(4.4-2.2*k), cCream.Alpha(float32(0.58*fade)))
+			} else {
+				seg(pt, x0, y0, x1, y1, float32(3.0-1.5*k), col.Alpha(float32(0.40*fade)))
+			}
+		}
+		for ring := range 3 {
+			rr := b.radius * (0.22 + 0.74*grow) * (1 - 0.17*float64(ring))
+			if rr < 10 || rr > b.radius*1.02 {
+				continue
+			}
+			alpha := float32((0.42 - 0.09*float64(ring)) * fade)
+			if ring == 0 {
+				alpha = min(1, alpha*1.35)
+			}
+			strokeCircle(pt, b.pos.x, b.pos.y, rr, float32(3.2-1.4*k), col.Alpha(alpha))
+		}
+	}
+}
+
+// drawArcGhosts leaves a fading crescent after each swing, making the
+// three-hit chain read as a continuous ribbon of light.
+func (g *nightGame) drawArcGhosts(pt *ui.Painter) {
+	w := g.w
+	if w.currentWeaponClass() != classSword {
+		return
+	}
+	for i := range w.arcGhosts {
+		gh := &w.arcGhosts[i]
+		k := clamp01(1 - gh.age/gh.life)
+		if k <= 0 {
+			continue
+		}
+		def := w.scaledSlashDef(gh.step)
+		base := math.Atan2(gh.dir.y, gh.dir.x)
+		sign := 1.0
+		if gh.step == 1 {
+			sign = -1
+		}
+		start := base - def.halfArc*sign
+		end := base + def.halfArc*sign
+		r := def.reach * (0.98 + 0.055*(1-k))
+		mainCol, hotCol := cGold, cCream
+		if gh.step == 2 {
+			mainCol = ui.RGB(255, 230, 172)
+		}
+		strokeArc(pt, gh.pos.x, gh.pos.y, r, start, end, float32(12+5*(1-k)), mainCol.Alpha(float32(0.17*k*k)))
+		strokeArc(pt, gh.pos.x, gh.pos.y, r*0.93, start, end, 5, mainCol.Alpha(float32(0.23*k*k)))
+		strokeArc(pt, gh.pos.x, gh.pos.y, r*0.995, start, end, 2.4, hotCol.Alpha(float32(0.42*k*k)))
+	}
+}
+
+// drawImpacts paints an elongated star-flash aligned with each blow: a
+// white-hot core, a cross flare, diagonal shards and an expanding thin ring.
+func (g *nightGame) drawImpacts(pt *ui.Painter) {
+	for i := range g.w.impacts {
+		im := &g.w.impacts[i]
+		k := clamp01(im.age / im.life)
+		fade := float32(1 - k)
+		if fade <= 0 {
+			continue
+		}
+		col := fxUI(im.color)
+		grow := 0.6 + 0.6*math.Sqrt(k)
+		length := im.size * grow
+
+		halo := float32(0.34)
+		if im.heavy {
+			halo = 0.5
+		}
+		glow(pt, im.pos.x, im.pos.y, im.size*(1.1+0.9*k), col, halo*fade*fade)
+		strokeCircle(pt, im.pos.x, im.pos.y, im.size*(0.25+1.25*k), float32(3.0-1.7*k), col.Alpha(0.5*fade))
+		if im.heavy {
+			strokeCircle(pt, im.pos.x, im.pos.y, im.size*(0.12+1.75*k), float32(2.0-1.0*k), cCream.Alpha(0.42*fade))
+		}
+
+		deg := fxAngleDeg(im.dir) + float32((k-0.35)*11)
+		cx, cy := float32(im.pos.x), float32(im.pos.y)
+		pt.Transform(ui.Rotation(deg), cx, cy, func() {
+			long := float32(length)
+			edge := float32(0.42 + 0.42*k)
+			seg(pt, cx-long*1.36*edge, cy, cx+long*1.36*edge, cy, float32(im.size*0.24), col.Alpha(0.48*fade))
+			seg(pt, cx-long*edge, cy, cx+long*edge, cy, float32(im.size*0.10)+1.2, cCream.Alpha(0.92*fade))
+			seg(pt, cx-long*0.58*edge, cy, cx+long*0.58*edge, cy, float32(im.size*0.055)+0.8, cWhite.Alpha(0.94*fade))
+
+			plen := float32(length * 0.36)
+			if im.heavy {
+				plen = float32(length * 0.56)
+			}
+			seg(pt, cx, cy-plen*edge, cx, cy+plen*edge, float32(im.size*0.12)+1, col.Alpha(0.78*fade))
+			seg(pt, cx, cy-plen*0.56*edge, cx, cy+plen*0.56*edge, float32(im.size*0.05)+0.7, cWhite.Alpha(0.8*fade))
+
+			rays := 4
+			if im.heavy {
+				rays = 8
+			}
+			for r := range rays {
+				a := float64(r)*2*math.Pi/float64(rays) + math.Pi/float64(rays)
+				ca, sa := float32(math.Cos(a)), float32(math.Sin(a))
+				r0 := float32(length * 0.30)
+				r1 := float32(length * (0.92 + 0.22*math.Sin(float64(r)*1.7+0.4)))
+				seg(pt, cx+ca*r0, cy+sa*r0, cx+ca*r1, cy+sa*r1, float32(2.8-1.1*k), col.Alpha(0.72*fade))
+			}
+		})
+		fillCircle(pt, im.pos.x, im.pos.y, im.size*(0.14+0.18*float64(fade)), cWhite.Alpha(0.84*fade))
+	}
+}
+
+func fxAngleDeg(v vec) float32 {
+	if v.len() < 1e-9 {
+		return 0
+	}
+	return float32(math.Atan2(v.y, v.x) * 180 / math.Pi)
+}
+
+func (g *nightGame) drawParticles(pt *ui.Painter) {
+	for _, pa := range g.w.particles {
+		k := clamp01(pa.life / pa.maxLife)
+		col := fxUI(pa.color)
+		switch pa.shape {
+		case partSpark:
+			sp := pa.vel.len()
+			if sp < 1 {
+				continue
+			}
+			tail := pa.pos.sub(pa.vel.scale(pa.length * (0.45 + 0.55*k) / sp))
+			seg(pt, float32(tail.x), float32(tail.y), float32(pa.pos.x), float32(pa.pos.y),
+				float32(pa.size*k+0.6), col.Alpha(float32(0.92*k)))
+			fillCircle(pt, pa.pos.x, pa.pos.y, pa.size*0.62*k+0.3, cWhite.Alpha(float32(0.86*k)))
+		case partEmber:
+			glow(pt, pa.pos.x, pa.pos.y, pa.size*4.2, col, float32(0.24*k))
+			fillCircle(pt, pa.pos.x, pa.pos.y, pa.size*(0.4+0.6*k), col.Alpha(float32(0.82*min(1, k*1.5))))
+		default:
+			fillCircle(pt, pa.pos.x, pa.pos.y, pa.size*(0.6+0.4*k), col.Alpha(float32(0.90*k)))
+		}
+	}
+}
+
+func (g *nightGame) drawPopups(pt *ui.Painter) {
+	type placedPopup struct {
+		pu popup
+		x  float64
+		y  float64
+	}
+	// Stack-backed list keeps per-frame allocations at zero.
+	var placedBuf [maxPopups]placedPopup
+	placed := placedBuf[:0]
+	for _, pu := range g.w.popups {
+		px, py := pu.pos.x, pu.pos.y
+		// Presentation-only anti-clump and safe-area clamping; world popups
+		// and their lifetimes are untouched.
+		for _, prev := range placed {
+			dx, dy := px-prev.x, py-prev.y
+			if math.Abs(dx) < 36 && math.Abs(dy) < 24 {
+				if dx >= 0 {
+					px = prev.x + 36
+				} else {
+					px = prev.x - 36
+				}
+			}
+		}
+		px = max(64, min(canvasW-64, px))
+		py = max(118, min(604, py))
+		placed = append(placed, placedPopup{pu: pu, x: px, y: py})
+	}
+
+	for _, item := range placed {
+		pu := item.pu
+		k := clamp01(pu.life / pu.maxLife)
+		age := pu.maxLife - pu.life
+		a := float32(min(1, k*2.4))
+		size := float32(21)
+		burst := 0.10
+		popAmount := 0.26
+		switch pu.style {
+		case popupCrit:
+			size, burst, popAmount = 29, 0.16, 0.50
+		case popupKill:
+			size, burst, popAmount = 28, 0.20, 0.62
+		default:
+			if pu.color == popGold || pu.color == popViolet {
+				size = 24
+			}
+		}
+		pop := 1.0
+		if age < burst && !g.ui.reduced {
+			q := 1 - age/burst
+			pop = 1 + popAmount*q*q
+		}
+		// Quantise to half-pixel sizes so glyph/stroke caches hit across frames.
+		size = float32(math.Round(float64(size)*float64(pop)*2)) / 2
+		col := popUI(pu.color)
+		if pu.style == popupCrit {
+			col = ui.RGB(255, 228, 158)
+		} else if pu.style == popupKill {
+			col = ui.RGB(255, 244, 218)
+		}
+		accentPos := pu
+		accentPos.pos.x, accentPos.pos.y = item.x, item.y
+		if pu.style != popupPlain {
+			g.drawPopupAccent(pt, accentPos, age, a)
+		}
+		span := ui.Span{
+			Text: pu.text, Size: size, Weight: 800, Color: col.Alpha(a), Font: fontSans,
+			Stroke: ui.NewTextStroke(2.4, ui.RGBA(5, 9, 22, 0.88*a)),
+		}
+		label(pt, float32(item.x), float32(item.y), span)
+	}
+}
+
+// drawPopupAccent gives critical and kill numbers a short, distinct burst:
+// rays for a crit, an expanding broken double ring and rays for a kill.
+func (g *nightGame) drawPopupAccent(pt *ui.Painter, pu popup, age float64, alpha float32) {
+	x, y := float32(pu.pos.x), float32(pu.pos.y)
+	if alpha <= 0 {
+		return
+	}
+	if pu.style == popupCrit {
+		// Four short diagonal ticks sit outside the numeral body.
+		exp := clamp01(age / 0.20)
+		fade := float32((1 - exp) * (1 - exp))
+		inner := float32(20 + 14*exp)
+		outer := inner + float32(13+5*(1-exp))
+		for i := range 4 {
+			angle := math.Pi/4 + float64(i)*math.Pi/2
+			ca, sa := float32(math.Cos(angle)), float32(math.Sin(angle))
+			seg(pt, x+ca*inner, y+sa*inner, x+ca*outer, y+sa*outer, 3.0, ui.RGBA(255, 222, 144, 0.80*fade))
+		}
+		pt.StrokePolyline([][2]float32{
+			{x - 18, y - 17}, {x + 18, y - 17}, {x + 18, y + 17}, {x - 18, y + 17}, {x - 18, y - 17},
+		}, 1.4, ui.RGBA(255, 206, 124, 0.36*fade))
+		return
+	}
+	exp := clamp01(age / 0.34)
+	fade := float32((1 - exp) * (1 - exp))
+	radius := float32(17 + 40*math.Sqrt(exp))
+	strokeArc(pt, float64(x), float64(y), float64(radius), 0.22, 1.46, 3.2, ui.RGBA(255, 228, 184, 0.82*fade))
+	strokeArc(pt, float64(x), float64(y), float64(radius), math.Pi+0.22, math.Pi+1.46, 3.2, ui.RGBA(255, 228, 184, 0.82*fade))
+	strokeArc(pt, float64(x), float64(y), float64(radius+6), 1.62, 2.42, 1.4, ui.RGBA(255, 196, 130, 0.52*fade))
+	strokeArc(pt, float64(x), float64(y), float64(radius+6), math.Pi+1.62, math.Pi+2.42, 1.4, ui.RGBA(255, 196, 130, 0.52*fade))
+	for i := range 8 {
+		angle := float64(i)*math.Pi/4 + 0.14
+		ca, sa := float32(math.Cos(angle)), float32(math.Sin(angle))
+		r0 := radius + 7
+		r1 := radius + 16 + float32(4*(i%2))
+		seg(pt, x+ca*r0, y+sa*r0, x+ca*r1, y+sa*r1, 2.4, ui.RGBA(255, 226, 174, 0.64*fade))
+	}
+}
+
+func drawPixelCorners(pt *ui.Painter, x, y, w, h float64, col ui.Color, size float64) {
+	seg(pt, float32(x), float32(y), float32(x+size), float32(y), 3, col)
+	seg(pt, float32(x), float32(y), float32(x), float32(y+size), 3, col)
+	seg(pt, float32(x+w), float32(y), float32(x+w-size), float32(y), 3, col)
+	seg(pt, float32(x+w), float32(y), float32(x+w), float32(y+size), 3, col)
+	seg(pt, float32(x), float32(y+h), float32(x+size), float32(y+h), 3, col)
+	seg(pt, float32(x), float32(y+h), float32(x), float32(y+h-size), 3, col)
+	seg(pt, float32(x+w), float32(y+h), float32(x+w-size), float32(y+h), 3, col)
+	seg(pt, float32(x+w), float32(y+h), float32(x+w), float32(y+h-size), 3, col)
+}
+
+func boonLine(levels [upgradeCount]int) string {
+	if levels == ([upgradeCount]int{}) {
+		return "尚未择印"
+	}
+	return upgradeSummary(levels)
+}

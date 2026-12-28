@@ -1,0 +1,186 @@
+package main
+
+import "github.com/egoist/mygo/ui"
+
+// fitRect returns where the 16:9 logical canvas sits inside a view.
+func fitRect(vw, vh float64) boxRect {
+	if vw <= 0 || vh <= 0 {
+		return boxRect{w: canvasW, h: canvasH}
+	}
+	k := min(vw/canvasW, vh/canvasH)
+	w, h := canvasW*k, canvasH*k
+	return boxRect{x: (vw - w) / 2, y: (vh - h) / 2, w: w, h: h}
+}
+
+// Shared clickable rectangles: every draw function and targetAtLogical reads
+// the same helpers so painted buttons and hit targets never drift apart.
+
+func upgradeCardRects() [3]boxRect {
+	return [3]boxRect{
+		{x: 102, y: 238, w: 340, h: 380},
+		{x: 470, y: 238, w: 340, h: 380},
+		{x: 838, y: 238, w: 340, h: 380},
+	}
+}
+
+func titleCTARect() boxRect {
+	return boxRect{x: 104, y: 518, w: 414, h: 76}
+}
+
+func titleReducedRect() boxRect {
+	return boxRect{x: 1024, y: 28, w: 204, h: 42}
+}
+
+func titleRecordsRect() boxRect {
+	return boxRect{x: 538, y: 525, w: 200, h: 62}
+}
+
+func recordsPanelRect() boxRect {
+	return boxRect{x: 140, y: 36, w: 1000, h: 648}
+}
+
+func recordsCloseRect() boxRect {
+	return boxRect{x: 944, y: 56, w: 150, h: 44}
+}
+
+func setupCTARect() boxRect {
+	return boxRect{x: 1024, y: 20, w: 228, h: 54}
+}
+
+func setupReducedRect() boxRect {
+	return boxRect{x: 798, y: 26, w: 198, h: 42}
+}
+
+func setupArrowRects() (left, right [setupSlotCount]ui.Rect) {
+	slots := setupSlotRects()
+	for i, r := range slots {
+		y := r.Y + (r.H-44)/2
+		left[i] = ui.Rect{X: r.X + r.W - 104, Y: y, W: 44, H: 44}
+		right[i] = ui.Rect{X: r.X + r.W - 54, Y: y, W: 44, H: 44}
+	}
+	return left, right
+}
+
+func pauseRows() [5]boxRect {
+	out := [5]boxRect{}
+	for i := range out {
+		out[i] = boxRect{x: 400, y: 266 + float64(i)*54, w: 480, h: 46}
+	}
+	return out
+}
+
+func introPanelRect() boxRect      { return boxRect{x: 250, y: 56, w: 780, h: 608} }
+func introCTARect() boxRect        { return boxRect{x: 440, y: 554, w: 400, h: 62} }
+func stageClearPanelRect() boxRect { return boxRect{x: 230, y: 50, w: 820, h: 620} }
+func stageClearCTARect() boxRect   { return boxRect{x: 440, y: 566, w: 400, h: 62} }
+func defeatPanelRect() boxRect     { return boxRect{x: 230, y: 50, w: 820, h: 620} }
+func defeatRetryRect() boxRect     { return boxRect{x: 250, y: 540, w: 380, h: 60} }
+func defeatTitleRect() boxRect     { return boxRect{x: 650, y: 540, w: 380, h: 60} }
+func victoryPanelRect() boxRect    { return boxRect{x: 210, y: 34, w: 860, h: 652} }
+func victoryPrimaryRect() boxRect  { return boxRect{x: 300, y: 572, w: 410, h: 56} }
+func victoryTitleRect() boxRect    { return boxRect{x: 730, y: 572, w: 250, h: 56} }
+
+func (g *nightGame) targetAtPointer() uiTarget {
+	if !g.hasPointer {
+		return uiTarget{}
+	}
+	return g.targetAtLogical(g.pointer.x, g.pointer.y)
+}
+
+func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
+	inRect := func(r boxRect) bool { return r.contains(x, y) }
+	w := g.w
+	switch w.state {
+	case stateTitle:
+		if g.recordsOpen {
+			if inRect(recordsCloseRect()) {
+				return uiTarget{kind: targetRecordsClose}
+			}
+			return uiTarget{}
+		}
+		if inRect(titleReducedRect()) {
+			return uiTarget{kind: targetTitleReduced}
+		}
+		if inRect(titleRecordsRect()) {
+			return uiTarget{kind: targetTitleRecords}
+		}
+		if inRect(titleCTARect()) {
+			return uiTarget{kind: targetTitleCTA}
+		}
+	case stateSetup:
+		if inRect(setupReducedRect()) {
+			return uiTarget{kind: targetSetupReduced}
+		}
+		for i, r := range heroTabRects() {
+			if r.Contains(float32(x), float32(y)) {
+				return uiTarget{kind: targetSetupHero, index: int16(i)}
+			}
+		}
+		for i, r := range weaponCardRects() {
+			if r.Contains(float32(x), float32(y)) {
+				return uiTarget{kind: targetSetupWeapon, index: int16(i)}
+			}
+		}
+		left, right := setupArrowRects()
+		for i, r := range setupSlotRects() {
+			if left[i].Contains(float32(x), float32(y)) {
+				return uiTarget{kind: targetSetupArrowLeft, index: int16(i)}
+			}
+			if right[i].Contains(float32(x), float32(y)) {
+				return uiTarget{kind: targetSetupArrowRight, index: int16(i)}
+			}
+			if r.Contains(float32(x), float32(y)) {
+				return uiTarget{kind: targetSetupSlot, index: int16(i)}
+			}
+		}
+		if inRect(setupCTARect()) {
+			return uiTarget{kind: targetSetupCTA}
+		}
+	case stateIntro:
+		if inRect(introCTARect()) {
+			return uiTarget{kind: targetIntroCTA}
+		}
+	case stateBattle:
+		if w.paused {
+			for i, r := range pauseRows() {
+				if inRect(r) {
+					return pauseRowTarget(i)
+				}
+			}
+		}
+	case stateStageClear:
+		if inRect(stageClearCTARect()) {
+			return uiTarget{kind: targetStageClearCTA}
+		}
+	case stateUpgrade:
+		for i, r := range upgradeCardRects() {
+			if i < len(w.choices) && inRect(r) {
+				return uiTarget{kind: targetUpgradeCard, index: int16(i)}
+			}
+		}
+	case stateVictory:
+		if inRect(victoryPrimaryRect()) {
+			return uiTarget{kind: targetVictoryPrimary}
+		}
+		if inRect(victoryTitleRect()) {
+			return uiTarget{kind: targetVictoryTitle}
+		}
+	case stateDefeat:
+		if inRect(defeatRetryRect()) {
+			return uiTarget{kind: targetDefeatRetry}
+		}
+		if inRect(defeatTitleRect()) {
+			return uiTarget{kind: targetDefeatTitle}
+		}
+	}
+	return uiTarget{}
+}
+
+// pauseRowTarget names one pause action. The action row order is shared with
+// the pause layer renderer.
+func pauseRowTarget(i int) uiTarget {
+	if i < 0 || i > 4 {
+		return uiTarget{}
+	}
+	return uiTarget{kind: targetPauseContinue + uint8(i)}
+}

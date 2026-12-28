@@ -1,0 +1,311 @@
+package main
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// drawHUDModern is the battle readout. Three aligned top panels end at y=100,
+// clear of the arena top (y=125) and boss spawn circle. Event banners sit in
+// the quiet lower-center band above bottom capsules so they never cover the
+// boss spawn telegraph, boss gauge, or boss phase sweep.
+func (g *nightGame) drawHUDModern(pt *ui.Painter) {
+	w := g.w
+	pl := &w.player
+	st := &stageDefs[w.stage]
+	t := g.ambientTime()
+
+	// ---- Life and loadout, top left -------------------------------------
+	left := boxRect{x: 24, y: 14, w: 360, h: 86}
+	drawPanel(pt, left, 18, panelGlass, cGold, 0)
+	hero := w.loadout.hero
+	ha := heroAccent(hero)
+	glow(pt, 66, 57, 40, ha, 0.16)
+	fillCircle(pt, 66, 57, 28, ui.RGBA(8, 14, 30, 0.9))
+	pt.Clip(ur(38, 29, 56, 56), 28, func() {
+		pt.ImageRegion(g.art.heroes[hero], ui.Rect{}, ur(36, 27, 60, 60), ui.ImageOptions{})
+	})
+	strokeCircle(pt, 66, 57, 28, 1.6, ha.Alpha(0.68))
+
+	textLeft(pt, 104, 20, ui.Span{Text: heroDefs[hero].name + " · " + weaponDefs[w.loadout.weapon].name, Size: 16, Weight: 700, Color: cGold, Font: fontSans}, false)
+	textRight(pt, 366, 21, ui.Span{Text: fmt.Sprintf("灯命 %d/%d", pl.hp, pl.maxHP), Size: 15, Weight: 700, Color: cPaper(), Font: fontSans})
+
+	ratio := clamp01(g.ui.hpShown / float64(max(1, pl.maxHP)))
+	trail := clamp01(g.ui.hpTrail / float64(max(1, pl.maxHP)))
+	hpX, hpY, hpW, hpH := 104.0, 58.0, 262.0, 13.0
+	pt.Fill(ur(hpX, hpY, hpW, hpH), ui.RGBA(255, 255, 255, 0.08), 6)
+	if trail > ratio {
+		pt.Fill(ur(hpX, hpY, max(2, hpW*trail), hpH), ui.RGBA(255, 238, 205, 0.38), 6)
+	}
+	if ratio > 0 {
+		pt.Fill(ur(hpX, hpY, max(2, hpW*ratio), hpH), hpFillColor(pl.hp, pl.maxHP, t, g.ui.reduced), 6)
+	}
+	pt.Fill(ur(hpX+3, hpY+2, max(0, hpW*ratio-6), 2), ui.RGBA(255, 255, 255, 0.17), 1)
+	for _, f := range []float64{0.25, 0.5, 0.75} {
+		x := float32(hpX + hpW*f)
+		seg(pt, x, float32(hpY+2), x, float32(hpY+hpH-2), 1, ui.RGBA(5, 9, 22, 0.42))
+	}
+	pt.Stroke(ur(hpX, hpY, hpW, hpH), ui.RGBA(255, 230, 190, 0.22), 6, 1)
+
+	// ---- Stage, wave and progress, top center ----------------------------
+	center := boxRect{x: 460, y: 14, w: 360, h: 86}
+	drawPanel(pt, center, 18, panelGlass, cGold, 0)
+	label(pt, 640, 20, ui.Span{Text: st.label + " · " + st.name, Size: 18, Weight: 700, Color: cCream, Font: fontSans})
+	wd := st.waves[w.wave]
+	waveText := waveLabel(wd, w.wave) + " · 共" + ordinal(len(st.waves)) + "阵"
+	alive := 0
+	var boss *enemy
+	for i := range w.enemies {
+		if w.enemies[i].hp > 0 {
+			alive++
+			if w.enemies[i].kind == kindBoss && boss == nil {
+				boss = &w.enemies[i]
+			}
+		}
+	}
+	if boss != nil {
+		waveText = "终阵 · 吞光魇"
+	}
+	label(pt, 640, 47, ui.Span{Text: waveText, Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSans})
+	textLeftMid(pt, 476, 56, ui.Span{Text: fmt.Sprintf("妖物 %d", alive), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
+	textRightMid(pt, 804, 56, ui.Span{Text: formatTime(w.stageTime), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans})
+
+	startX := 640 - float64(len(st.waves)-1)*9
+	for i := range st.waves {
+		x, y := startX+float64(i)*18, 80.0
+		switch {
+		case i < w.wave:
+			fillCircle(pt, x, y, 3.6, cGoldSoft.Alpha(0.88))
+		case i == w.wave:
+			fillCircle(pt, x, y, 4.4, cCream)
+			strokeCircle(pt, x, y, 6.8, 1.3, cGold.Alpha(0.62))
+		default:
+			fillCircle(pt, x, y, 3.4, ui.RGBA(255, 255, 255, 0.20))
+		}
+	}
+
+	if boss != nil {
+		drawBossGauge(pt, boss)
+	}
+
+	// ---- Lantern charge, top right ---------------------------------------
+	right := boxRect{x: 896, y: 14, w: 360, h: 86}
+	fullEnergy := pl.energy >= energyMax
+	eAccent := uiSpirit
+	if fullEnergy {
+		eAccent = cGold
+	}
+	drawPanel(pt, right, 18, panelGlass, eAccent, 0)
+	energyRatio := clamp01(g.ui.energy / float64(energyMax))
+	energyGhost := clamp01(g.ui.energyUp)
+	ex, ey := 924.0, 57.0
+	glow(pt, ex, ey, 32, eAccent, float32(0.12+0.06*energyRatio))
+	fillCircle(pt, ex, ey, 20, eAccent.Alpha(0.10))
+	strokeCircle(pt, ex, ey, 20, 1.4, eAccent.Alpha(0.58))
+	drawRuneGlyph(pt, ex, ey, 30, upEnergy, eAccent)
+	ultName := ultimateName(w.loadout.weapon)
+	if fullEnergy {
+		textLeft(pt, 952, 21, ui.Span{Text: ultName + " · 已就绪", Size: 16, Weight: 800, Color: cGold, Font: fontSans}, false)
+		pill := ur(1148, 20, 84, 26)
+		pt.Fill(pill, ui.RGBA(30, 26, 24, 0.92), 7)
+		pt.Stroke(pill, cGold.Alpha(0.58), 7, 1.2)
+		labelMid(pt, 1148+42, 33, ui.Span{Text: "K / 右键", Size: 13, Weight: 700, Color: uiLampHot, Font: fontSans})
+		glow(pt, 1092, 72, 120, cGold, 0.07)
+	} else {
+		textLeft(pt, 952, 22, ui.Span{Text: ultName + "能量", Size: 15, Weight: 700, Color: cGold, Font: fontSans}, false)
+		textRight(pt, 1232, 22, ui.Span{Text: fmt.Sprintf("%d / %d", pl.energy, energyMax), Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans})
+	}
+	enX, enY, enW, enH := 952.0, 58.0, 280.0, 13.0
+	pt.Fill(ur(enX, enY, enW, enH), ui.RGBA(255, 255, 255, 0.08), 6)
+	if energyGhost > energyRatio {
+		pt.Fill(ur(enX, enY, max(2, enW*energyGhost), enH), uiSpirit.Alpha(0.24), 6)
+	}
+	if energyRatio > 0 {
+		pt.Fill(ur(enX, enY, max(2, enW*energyRatio), enH), eAccent.Alpha(0.95), 6)
+	}
+	pt.Fill(ur(enX+3, enY+2, max(0, enW*energyRatio-6), 2), ui.RGBA(255, 255, 255, 0.20), 1)
+	pt.Stroke(ur(enX, enY, enW, enH), ui.RGBA(255, 230, 190, 0.22), 6, 1)
+
+	// ---- Quiet bottom legend capsules; center stays open for the keeper ----
+	hint := boxRect{x: 24, y: 680, w: 552, h: 32}
+	drawPanel(pt, hint, 16, panelGlass, cGold, 0)
+	labelMid(pt, hint.x+hint.w/2, hint.y+hint.h/2, ui.Span{
+		Text: "J/左键 主武   Space 闪步·完美闪避   K/右键 绝技   Esc/P 暂停",
+		Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans,
+	})
+
+	dash := boxRect{x: 1016, y: 680, w: 240, h: 32}
+	dashAccent := uiSpirit
+	if pl.dashCooldown > 0 {
+		dashAccent = uiInkLine
+	}
+	drawPanel(pt, dash, 16, panelGlass, dashAccent, 0)
+	textLeftMid(pt, 1032, 696, ui.Span{Text: "闪步", Size: 15, Weight: 700, Color: uiPaper, Font: fontSans}, false)
+	ringX, ringY, ringR := 1094.0, 696.0, 11.0
+	drawProgress := 1.0
+	if pl.dashCooldown > 0 {
+		drawProgress = clamp01(1 - pl.dashCooldown/max(0.01, w.dashCooldown()))
+	}
+	fillCircle(pt, ringX, ringY, ringR+2.5, ui.RGBA(4, 8, 20, 0.6))
+	strokeCircle(pt, ringX, ringY, ringR, 2.2, ui.RGBA(255, 255, 255, 0.13))
+	if drawProgress > 0.005 {
+		strokeArc(pt, ringX, ringY, ringR, -math.Pi/2, -math.Pi/2+2*math.Pi*drawProgress, 3.0, uiSpirit.Alpha(0.92))
+	}
+	fillCircle(pt, ringX, ringY, 2.6, ringAccentFor(!g.ui.reduced, pl.dashCooldown <= 0, uiSpirit, t))
+	if pl.dashCooldown > 0 {
+		textRightMid(pt, 1238, 696, ui.Span{Text: fmt.Sprintf("%.1fs", pl.dashCooldown), Size: 14, Weight: 600, Color: uiPaperDim, Font: fontSans})
+	} else {
+		textRightMid(pt, 1238, 696, ui.Span{Text: "就绪", Size: 14, Weight: 700, Color: uiSpirit, Font: fontSans})
+	}
+	if g.muted {
+		muted := boxRect{x: 908, y: 680, w: 96, h: 32}
+		drawPanel(pt, muted, 16, panelAlert, uiDanger, 0)
+		labelMid(pt, 956, 696, ui.Span{Text: "已静音", Size: 14, Weight: 700, Color: uiDanger, Font: fontSans})
+	}
+
+	g.drawBattleBanner(pt, 628.0)
+}
+
+// drawBossGauge paints the boss trough, its half-health marker and the phase
+// label. Geometry stays at the established positions (bead below trough, cracks
+// on shoulders) while the central label sits on a dark ink plate for contrast.
+func drawBossGauge(pt *ui.Painter, boss *enemy) {
+	by, bw, bh := 114.0, 512.0, 22.0
+	bx := 640.0 - bw/2
+	pt.Fill(ur(bx-3, by-3, bw+6, bh+6), ui.RGBA(5, 9, 22, 0.80), float32((bh+6)/2))
+	br := float64(max(0, boss.hp)) / float64(max(1, boss.maxHP))
+	fill := ui.RGBA(219, 127, 235, 0.94)
+	if boss.phase >= 2 {
+		fill = ui.RGBA(255, 126, 142, 0.96)
+	}
+	drawBar(pt, bx, by, bw, bh, br, fill, ui.RGBA(255, 255, 255, 0.08), ui.RGBA(255, 215, 184, 0.52), float32(bh/2))
+	halfX := float32(bx + bw*0.5)
+	if boss.phase >= 2 {
+		seg(pt, halfX, float32(by-4), halfX, float32(by-1), 2.6, ui.RGBA(255, 238, 205, 0.88))
+		seg(pt, halfX, float32(by+bh+1), halfX, float32(by+bh+8), 2.6, ui.RGBA(255, 238, 205, 0.88))
+		glow(pt, float64(halfX), by+bh+4, 13, cGold, 0.30)
+		fillCircle(pt, float64(halfX), by+bh+5, 2.4, ui.RGBA(255, 241, 214, 0.92))
+		cracks := []struct {
+			frac, dy float64
+			dir      float32
+		}{
+			{0.075, -2, 1}, {0.115, 2, -1}, {0.885, 1, 1}, {0.925, -2, -1},
+		}
+		for _, c := range cracks {
+			x := float32(bx + bw*c.frac)
+			top, bot := float32(by+bh*0.5+c.dy-7), float32(by+bh*0.5+c.dy+6)
+			seg(pt, x-2*c.dir, top, x+2*c.dir, top+4, 1.5, ui.RGBA(25, 9, 24, 0.62))
+			seg(pt, x+2*c.dir, top+4, x-1*c.dir, bot-2, 1.5, ui.RGBA(25, 9, 24, 0.62))
+			seg(pt, x+1.7*c.dir, top, x-1.7*c.dir, top+4, 0.9, ui.RGBA(255, 221, 212, 0.36))
+		}
+	} else {
+		seg(pt, halfX, float32(by-2), halfX, float32(by-1), 1.8, ui.RGBA(255, 228, 190, 0.62))
+		seg(pt, halfX, float32(by+bh+1), halfX, float32(by+bh+3), 1.8, ui.RGBA(255, 228, 190, 0.62))
+	}
+	// Dark central nameplate avoids pink/violet bar fill washing out the text.
+	pt.Fill(ur(bx+72, by+1.5, bw-144, bh-3), ui.RGBA(8, 12, 26, 0.92), 8)
+	phaseText := "一阶段"
+	if boss.phase >= 2 {
+		phaseText = "二阶段 · 魇狂"
+	}
+	labelMid(pt, 640, by+bh/2, ui.Span{
+		Text: fmt.Sprintf("吞光魇 · %d/%d · %s", max(0, boss.hp), boss.maxHP, phaseText),
+		Size: 14, Weight: 700, Color: uiPaper, Font: fontSans,
+	})
+}
+
+func ringAccentFor(animated, ready bool, col ui.Color, t float64) ui.Color {
+	if !animated || !ready {
+		return col.Alpha(0.95)
+	}
+	return col.Alpha(float32(0.74 + 0.26*(0.5+0.5*math.Sin(t*5.2))))
+}
+
+func (g *nightGame) drawBattleBanner(pt *ui.Painter, bannerY float64) {
+	w := g.w
+	if w.bannerTime <= 0 || w.banner == "" {
+		return
+	}
+	remaining := w.bannerTime
+	total := w.bannerMax
+	if total <= 0 || total < remaining {
+		total = remaining
+	}
+	age := max(0, total-remaining)
+	ease := clamp01(age / 0.20)
+	ease = 1 - math.Pow(1-ease, 3)
+	alpha := float32(1)
+	if remaining < 0.30 {
+		alpha = float32(clamp01(remaining / 0.30))
+	}
+	spanForMeasure := ui.Span{Text: w.banner, Size: 25, Weight: 800, Font: fontSerif}
+	bw, _ := pt.MeasureText(0, spanForMeasure)
+	fullW := float64(bw) + 68
+	if fullW < 190 {
+		fullW = 190
+	}
+	fullH := 40.0
+	panelW, panelH := fullW, fullH
+	if !g.ui.reduced {
+		panelW = 46 + (fullW-46)*ease
+		panelH = 14 + (fullH-14)*ease
+		alpha *= 0.42 + 0.58*float32(ease)
+	}
+	panelX := 640 - panelW/2
+	panelY := bannerY + (fullH-panelH)/2
+	radius := float32(min(20, panelH/2))
+	pt.Fill(ur(panelX, panelY, panelW, panelH), ui.RGBA(6, 11, 26, float32(0.88)*alpha), radius)
+	pt.Stroke(ur(panelX, panelY, panelW, panelH), cGold.Alpha(0.40*alpha), radius, 1)
+	if panelW > 120 {
+		seg(pt, float32(panelX+24), float32(panelY+6), float32(panelX+panelW-24), float32(panelY+6), 1, cGold.Alpha(0.20*alpha))
+		seg(pt, float32(panelX+24), float32(panelY+panelH-6), float32(panelX+panelW-24), float32(panelY+panelH-6), 1, cGold.Alpha(0.16*alpha))
+		for _, x := range []float64{panelX + 13, panelX + panelW - 13} {
+			y := float32(panelY + panelH/2)
+			xf := float32(x)
+			seg(pt, xf-3, y, xf, y-3, 1.4, cGold.Alpha(0.68*alpha))
+			seg(pt, xf, y-3, xf+3, y, 1.4, cGold.Alpha(0.68*alpha))
+			seg(pt, xf+3, y, xf, y+3, 1.4, cGold.Alpha(0.68*alpha))
+			seg(pt, xf, y+3, xf-3, y, 1.4, cGold.Alpha(0.68*alpha))
+		}
+	}
+	textScale := 1.0
+	textAlpha := alpha
+	if !g.ui.reduced {
+		textScale = 0.88 + 0.12*ease
+		textAlpha *= float32(ease)
+	}
+	span := ui.Span{
+		Text: w.banner, Size: float32(25 * textScale), Weight: 800, Color: cGold.Alpha(textAlpha), Font: fontSerif,
+		Shadow: ui.NewTextShadow(0, 2, 4, ui.RGBA(2, 5, 14, 0.75*textAlpha)),
+	}
+	labelMid(pt, 640, panelY+panelH/2, span)
+
+	if !g.ui.reduced && total > 0.55 {
+		start := min(0.24, total*0.28)
+		end := max(start+0.01, total-0.34)
+		if age >= start && age <= end {
+			p := clamp01((age - start) / (end - start))
+			env := math.Sin(p * math.Pi)
+			x := float32(panelX + panelW*p)
+			seg(pt, x, float32(panelY+8), x, float32(panelY+panelH-8), 12, cGold.Alpha(float32(0.08*env)*alpha))
+			seg(pt, x, float32(panelY+9), x, float32(panelY+panelH-9), 1.4, cCream.Alpha(float32(0.38*env)*alpha))
+		}
+	}
+}
+
+func cPaper() ui.Color { return cCream }
+
+// hpFillColor keeps the low-life warning red but removes alpha pulsing when
+// reduced flashing is on, and otherwise holds a stable warm coral.
+func hpFillColor(hp, maxHP int, t float64, reduced bool) ui.Color {
+	ratio := float64(hp) / float64(max(1, maxHP))
+	if ratio > 0.30 {
+		return ui.RGBA(255, 181, 138, 0.96)
+	}
+	if reduced {
+		return uiDanger
+	}
+	return ui.RGBA(255, 118, 116, float32(0.80+0.20*(0.5+0.5*math.Sin(t*9))))
+}

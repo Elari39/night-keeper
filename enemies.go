@@ -1,0 +1,916 @@
+package main
+
+import "math"
+
+type enemyKind int
+
+const (
+	kindMist enemyKind = iota
+	kindMoth
+	kindStone
+	kindBoss
+	kindCrow
+	kindImp
+	kindWarden
+	kindPaper
+	kindPaperlet
+)
+
+type enemyAction int
+
+const (
+	actChase enemyAction = iota
+	actWindup
+	actTelegraph
+	actCharge
+	actRest
+	actPhaseShift
+	actBash
+)
+
+const (
+	bossMaxHP     = 520
+	bossBodyDPS   = 14
+	bossChargeDmg = 26
+	bossAddCap    = 4
+)
+
+type enemy struct {
+	id   int
+	kind enemyKind
+
+	pos, prev vec
+	hp, maxHP int
+
+	radius       float64
+	speed        float64
+	chargeSpeed  float64
+	damage       int
+	shotDamage   int
+	chargeDamage int
+
+	action      enemyAction
+	actionTimer float64
+	cooldown    float64
+	stun        float64
+	flash       float64
+	chargeTime  float64
+	guardBreak  float64
+
+	slowT        float64
+	slowDur      float64
+	slowStrength float64
+
+	phase     int
+	dir       vec
+	chargeHit bool
+	fanWindup float64
+	fanCD     float64
+	chargeCD  float64
+	ringCD    float64
+	summonCD  float64
+
+	knockDir  vec
+	knockLeft float64
+	knockTime float64
+}
+
+type pendingSpawn struct {
+	kind  enemyKind
+	pos   vec
+	timer float64
+}
+
+// moveScale is the enemy's current speed multiplier from the perfect-dodge
+// slow field. It affects locomotion only, never windups or charge excursions.
+func (e *enemy) moveScale() float64 {
+	if e.slowT <= 0 || e.slowDur <= 0 {
+		return 1
+	}
+	frac := max(0, min(1, e.slowT/e.slowDur))
+	return max(0.1, 1-e.slowStrength*frac)
+}
+
+func (e *enemy) cancelAttack() {
+	e.dir = vec{}
+	e.chargeHit = false
+	e.fanWindup = 0
+}
+
+// stageScaling returns whole-number percentages so half values (for example
+// 110 * 115% = 126.5) round consistently instead of drifting on binary floats.
+func stageScaling(stage int) (hpPercent, dmgPercent int) {
+	switch stage {
+	case 1:
+		return 115, 110
+	case 2:
+		return 130, 120
+	default:
+		return 100, 100
+	}
+}
+
+func (w *world) addEnemy(kind enemyKind, pos vec) int {
+	hpPercent, dmgPercent := stageScaling(w.stage)
+	pos = clampArena(pos)
+	id := w.nextEnemyID
+	w.nextEnemyID++
+	e := enemy{id: id, kind: kind, pos: pos, prev: pos, phase: 1}
+	scaleHP := func(base int) int { return max(1, (base*hpPercent+50)/100) }
+	scaleDmg := func(base int) int { return max(1, (base*dmgPercent+50)/100) }
+	switch kind {
+	case kindMist:
+		e.maxHP = scaleHP(30)
+		e.radius = 20
+		e.speed = 105
+		e.damage = scaleDmg(10)
+	case kindMoth:
+		e.maxHP = scaleHP(24)
+		e.radius = 22
+		e.speed = 90
+		e.shotDamage = scaleDmg(12)
+		e.cooldown = 1.2
+	case kindStone:
+		e.maxHP = scaleHP(110)
+		e.radius = 30
+		e.speed = 60
+		e.chargeSpeed = 360
+		e.chargeTime = 0.6
+		e.damage = scaleDmg(22)
+		e.chargeDamage = e.damage
+	case kindBoss:
+		e.maxHP = bossMaxHP
+		e.radius = 46
+		e.speed = 70
+		e.chargeSpeed = 360
+		e.chargeTime = 0.6
+		e.damage = bossBodyDPS
+		e.chargeDamage = bossChargeDmg
+		e.shotDamage = 12
+		e.fanCD = fanInterval(1)
+		e.chargeCD = chargeInterval(1)
+	case kindCrow:
+		e.maxHP = scaleHP(24)
+		e.radius = 21
+		e.speed = 150
+		e.chargeSpeed = 520
+		e.chargeTime = 0.45
+		e.damage = scaleDmg(14)
+		e.cooldown = 0.9
+	case kindImp:
+		e.maxHP = scaleHP(36)
+		e.radius = 22
+		e.speed = 95
+		e.damage = scaleDmg(8)
+		e.shotDamage = scaleDmg(18)
+		e.cooldown = 1.4
+	case kindWarden:
+		e.maxHP = scaleHP(140)
+		e.radius = 31
+		e.speed = 52
+		e.damage = scaleDmg(18)
+		e.cooldown = 0.8
+	case kindPaper:
+		e.maxHP = scaleHP(26)
+		e.radius = 19
+		e.speed = 145
+		e.damage = scaleDmg(9)
+		e.cooldown = 0.6
+	case kindPaperlet:
+		e.maxHP = scaleHP(10)
+		e.radius = 12
+		e.speed = 160
+		e.damage = scaleDmg(6)
+		e.cooldown = 0.6
+	}
+	e.hp = e.maxHP
+	w.enemies = append(w.enemies, e)
+	return id
+}
+
+func (w *world) spawnEnemyNow(kind enemyKind, pos vec) {
+	w.addEnemy(kind, pos)
+	if kind != kindBoss {
+		return
+	}
+	w.bossStarted = true
+	w.showBanner("吞光魇 现身", 2.2)
+	w.shake = max(w.shake, 8)
+	w.events = append(w.events, evBossPhase)
+	w.addShockwave(pos, 170, 0.55, fxViolet)
+	w.addParticles(pos, fxViolet, 18, 220, 5)
+}
+
+func (w *world) stepSpawns(dt float64) {
+	if w.waveBreak > 0 {
+		return
+	}
+	if w.spawnCooldown > 0 {
+		w.spawnCooldown = max(0, w.spawnCooldown-dt)
+	}
+	if w.spawnCooldown <= 0 && len(w.spawnQueue) > 0 {
+		if w.spawnQueue[0] == kindBoss {
+			w.spawnQueue = w.spawnQueue[1:]
+			w.pending = append(w.pending, pendingSpawn{
+				kind: kindBoss, pos: arenaSpawn(-math.Pi/2, 36), timer: 0.95,
+			})
+			w.spawnCooldown = 0.8
+		} else {
+			n := min(3, len(w.spawnQueue))
+			for range n {
+				kind := w.spawnQueue[0]
+				w.spawnQueue = w.spawnQueue[1:]
+				pos := arenaSpawn(w.spawnAngle, 28)
+				w.spawnAngle += 2.399963229728653
+				w.pending = append(w.pending, pendingSpawn{kind: kind, pos: pos, timer: 0.65})
+			}
+			w.spawnCooldown = 0.65
+		}
+	}
+
+	n := 0
+	for i := range w.pending {
+		ps := w.pending[i]
+		ps.timer -= dt
+		if ps.timer > 0 {
+			w.pending[n] = ps
+			n++
+			continue
+		}
+		w.spawnEnemyNow(ps.kind, ps.pos)
+	}
+	clear(w.pending[n:])
+	w.pending = w.pending[:n]
+}
+
+func (w *world) stepEnemies(dt float64) {
+	for i := range w.enemies {
+		if w.state != stateBattle {
+			break
+		}
+		e := &w.enemies[i]
+		if e.hp <= 0 {
+			continue
+		}
+		w.stepEnemy(e, dt)
+		if e.hp <= 0 {
+			continue
+		}
+		w.enemyTouch(e)
+	}
+	if w.state == stateBattle {
+		w.separateEnemies()
+	}
+	w.compactEnemies()
+}
+
+func (w *world) compactEnemies() {
+	n := 0
+	for i := range w.enemies {
+		if w.enemies[i].hp > 0 {
+			w.enemies[n] = w.enemies[i]
+			n++
+		}
+	}
+	clear(w.enemies[n:])
+	w.enemies = w.enemies[:n]
+}
+
+func (w *world) separateEnemies() {
+	for i := range w.enemies {
+		a := &w.enemies[i]
+		if a.hp <= 0 || a.kind == kindBoss || w.enemyHoldsGround(a) {
+			continue
+		}
+		for j := i + 1; j < len(w.enemies); j++ {
+			b := &w.enemies[j]
+			if b.hp <= 0 || b.kind == kindBoss || w.enemyHoldsGround(b) {
+				continue
+			}
+			d := b.pos.sub(a.pos)
+			minDist := a.radius + b.radius - 6
+			// Most pairs are not touching; a squared-distance reject avoids a
+			// square root for every neighbour on the field.
+			if minDist <= 0 || d.x*d.x+d.y*d.y >= minDist*minDist {
+				continue
+			}
+			dist := d.len()
+			if dist < 1e-6 {
+				d = vec{1, 0}
+				dist = 1
+			} else {
+				d = d.scale(1 / dist)
+			}
+			push := (minDist - dist) * 0.35
+			a.pos = clampArena(a.pos.sub(d.scale(push)))
+			b.pos = clampArena(b.pos.add(d.scale(push)))
+		}
+	}
+}
+
+func (w *world) enemyHoldsGround(e *enemy) bool {
+	if e.stun > 0 {
+		return true
+	}
+	switch e.kind {
+	case kindStone, kindBoss, kindCrow:
+		return e.action == actTelegraph || e.action == actCharge
+	case kindWarden:
+		return e.action == actTelegraph || e.action == actBash
+	}
+	return false
+}
+
+func (w *world) stepEnemy(e *enemy, dt float64) {
+	e.prev = e.pos
+	if e.cooldown > 0 {
+		e.cooldown = max(0, e.cooldown-dt)
+	}
+	if e.flash > 0 {
+		e.flash = max(0, e.flash-dt)
+	}
+	if e.guardBreak > 0 {
+		e.guardBreak = max(0, e.guardBreak-dt)
+	}
+	if e.slowT > 0 {
+		e.slowT = max(0, e.slowT-dt)
+		if e.slowT == 0 {
+			e.slowDur = 0
+			e.slowStrength = 0
+		}
+	}
+	if e.kind == kindBoss {
+		w.stepBoss(e, dt)
+		return
+	}
+	if e.stun > 0 {
+		e.stun = max(0, e.stun-dt)
+		w.applyKnock(e, dt)
+		return
+	}
+	w.applyKnock(e, dt)
+	switch e.kind {
+	case kindMist:
+		w.stepMist(e, dt)
+	case kindMoth:
+		w.stepMoth(e, dt)
+	case kindStone:
+		w.stepStone(e, dt)
+	case kindCrow:
+		w.stepCrow(e, dt)
+	case kindImp:
+		w.stepImp(e, dt)
+	case kindWarden:
+		w.stepWarden(e, dt)
+	case kindPaper, kindPaperlet:
+		w.stepPaper(e, dt)
+	}
+}
+
+func (w *world) applyKnock(e *enemy, dt float64) {
+	if e.knockTime <= 0 || e.knockLeft <= 0 {
+		return
+	}
+	step := e.knockLeft / e.knockTime * dt
+	step = min(step, e.knockLeft)
+	e.pos = clampArena(e.pos.add(e.knockDir.scale(step)))
+	e.knockLeft -= step
+	e.knockTime = max(0, e.knockTime-dt)
+}
+
+func (w *world) moveEnemyBy(e *enemy, dir vec, dist float64) (hitEdge bool) {
+	next := e.pos.add(dir.scale(dist))
+	clamped := clampArena(next)
+	hitEdge = next.sub(clamped).len() > 1e-7
+	e.pos = clamped
+	return hitEdge
+}
+
+func (w *world) stepMist(e *enemy, dt float64) {
+	if e.cooldown > 0 {
+		return
+	}
+	toPlayer := w.player.pos.sub(e.pos)
+	d := toPlayer.len()
+	if d <= e.radius+playerRadius-2 {
+		return
+	}
+	e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+}
+
+func (w *world) stepMoth(e *enemy, dt float64) {
+	if e.action == actWindup {
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actChase
+			e.actionTimer = 0
+			w.fireMothShot(e)
+			e.cooldown = 2.0
+		}
+		return
+	}
+	if e.action == actRest {
+		e.action = actChase
+		e.actionTimer = 0
+	}
+	if e.cooldown <= 0 {
+		e.action = actWindup
+		e.actionTimer = 0.35
+		return
+	}
+	toPlayer := w.player.pos.sub(e.pos)
+	d := toPlayer.len()
+	var move vec
+	switch {
+	case d < 220:
+		if d > 1e-9 {
+			move = toPlayer.scale(-1 / d)
+		} else {
+			move = vec{1, 0}
+		}
+	case d > 340:
+		move = aimAt(e.pos, w.player.pos, vec{1, 0})
+	default:
+		move = vec{-toPlayer.y, toPlayer.x}
+		if l := move.len(); l > 1e-9 {
+			move = move.scale(0.7 / l)
+		}
+		if e.id%2 == 0 {
+			move = move.scale(-1)
+		}
+	}
+	e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+}
+
+func (w *world) stepStone(e *enemy, dt float64) {
+	switch e.action {
+	case actChase:
+		if w.player.pos.sub(e.pos).len() <= 320 {
+			e.action = actTelegraph
+			e.actionTimer = 0.75
+			e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
+			e.chargeHit = false
+			return
+		}
+		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * dt)))
+	case actTelegraph:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actCharge
+			e.actionTimer = e.chargeTime
+			e.chargeHit = false
+		}
+	case actCharge:
+		hitEdge := w.moveEnemyBy(e, e.dir, e.chargeSpeed*dt)
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 || hitEdge {
+			e.action = actRest
+			e.actionTimer = 1.1
+			e.chargeHit = false
+			e.dir = vec{}
+		}
+	case actRest:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actChase
+			e.actionTimer = 0
+		}
+	default:
+		e.action = actChase
+	}
+}
+
+func (w *world) stepCrow(e *enemy, dt float64) {
+	switch e.action {
+	case actTelegraph:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actCharge
+			e.actionTimer = e.chargeTime
+			e.chargeHit = false
+		}
+	case actCharge:
+		hitEdge := w.moveEnemyBy(e, e.dir, e.chargeSpeed*dt)
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 || hitEdge {
+			e.action = actRest
+			e.actionTimer = 0.65
+			e.chargeHit = false
+			e.dir = vec{}
+		}
+	case actRest:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actChase
+			e.actionTimer = 0
+		}
+	default:
+		e.action = actChase
+		toPlayer := w.player.pos.sub(e.pos)
+		d := toPlayer.len()
+		if e.cooldown <= 0 && d <= 500 {
+			e.action = actTelegraph
+			e.actionTimer = 0.5
+			e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
+			e.chargeHit = false
+			return
+		}
+		var move vec
+		switch {
+		case d > 360:
+			move = aimAt(e.pos, w.player.pos, vec{1, 0})
+		case d < 210:
+			if d > 1e-9 {
+				move = toPlayer.scale(-1 / d)
+			}
+		default:
+			move = vec{-toPlayer.y, toPlayer.x}
+			if l := move.len(); l > 1e-9 {
+				move = move.scale(0.6 / l)
+			}
+			if e.id%2 == 0 {
+				move = move.scale(-1)
+			}
+		}
+		e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+	}
+}
+
+func (w *world) stepImp(e *enemy, dt float64) {
+	if e.action == actWindup {
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			w.spawnHazard(w.player.pos, 95, 0.9, e.shotDamage)
+			e.action = actChase
+			e.actionTimer = 0
+			e.cooldown = 2.6
+			w.addParticles(e.pos, fxViolet, 8, 150, 3)
+		}
+		return
+	}
+	if e.cooldown <= 0 {
+		e.action = actWindup
+		e.actionTimer = 0.35
+		e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
+		return
+	}
+	toPlayer := w.player.pos.sub(e.pos)
+	d := toPlayer.len()
+	var move vec
+	switch {
+	case d < 210:
+		if d > 1e-9 {
+			move = toPlayer.scale(-1 / d)
+		}
+	case d > 340:
+		move = aimAt(e.pos, w.player.pos, vec{1, 0})
+	default:
+		move = vec{-toPlayer.y, toPlayer.x}
+		if l := move.len(); l > 1e-9 {
+			move = move.scale(0.55 / l)
+		}
+		if e.id%2 == 0 {
+			move = move.scale(-1)
+		}
+	}
+	e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+}
+
+func (w *world) stepWarden(e *enemy, dt float64) {
+	switch e.action {
+	case actTelegraph:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actBash
+			e.actionTimer = 0.18
+			e.chargeHit = false
+		}
+	case actBash:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actRest
+			e.actionTimer = 0.55
+			e.chargeHit = false
+			e.dir = vec{}
+		}
+	case actRest:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actChase
+			e.actionTimer = 0
+		}
+	default:
+		e.action = actChase
+		toPlayer := w.player.pos.sub(e.pos)
+		e.dir = aimAt(e.pos, w.player.pos, e.dir)
+		if toPlayer.len() <= 100 {
+			if e.cooldown <= 0 {
+				e.action = actTelegraph
+				e.actionTimer = 0.55
+				e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
+				e.chargeHit = false
+			}
+			return
+		}
+		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+	}
+}
+
+func (w *world) stepPaper(e *enemy, dt float64) {
+	toPlayer := w.player.pos.sub(e.pos)
+	if toPlayer.len() <= e.radius+playerRadius-2 {
+		return
+	}
+	e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+}
+
+// spawnPaperlets splits a defeated paper effigy into up to two small scraps.
+// A hard cap of six live scraps (including pending ones) prevents runaway
+// multiplication when several paper enemies die together.
+func (w *world) spawnPaperlets(at vec) {
+	alive := 0
+	for i := range w.enemies {
+		if w.enemies[i].hp > 0 && w.enemies[i].kind == kindPaperlet {
+			alive++
+		}
+	}
+	for _, ps := range w.pending {
+		if ps.kind == kindPaperlet {
+			alive++
+		}
+	}
+	need := min(2, 6-alive)
+	if need <= 0 {
+		return
+	}
+	for i := range need {
+		off := vec{float64(18 + i*12), float64((i*2 - 1) * 14)}
+		pos := clampArena(at.add(off))
+		w.addEnemy(kindPaperlet, pos)
+	}
+}
+
+func fanInterval(phase int) float64 {
+	if phase >= 2 {
+		return 1.9
+	}
+	return 2.6
+}
+
+func chargeInterval(phase int) float64 {
+	if phase >= 2 {
+		return 4.2
+	}
+	return 6.0
+}
+
+func (w *world) stepBoss(e *enemy, dt float64) {
+	if e.action == actPhaseShift {
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actChase
+			e.actionTimer = 0
+		}
+		return
+	}
+	e.fanCD = max(0, e.fanCD-dt)
+	e.chargeCD = max(0, e.chargeCD-dt)
+	if e.phase >= 2 {
+		e.ringCD = max(0, e.ringCD-dt)
+		e.summonCD = max(0, e.summonCD-dt)
+	}
+
+	switch e.action {
+	case actTelegraph:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actCharge
+			e.actionTimer = e.chargeTime
+			e.chargeHit = false
+		}
+		return
+	case actCharge:
+		hitEdge := w.moveEnemyBy(e, e.dir, e.chargeSpeed*dt)
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 || hitEdge {
+			e.action = actRest
+			e.actionTimer = 1.0
+			e.chargeHit = false
+			e.dir = vec{}
+		}
+		return
+	case actRest:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			e.action = actChase
+			e.actionTimer = 0
+		}
+	case actChase:
+	default:
+		e.action = actChase
+	}
+
+	if e.phase >= 2 {
+		if e.summonCD <= 0 {
+			if adds := w.bossAddCount(); adds < bossAddCap {
+				need := min(2, bossAddCap-adds)
+				for range need {
+					angle := w.rng.Float64() * 2 * math.Pi
+					pos := clampArena(e.pos.add(vec{math.Cos(angle) * 120, math.Sin(angle) * 120}))
+					pool := [...]enemyKind{kindMist, kindMoth, kindCrow, kindImp, kindPaper}
+					kind := pool[w.rng.IntN(len(pool))]
+					w.pending = append(w.pending, pendingSpawn{kind: kind, pos: pos, timer: 0.65})
+				}
+				w.addShockwave(e.pos, 140, 0.45, fxViolet)
+			}
+			e.summonCD = 12.0
+		}
+		if e.ringCD <= 0 {
+			w.fireBossRing(e)
+			e.ringCD = 8.0
+		}
+	}
+
+	if e.fanWindup > 0 {
+		e.fanWindup -= dt
+		if e.fanWindup <= 0 {
+			e.fanWindup = 0
+			w.fireBossFan(e)
+			e.fanCD = fanInterval(e.phase)
+		}
+		return
+	}
+	if e.chargeCD <= 0 {
+		e.action = actTelegraph
+		e.actionTimer = 0.85
+		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
+		e.chargeCD = chargeInterval(e.phase)
+		e.chargeHit = false
+		e.fanWindup = 0
+		return
+	}
+	if e.fanCD <= 0 {
+		e.fanWindup = 0.40
+		return
+	}
+	if e.action == actChase {
+		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+	}
+}
+
+func (w *world) bossAddCount() int {
+	n := 0
+	for i := range w.enemies {
+		if w.enemies[i].hp > 0 && w.enemies[i].kind != kindBoss {
+			n++
+		}
+	}
+	for _, ps := range w.pending {
+		if ps.kind != kindBoss {
+			n++
+		}
+	}
+	return n
+}
+
+func (w *world) enterBossPhaseTwo(e *enemy) {
+	e.phase = 2
+	e.action = actPhaseShift
+	e.actionTimer = 1.0
+	e.fanWindup = 0
+	e.dir = vec{}
+	e.fanCD = 1.2
+	e.chargeCD = 2.5
+	e.ringCD = 4.0
+	e.summonCD = 6.0
+	e.chargeHit = false
+	w.shake = max(w.shake, 10)
+	w.events = append(w.events, evBossPhase)
+	w.addShockwave(e.pos, 230, 0.65, fxViolet)
+	w.addParticles(e.pos, fxViolet, 24, 300, 5)
+	w.addPopup(vec{e.pos.x, e.pos.y - e.radius - 34}, "魇狂！", popViolet)
+}
+
+func (w *world) addProjectile(pos, vel vec, radius float64, damage int, life float64) {
+	w.nextProjID++
+	p := projectile{
+		id: w.nextProjID, pos: pos, prev: pos, vel: vel,
+		radius: radius, damage: damage, life: life,
+	}
+	w.projectiles = append(w.projectiles, p)
+}
+
+func (w *world) fireMothShot(e *enemy) {
+	dir := aimAt(e.pos, w.player.pos, vec{0, 1})
+	origin := e.pos.add(dir.scale(e.radius * 0.6))
+	w.addProjectile(origin, dir.scale(190), 10, e.shotDamage, 6.0)
+	w.addDirectedParticles(origin, dir, fxViolet, 3, 110, 0.5, 3)
+}
+
+func (w *world) fireBossFan(e *enemy) {
+	dir := aimAt(e.pos, w.player.pos, vec{-1, 0})
+	base := math.Atan2(dir.y, dir.x)
+	count := 5
+	if e.phase >= 2 {
+		count = 7
+	}
+	const halfSpread = 35 * math.Pi / 180
+	origin := e.pos.add(dir.scale(e.radius * 0.65))
+	for i := range count {
+		off := 0.0
+		if count > 1 {
+			off = (float64(i) - float64(count-1)/2) * (2 * halfSpread / float64(count-1))
+		}
+		ang := base + off
+		v := vec{math.Cos(ang), math.Sin(ang)}
+		w.addProjectile(origin, v.scale(175), 11, 12, 6.0)
+	}
+	w.addDirectedParticles(origin, dir, fxViolet, 6, 150, 0.8, 4)
+}
+
+func (w *world) fireBossRing(e *enemy) {
+	count := 10
+	offset := w.rng.Float64() * 2 * math.Pi
+	for i := range count {
+		ang := offset + float64(i)*2*math.Pi/float64(count)
+		v := vec{math.Cos(ang), math.Sin(ang)}
+		w.addProjectile(e.pos.add(v.scale(e.radius*0.5)), v.scale(150), 11, 12, 6.0)
+	}
+	w.addShockwave(e.pos, 150, 0.4, fxViolet)
+}
+
+func (w *world) enemyTouch(e *enemy) {
+	p := &w.player
+	overlap := e.pos.sub(p.pos).len() < e.radius+playerRadius
+	switch e.kind {
+	case kindMist:
+		if !overlap || e.stun > 0 || e.cooldown > 0 {
+			return
+		}
+		if w.hurtPlayer(e.damage, e.pos) {
+			e.cooldown = 0.5
+			e.stun = max(e.stun, 0.18)
+			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
+			e.knockLeft = 60
+			e.knockTime = 0.18
+		}
+	case kindStone:
+		if overlap && e.action == actCharge && !e.chargeHit {
+			if w.hurtPlayer(e.chargeDamage, e.pos) {
+				e.chargeHit = true
+			}
+		}
+	case kindCrow:
+		if overlap && e.action == actCharge && !e.chargeHit {
+			if w.hurtPlayer(e.damage, e.pos) {
+				e.chargeHit = true
+				e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
+				e.knockLeft = 70
+				e.knockTime = 0.18
+			}
+		}
+	case kindWarden:
+		if e.action == actBash && !e.chargeHit && w.wardenBashHits(e, p.pos) {
+			if w.hurtPlayer(e.damage, e.pos) {
+				e.chargeHit = true
+			}
+		}
+	case kindImp:
+		if !overlap || e.stun > 0 || e.cooldown > 0 || e.action == actWindup {
+			return
+		}
+		if w.hurtPlayer(e.damage, e.pos) {
+			e.cooldown = 0.8
+			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
+			e.knockLeft = 60
+			e.knockTime = 0.18
+		}
+	case kindPaper, kindPaperlet:
+		if !overlap || e.stun > 0 || e.cooldown > 0 {
+			return
+		}
+		if w.hurtPlayer(e.damage, e.pos) {
+			e.cooldown = 0.7
+			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
+			e.knockLeft = 50
+			e.knockTime = 0.18
+		}
+	case kindBoss:
+		if e.action == actPhaseShift {
+			return
+		}
+		if e.action == actCharge {
+			if overlap && !e.chargeHit {
+				if w.hurtPlayer(e.chargeDamage, e.pos) {
+					e.chargeHit = true
+				}
+			}
+			return
+		}
+		if overlap && e.cooldown <= 0 {
+			if w.hurtPlayer(e.damage, e.pos) {
+				e.cooldown = 1.0
+			}
+		}
+	}
+}
