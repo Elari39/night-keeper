@@ -1,0 +1,298 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestProfileMissingFileYieldsDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nightkeeper", "profile.json")
+	res := loadProfile(path)
+	if res.Existed || res.Quarantined || res.Err != nil {
+		t.Fatalf("missing file: %+v", res)
+	}
+	if res.Profile.Version != profileVersion || res.Profile.HasLoadout || res.Profile.Stats != (profileStats{}) {
+		t.Fatalf("missing file should yield clean defaults, got %+v", res.Profile)
+	}
+	s := newProfileStore(path)
+	if p := s.snapshot(); p.Stats != (profileStats{}) || p.Settings != (profileSettings{}) {
+		t.Fatalf("new store snapshot = %+v", p)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("loading a missing profile must not create it, stat err = %v", err)
+	}
+}
+
+func TestProfileCorruptOrInvalidFileIsQuarantined(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"garbage", "{not json"},
+		{"empty", ""},
+		{"future version", `{"version":99,"settings":{"muted":true},"stats":{}}`},
+		{"bad hero", `{"version":1,"hasLoadout":true,"loadout":{"hero":99,"weapon":0,"skills":[0,1,2,3]}}`},
+		{"bad weapon", `{"version":1,"hasLoadout":true,"loadout":{"hero":0,"weapon":-1,"skills":[0,1,2,3]}}`},
+		{"duplicate rune", `{"version":1,"hasLoadout":true,"loadout":{"hero":0,"weapon":0,"skills":[0,0,2,3]}}`},
+		{"short runes", `{"version":1,"hasLoadout":true,"loadout":{"hero":0,"weapon":0,"skills":[0,1,2]}}`},
+		{"rune out of range", `{"version":1,"hasLoadout":true,"loadout":{"hero":0,"weapon":0,"skills":[0,1,2,99]}}`},
+		{"negative kills", `{"version":1,"stats":{"totalKills":-3}}`},
+		{"negative time", `{"version":1,"stats":{"bestTime":-1}}`},
+		{"stage too deep", `{"version":1,"stats":{"bestStage":99}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "profile.json")
+			if err := os.WriteFile(path, []byte(tc.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := loadProfile(path)
+			if !res.Quarantined {
+				t.Fatalf("want quarantine, got %+v", res)
+			}
+			if res.Profile.Stats != (profileStats{}) || res.Profile.Version != profileVersion {
+				t.Fatalf("quarantined load should return defaults, got %+v", res.Profile)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("original corrupt profile still present: %v", err)
+			}
+			saved, err := os.ReadFile(path + profileCorruptSuffix)
+			if err != nil {
+				t.Fatalf("corrupt copy missing: %v", err)
+			}
+			if string(saved) != tc.body {
+				t.Fatalf("corrupt copy changed: %q", saved)
+			}
+
+			// A store loaded from the quarantined path starts clean and
+			// writes a fresh valid file on the next change.
+			s := newProfileStore(path)
+			s.setSettings(profileSettings{Muted: true})
+			if _, err := os.Stat(path); err != nil {
+				t.Fatalf("fresh profile not written: %v", err)
+			}
+			again := loadProfile(path)
+			if again.Quarantined || !again.Existed || again.Err != nil || !again.Profile.Settings.Muted {
+				t.Fatalf("reloaded profile = %+v", again)
+			}
+		})
+	}
+}
+
+func TestProfileRoundTripAndAtomicReplace(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "profile.json")
+	s := newProfileStore(path)
+	loadout := profileLoadout{Hero: int(heroBailu), Weapon: int(weaponCrossbow), Skills: []int{int(upCrit), int(upRange), int(upMove), int(upLeech)}}
+	s.setSettings(profileSettings{Muted: true, ReducedFlash: true})
+	s.setLoadout(loadout)
+	s.recordRunStart()
+	s.recordStageClear(0, true)
+	s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 123.5, Kills: 77, Qtes: 5, Retries: 1, MaxLevel: 2})
+	if err := s.lastError(); err != nil {
+		t.Fatalf("store error: %v", err)
+	}
+
+	// No temp files left behind and exactly one active profile file.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "profile.json" {
+		t.Fatalf("unexpected files after atomic save: %v", entries)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk profile
+	if err := json.Unmarshal(raw, &onDisk); err != nil {
+		t.Fatalf("saved file is not valid JSON: %v", err)
+	}
+	if onDisk.Version != profileVersion || !onDisk.Settings.Muted || !onDisk.Settings.ReducedFlash ||
+		!onDisk.HasLoadout || onDisk.Stats.Wins != 1 || onDisk.Stats.BestStage != 3 ||
+		onDisk.Stats.TotalKills != 77 || onDisk.Stats.WinsAfterRetry != 1 || !onDisk.Stats.MaxedRune {
+		t.Fatalf("on-disk profile = %+v", onDisk)
+	}
+
+	reloaded := newProfileStore(path)
+	got := reloaded.snapshot()
+	want := s.snapshot()
+	if !profilesEqual(got, want) {
+		t.Fatalf("reloaded profile differs:\n got %+v\nwant %+v", got, want)
+	}
+	if !slices.Equal(got.Loadout.Skills, loadout.Skills) {
+		t.Fatalf("skills = %v, want %v", got.Loadout.Skills, loadout.Skills)
+	}
+
+	// Overwriting with a smaller payload must replace, not corrupt, the file.
+	reloaded.setLoadout(profileLoadout{Hero: int(heroQingzhi), Weapon: int(weaponStaff), Skills: []int{0, 1, 2, 3}})
+	third := newProfileStore(path)
+	if third.snapshot().Loadout.Hero != int(heroQingzhi) {
+		t.Fatalf("overwrite did not replace loadout: %+v", third.snapshot().Loadout)
+	}
+	if third.snapshot().Stats.Wins != 1 {
+		t.Fatalf("stats lost on loadout overwrite: %+v", third.snapshot().Stats)
+	}
+}
+
+func TestProfileInvalidValuesRejectedAndUnaffected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.json")
+	s := newProfileStore(path)
+	s.setSettings(profileSettings{Muted: true})
+	s.setLoadout(profileLoadout{Hero: 99, Weapon: 0, Skills: []int{0, 1, 2, 3}})
+	s.setLoadout(profileLoadout{Hero: 0, Weapon: 0, Skills: []int{0, 0, 1, 2}})
+	if p := s.snapshot(); p.HasLoadout || p.Loadout.Hero != int(defaultLoadout().hero) || p.Stats != (profileStats{}) {
+		t.Fatalf("invalid loadouts should be ignored, got %+v", p)
+	}
+	// An invalid profile handed to commit directly is refused.
+	bad := defaultProfile()
+	bad.Stats.TotalKills = -1
+	if err := s.commit(bad); err == nil {
+		t.Fatal("commit accepted negative kills")
+	}
+	if p := s.snapshot(); p.Stats.TotalKills != 0 {
+		t.Fatalf("rejected commit mutated store: %+v", p.Stats)
+	}
+}
+
+func TestProfileWriteFailureKeepsSessionState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "as-directory")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := newProfileStore(path)
+	// Loading a directory yields defaults with an error; saving into it must
+	// fail as well, but the in-memory profile still reflects the session.
+	s.recordRunStart()
+	if s.lastError() == nil {
+		t.Skip("filesystem allowed replacing a directory with a file")
+	}
+	if p := s.snapshot(); p.Stats.Runs != 1 {
+		t.Fatalf("in-memory progress lost after write failure: %+v", p.Stats)
+	}
+}
+
+func TestProfileRunLedgerAndAchievements(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.json")
+	s := newProfileStore(path)
+	ids := func(defs []achievementDef) []string {
+		out := make([]string, len(defs))
+		for i, d := range defs {
+			out[i] = d.ID
+		}
+		return out
+	}
+
+	s.recordRunStart()
+	s.recordRunStart()
+	if got := s.snapshot().Stats.Runs; got != 2 {
+		t.Fatalf("Runs = %d, want 2", got)
+	}
+	if got := ids(s.recordStageClear(0, true)); !slices.Equal(got, []string{"no-hit"}) {
+		t.Fatalf("first flawless stage unlocked %v", got)
+	}
+	if got := ids(s.recordStageClear(1, false)); len(got) != 0 {
+		t.Fatalf("second stage unlocked %v", got)
+	}
+	if got := ids(s.recordStageClear(0, true)); len(got) != 0 {
+		t.Fatalf("repeat flawless stage unlocked again: %v", got)
+	}
+	st := s.snapshot().Stats
+	if st.BestStage != 2 || st.NoHitStages != 2 {
+		t.Fatalf("stage ledger = %+v", st)
+	}
+
+	first := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 300, Kills: 60, Qtes: 10, Retries: 1, MaxLevel: 2}))
+	wantFirst := []string{"first-victory", "rune-master", "swift-victory", "never-give-up"}
+	if !slices.Equal(first, wantFirst) {
+		t.Fatalf("first victory unlocked %v, want %v", first, wantFirst)
+	}
+	st = s.snapshot().Stats
+	if st.Wins != 1 || st.BestTime != 300 || st.WinsAfterRetry != 1 || !st.MaxedRune ||
+		st.TotalKills != 60 || st.TotalQtes != 10 || st.TotalSeconds != 300 || st.BestStage != 3 {
+		t.Fatalf("stats after first victory = %+v", st)
+	}
+
+	// Slower second victory still adds kills/qtes and reaches the 100/25
+	// milestones, but does not replace the best time.
+	second := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 420, Kills: 40, Qtes: 15, Retries: 0, MaxLevel: 1}))
+	wantSecond := []string{"hundred-kills", "qte-adept"}
+	if !slices.Equal(second, wantSecond) {
+		t.Fatalf("second victory unlocked %v, want %v", second, wantSecond)
+	}
+	st = s.snapshot().Stats
+	if st.Wins != 2 || st.BestTime != 300 || st.WinsAfterRetry != 1 ||
+		st.TotalKills != 100 || st.TotalQtes != 25 || st.TotalSeconds != 720 {
+		t.Fatalf("stats after second victory = %+v", st)
+	}
+
+	// A defeat folds kills/time in without touching wins or best time.
+	if got := ids(s.recordRunEnd(runOutcome{Stage: 2, Seconds: 100, Kills: 5, Qtes: 2, MaxLevel: 1})); len(got) != 0 {
+		t.Fatalf("defeat unlocked %v", got)
+	}
+	st = s.snapshot().Stats
+	if st.Wins != 2 || st.BestTime != 300 || st.BestStage != 3 || st.TotalKills != 105 ||
+		st.TotalQtes != 27 || st.TotalSeconds != 820 || st.WinsAfterRetry != 1 {
+		t.Fatalf("stats after defeat = %+v", st)
+	}
+
+	// Faster third victory with retries updates best time and retry wins.
+	if got := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 240, Kills: 10, Qtes: 1, Retries: 2, MaxLevel: 1})); len(got) != 0 {
+		t.Fatalf("third victory unlocked %v", got)
+	}
+	st = s.snapshot().Stats
+	if st.Wins != 3 || st.BestTime != 240 || st.WinsAfterRetry != 2 || st.TotalKills != 115 {
+		t.Fatalf("stats after third victory = %+v", st)
+	}
+	if n := unlockedAchievementCount(st); n != len(achievementDefs) {
+		t.Fatalf("unlocked count = %d, want all %d", n, len(achievementDefs))
+	}
+
+	// Every achievement definition has a unique id and non-empty copy.
+	seen := map[string]bool{}
+	for _, def := range achievementDefs {
+		if def.ID == "" || seen[def.ID] || def.Name == "" || def.Desc == "" || def.Glyph == "" || def.Goal <= 0 {
+			t.Fatalf("bad achievement definition: %+v", def)
+		}
+		seen[def.ID] = true
+	}
+}
+
+func TestProfileDefaultLoadoutIsValid(t *testing.T) {
+	p := defaultProfile()
+	if !validProfile(p) {
+		t.Fatalf("default profile is invalid: %+v", p)
+	}
+	if p.HasLoadout {
+		t.Fatal("default profile must not claim a saved loadout")
+	}
+	if !validProfileLoadout(loadoutToProfileLoadout(defaultLoadout())) {
+		t.Fatalf("default loadout not serialisable: %+v", defaultLoadout())
+	}
+	back := loadoutToProfileLoadout(defaultLoadout()).toLoadout()
+	want := defaultLoadout()
+	if back.hero != want.hero || back.weapon != want.weapon || !slices.Equal(back.skills, want.skills) {
+		t.Fatalf("loadout round trip = %+v, want %+v", back, want)
+	}
+}
+
+func TestDefaultProfilePathOverride(t *testing.T) {
+	custom := filepath.Join(t.TempDir(), "custom", "save.json")
+	t.Setenv("NIGHTKEEPER_PROFILE", custom)
+	if got := defaultProfilePath(); got != custom {
+		t.Fatalf("override path = %q, want %q", got, custom)
+	}
+	t.Setenv("NIGHTKEEPER_PROFILE", "")
+	got := defaultProfilePath()
+	if got != "" && !strings.HasSuffix(filepath.ToSlash(got), "nightkeeper/profile.json") {
+		t.Fatalf("default path = %q", got)
+	}
+}

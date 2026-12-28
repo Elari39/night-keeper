@@ -1,0 +1,658 @@
+package main
+
+import (
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// renderGameFrame runs the real 1280×720 canvas through Mygo's test renderer
+// and returns the scaled RGBA frame.
+func renderGameFrame(t testing.TB, g *nightGame) *image.RGBA {
+	t.Helper()
+	return renderGameFrameAt(t, g, int(canvasW), int(canvasH))
+}
+
+// renderGameFrameAt renders the logical canvas at one size and scales it into
+// the requested output rectangle, matching the in-game letterbox path.
+func renderGameFrameAt(t testing.TB, g *nightGame, width, height int) *image.RGBA {
+	t.Helper()
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Size(float32(width), float32(height)).Draw(func(p *ui.Painter, r ui.Rect) {
+			g.canvas.Draw(p, func(cp *ui.Painter) { g.drawFrame(cp, 1) })
+			box := fitRect(float64(r.W), float64(r.H))
+			dst := ui.Rect{
+				X: r.X + float32(box.x), Y: r.Y + float32(box.y),
+				W: float32(box.w), H: float32(box.h),
+			}
+			p.ImageRegion(g.canvas.Bitmap(), ui.Rect{}, dst, ui.ImageOptions{})
+		})
+	}, width, height)
+	tt.Frame()
+	return tt.Image()
+}
+
+func saveGameFrame(t *testing.T, g *nightGame, name string) {
+	t.Helper()
+	if !g.ui.ready {
+		g.ui.settle(g.w)
+	}
+	img := renderGameFrame(t, g)
+	if img.Bounds().Dx() != int(canvasW) || img.Bounds().Dy() != int(canvasH) {
+		t.Fatalf("snapshot %s size = %v, want %dx%d", name, img.Bounds(), int(canvasW), int(canvasH))
+	}
+	// Keep generated frames in the test's temporary directory. The screenshots
+	// shipped under docs/preview/ are curated delivery assets and must not be
+	// overwritten by a test run; set NIGHTKEEPER_SNAPSHOT_DIR to inspect a fresh
+	// set without touching the checked-in assets.
+	dir := t.TempDir()
+	if out := os.Getenv("NIGHTKEEPER_SNAPSHOT_DIR"); out != "" {
+		if err := os.MkdirAll(out, 0o755); err != nil {
+			t.Fatalf("snapshot dir %s: %v", out, err)
+		}
+		dir = out
+	}
+	path := filepath.Join(dir, name)
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("create %s: %v", path, err)
+	}
+	enc := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := enc.Encode(f, img); err != nil {
+		f.Close()
+		t.Fatalf("encode %s: %v", path, err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close %s: %v", path, err)
+	}
+}
+
+func mustArt(t testing.TB) *artSet {
+	t.Helper()
+	art, err := loadArt()
+	if err != nil {
+		t.Fatalf("loadArt: %v", err)
+	}
+	return art
+}
+
+func TestRenderSnapshots(t *testing.T) {
+	if testing.Short() {
+		t.Skip("snapshot render skipped in -short")
+	}
+	art := mustArt(t)
+
+	// Title.
+	g := newNightGame(art, false, 42)
+	g.steps = 42
+	saveGameFrame(t, g, "title.png")
+
+	// Default loadout: the starting hero, blade and four basic runes.
+	g = newNightGame(art, false, 42)
+	setupWorld := g.w
+	setupWorld.EnterSetup()
+	g.steps = 80
+	saveGameFrame(t, g, "setup_default.png")
+
+	// Title call-to-action hover and press response.
+	g = newNightGame(art, false, 42)
+	g.w.state = stateTitle
+	cta := titleCTARect()
+	ctaTarget := uiTarget{kind: targetTitleCTA}
+	g.ui.settle(g.w)
+	g.hasPointer = true
+	g.pointer = vec{cta.x + cta.w/2, cta.y + cta.h/2}
+	g.ui.target = ctaTarget
+	g.ui.hover = ctaTarget
+	g.ui.hoverT = 1
+	g.ui.press = ctaTarget
+	g.ui.pressT = 0.5
+	saveGameFrame(t, g, "title_hover.png")
+
+	// Loadout screen: a non-default hero, weapon and four starting runes.
+	g = newNightGame(art, false, 42)
+	ws := g.w
+	ws.EnterSetup()
+	ws.loadout.hero = heroBailu
+	ws.loadout.weapon = weaponStaff
+	ws.loadout.skills = []upgradeKind{upEdge, upCrit, upMove, upSlow}
+	g.setupSlot = 1
+	g.steps = 80
+	saveGameFrame(t, g, "setup.png")
+
+	// Loadout hover feedback on the second weapon column.
+	weapons := weaponCardRects()
+	weaponTarget := uiTarget{kind: targetSetupWeapon, index: 1}
+	g.ui.settle(g.w)
+	g.hasPointer = true
+	g.pointer = vec{float64(weapons[1].X + weapons[1].W/2), float64(weapons[1].Y + weapons[1].H/2)}
+	g.ui.target = weaponTarget
+	g.ui.hover = weaponTarget
+	g.ui.hoverT = 1
+	saveGameFrame(t, g, "setup_hover.png")
+
+	// Stage intro.
+	g = newNightGame(art, false, 42)
+	g.w.NewRun()
+	g.steps = 20
+	saveGameFrame(t, g, "intro_stage1.png")
+
+	// Stage 1, third wave with melee, projectile, telegraph, slash, and FX.
+	g = newNightGame(art, false, 42)
+	w := g.w
+	w.NewRun()
+	w.stage = 0
+	w.wave = 2
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.showBanner("第三阵 · 石甲兽", 2.2)
+	w.bannerTime = 1.25
+	pl := &w.player
+	pl.pos = vec{495, 452}
+	pl.prev = pl.pos
+	pl.facing = vec{1, -0.05}
+	pl.energy = 63
+	pl.attackStep = 2
+	pl.attackDir = vec{1, -0.02}.norm()
+	pl.attackElapsed = 0.16
+	pl.attackTimer = 0.29
+	pl.attackTotal = 0.46
+	mistA := w.addEnemy(kindMist, vec{606, 438})
+	mistB := w.addEnemy(kindMist, vec{718, 302})
+	moth := w.addEnemy(kindMoth, vec{838, 402})
+	stone := w.addEnemy(kindStone, vec{362, 322})
+	w.enemies[mistA].hp = 18
+	w.enemies[mistB].hp = 30
+	w.enemies[mistB].action = actWindup
+	w.enemies[moth].hp = 12
+	w.enemies[stone].action = actTelegraph
+	w.enemies[stone].actionTimer = 0.3
+	w.enemies[stone].dir = aimAt(w.enemies[stone].pos, pl.pos, vec{1, 0})
+	w.addProjectile(vec{792, 424}, vec{-58, 4}, 9, 12, 3)
+	w.addProjectile(vec{872, 452}, vec{-70, 22}, 9, 12, 3)
+	w.pending = append(w.pending, pendingSpawn{kind: kindMist, pos: vec{916, 544}, timer: 0.32})
+	w.addPopup(vec{w.enemies[mistA].pos.x, w.enemies[mistA].pos.y - 52}, "20", popGold)
+	w.addPopup(vec{w.enemies[moth].pos.x, w.enemies[moth].pos.y - 46}, "12", popCream)
+	w.addParticles(vec{590, 452}, fxGold, 12, 190, 3.5)
+	w.addShockwave(vec{600, 438}, 42, 0.25, fxGold)
+	pl.hurtFlash = 0.14
+	w.addArcGhost(vec{495, 452}, pl.attackDir, 2)
+	w.arcGhosts[len(w.arcGhosts)-1].age = 0.08
+	w.addImpact(vec{606, 438}, vec{1, -0.08}, true, fxGold)
+	w.impacts[len(w.impacts)-1].age = 0.055
+	w.addImpact(vec{718, 302}, vec{0.82, -0.57}, false, fxGold)
+	w.impacts[len(w.impacts)-1].age = 0.05
+	w.addSparks(vec{606, 438}, vec{1, -0.04}, fxCream, 9, 540, 0.5, 27)
+	w.addSparks(vec{718, 302}, vec{0.82, -0.57}, fxGold, 6, 450, 0.55, 22)
+	w.addEmbers(vec{606, 438}, fxCream, 5, 95, 3.5)
+	g.steps = 125
+	saveGameFrame(t, g, "stage1_battle.png")
+
+	// Bailu with the Starfire staff: lit orbs, a homing star and a charged
+	// stone telegraph in the riverside lantern-bridge arena.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.EnterSetup()
+	w.loadout.hero = heroBailu
+	w.loadout.weapon = weaponStaff
+	w.loadout.skills = []upgradeKind{upEdge, upCrit, upEnergy, upUltDamage}
+	w.StartRun()
+	w.stage = 0
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.banner = ""
+	w.bannerTime = 0
+	pl = &w.player
+	pl.pos = vec{512, 470}
+	pl.prev = pl.pos
+	pl.facing = vec{0.85, -0.22}.norm()
+	pl.energy = 76
+	pl.attackStep = 0
+	pl.attackDir = vec{0.85, -0.22}.norm()
+	pl.attackElapsed = 0.12
+	pl.attackTimer = 0.2
+	pl.attackTotal = 0.34
+	stone = w.addEnemy(kindStone, vec{704, 370})
+	staffCrow := w.addEnemy(kindCrow, vec{820, 302})
+	mistA = w.addEnemy(kindMist, vec{650, 542})
+	w.enemies[stone].hp = 42
+	w.enemies[stone].action = actTelegraph
+	w.enemies[stone].actionTimer = 0.48
+	w.enemies[stone].dir = aimAt(w.enemies[stone].pos, pl.pos, vec{-1, 0})
+	w.enemies[staffCrow].hp = 26
+	w.enemies[mistA].hp = 18
+	w.addFriendlyProjectile(projectile{
+		pos: vec{600, 438}, prev: vec{600, 438}, vel: vec{250, -66},
+		radius: 10, damage: 14, life: 1.2, shape: projOrb,
+	})
+	w.addFriendlyProjectile(projectile{
+		pos: vec{642, 410}, prev: vec{642, 410}, vel: vec{240, -80},
+		radius: 10, damage: 14, life: 1.0, shape: projOrb,
+	})
+	w.addFriendlyProjectile(projectile{
+		pos: vec{620, 352}, prev: vec{620, 352}, vel: vec{210, -42},
+		radius: 14, damage: 22, life: 0.9, shape: projStar,
+	})
+	w.addProjectile(vec{874, 402}, vec{-64, 10}, 9, 12, 3)
+	w.addShockwave(vec{704, 382}, 48, 0.28, fxGold)
+	w.addParticles(vec{646, 434}, fxGold, 14, 190, 3.4)
+	w.addImpact(vec{704, 370}, vec{0.85, -0.3}, true, fxGold)
+	w.impacts[len(w.impacts)-1].age = 0.055
+	w.addPopup(vec{704, 322}, "24", popGold)
+	w.addSparks(vec{704, 370}, vec{0.8, -0.3}, fxCream, 8, 480, 0.5, 24)
+	g.steps = 130
+	saveGameFrame(t, g, "staff_battle.png")
+
+	// Perfect dodge: cyan speed streaks, frozen threat rings, slowed enemies
+	// carrying the frost marker, and critical / kill popups all at once.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.EnterSetup()
+	w.loadout.weapon = weaponChakram
+	w.loadout.skills = []upgradeKind{upEdge, upCrit, upSlow, upEnergy}
+	w.StartRun()
+	w.stage = 0
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.showBanner("完美闪避 · 迟滞", 2.6)
+	w.bannerTime = 1.9
+	pl = &w.player
+	pl.pos = vec{560, 476}
+	pl.prev = vec{518, 480}
+	pl.facing = vec{0.85, -0.25}.norm()
+	pl.energy = 78
+	w.qteFlash = 0.34
+	stone = w.addEnemy(kindStone, vec{704, 352})
+	moth = w.addEnemy(kindMoth, vec{432, 388})
+	mistA = w.addEnemy(kindMist, vec{842, 430})
+	mistB = w.addEnemy(kindMist, vec{652, 562})
+	w.enemies[stone].action = actTelegraph
+	w.enemies[stone].actionTimer = 0.44
+	w.enemies[stone].dir = aimAt(w.enemies[stone].pos, pl.pos, vec{-1, 0})
+	w.enemies[mistA].action = actWindup
+	w.enemies[mistA].actionTimer = 0.24
+	w.enemies[mistA].dir = aimAt(w.enemies[mistA].pos, pl.pos, vec{-1, 0})
+	for _, id := range []int{stone, moth, mistA, mistB} {
+		w.enemies[id].slowT = 1.4
+		w.enemies[id].slowDur = 2.8
+		w.enemies[id].slowStrength = 0.42
+	}
+	w.addPopupStyled(vec{w.enemies[stone].pos.x, w.enemies[stone].pos.y - 64}, "38", popGold, popupCrit)
+	w.popups[len(w.popups)-1].life = w.popups[len(w.popups)-1].maxLife - 0.065
+	w.addPopupStyled(vec{w.enemies[mistA].pos.x, w.enemies[mistA].pos.y - 52}, "击破", popCream, popupKill)
+	w.popups[len(w.popups)-1].life = w.popups[len(w.popups)-1].maxLife - 0.085
+	w.addPopup(vec{w.enemies[moth].pos.x, w.enemies[moth].pos.y - 46}, "12", popCream)
+	w.addShockwave(pl.pos, 62, 0.3, fxCyan)
+	w.addParticles(pl.pos, fxCyan, 12, 170, 3.1)
+	g.steps = 132
+	saveGameFrame(t, g, "battle_qte.png")
+	// The same frozen frame in reduced-flashing mode: no speed lines, no cyan
+	// screen wash, no banner slide; slow markers and popup categories remain.
+	g.ui.reduced = true
+	saveGameFrame(t, g, "battle_qte_reduced.png")
+
+	// Battle HUD at its busiest: low life, low dash cooldown, full lantern
+	// charge, muted badge and the trailing-life indicator after a hit.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.EnterSetup()
+	w.loadout.hero = heroBailu
+	w.loadout.weapon = weaponStaff
+	w.loadout.skills = []upgradeKind{upEdge, upCrit, upMove, upSlow}
+	w.StartRun()
+	w.BeginBattle()
+	w.clearBattlefield()
+	w.pending = nil
+	w.spawnQueue = nil
+	w.waveBreak = 1e9
+	w.banner = ""
+	w.bannerTime = 0
+	pl = &w.player
+	pl.hp = 18
+	pl.maxHP = 100
+	pl.energy = energyMax
+	pl.dashCooldown = 0.7
+	g.muted = true
+	g.steps = 160
+	g.ui.settle(w)
+	g.ui.hpShown = 22
+	g.ui.hpTrail = 82
+	saveGameFrame(t, g, "battle_low_hp.png")
+
+	// Pause layer with clickable action rows over the current battle.
+	g.muted = false
+	w.TogglePause()
+	g.ui.settle(w)
+	g.steps = 180
+	saveGameFrame(t, g, "pause.png")
+
+	// Stage 2 upgrade choice.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.BeginBattle()
+	w.stage = 1
+	w.state = stateUpgrade
+	w.clearBattlefield()
+	w.levels[upEdge] = 1
+	w.levels[upDash] = 1
+	w.choices = []upgradeKind{upHealth, upCrit, upUltDamage}
+	w.player.hp = 87
+	w.player.maxHP = 100
+	w.kills = 16
+	w.runTime = 143.2
+	g.steps = 200
+	saveGameFrame(t, g, "upgrade_stage2.png")
+
+	// Stage 3 boss, enraged, with adds, bullets, slash energy ready.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.bossStarted = true
+	w.showBanner("吞光魇 · 魇狂", 2.4)
+	w.bannerTime = 1.1
+	pl = &w.player
+	pl.pos = vec{560, 518}
+	pl.prev = pl.pos
+	pl.facing = vec{0.45, -0.9}.norm()
+	pl.energy = energyMax
+	pl.hp = 64
+	pl.attackStep = 0
+	pl.attackDir = vec{0.45, -0.9}.norm()
+	pl.attackElapsed = 0.115
+	pl.attackTimer = 0.17
+	pl.attackTotal = 0.30
+	bossID := w.addEnemy(kindBoss, vec{704, 330})
+	addA := w.addEnemy(kindMist, vec{470, 330})
+	addB := w.addEnemy(kindMist, vec{792, 390})
+	boss := &w.enemies[bossID]
+	boss.maxHP = bossMaxHP
+	boss.hp = 238
+	boss.phase = 2
+	boss.action = actTelegraph
+	boss.actionTimer = 0.3
+	boss.dir = aimAt(boss.pos, pl.pos, vec{0, 1})
+	boss.flash = 0.06
+	w.enemies[addA].hp = 18
+	w.enemies[addB].hp = 30
+	w.enemies[addB].action = actWindup
+	for _, p := range []vec{{832, 262}, {886, 336}, {744, 530}, {642, 258}, {864, 410}, {500, 300}, {760, 430}} {
+		dir := aimAt(p, pl.pos, vec{-1, 0})
+		w.addProjectile(p, dir.scale(130), 9, 12, 4)
+	}
+	w.addPopup(vec{boss.pos.x, boss.pos.y - 78}, "25", popCream)
+	w.addParticles(vec{boss.pos.x - 24, boss.pos.y + 8}, fxGold, 14, 220, 4)
+	w.addShockwave(boss.pos, 110, 0.35, fxViolet)
+	w.addArcGhost(pl.pos, pl.attackDir, 0)
+	w.arcGhosts[len(w.arcGhosts)-1].age = 0.09
+	w.addImpact(boss.pos.add(vec{-18, 16}), vec{-0.8, 0.55}, true, fxGold)
+	w.impacts[len(w.impacts)-1].age = 0.06
+	w.addSparks(boss.pos.add(vec{-18, 16}), vec{-0.8, 0.55}, fxCream, 8, 520, 0.55, 26)
+	w.addEmbers(boss.pos, fxCream, 6, 100, 3.4)
+	w.shake = 4
+	g.steps = 240
+	saveGameFrame(t, g, "stage3_boss.png")
+
+	// Boss crossing the half-health threshold: phase-two gauge styling, the
+	// visible half-health notch, trough fractures and the descending sweep.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.bossStarted = true
+	w.banner = ""
+	pl = &w.player
+	pl.pos = vec{542, 504}
+	pl.prev = pl.pos
+	pl.facing = vec{0.55, -0.83}.norm()
+	pl.energy = 58
+	pl.hp = 72
+	bossID = w.addEnemy(kindBoss, vec{706, 330})
+	addA = w.addEnemy(kindMist, vec{410, 352})
+	addB = w.addEnemy(kindMist, vec{836, 452})
+	boss = &w.enemies[bossID]
+	boss.maxHP = bossMaxHP
+	boss.hp = 262
+	boss.phase = 2
+	boss.action = actPhaseShift
+	boss.actionTimer = 0.48
+	boss.dir = aimAt(boss.pos, pl.pos, vec{0, 1})
+	boss.flash = 0.04
+	w.enemies[addA].slowT = 1.2
+	w.enemies[addA].slowDur = 2.4
+	w.enemies[addA].slowStrength = 0.35
+	for _, p := range []vec{{782, 382}, {650, 428}, {544, 320}} {
+		dir := aimAt(p, pl.pos, vec{-1, 0})
+		w.addProjectile(p, dir.scale(120), 9, 12, 4)
+	}
+	w.addShockwave(boss.pos, 130, 0.42, fxViolet)
+	w.addParticles(vec{boss.pos.x - 10, boss.pos.y + 8}, fxViolet, 16, 230, 3.8)
+	g.steps = 248
+	saveGameFrame(t, g, "boss_phase_sweep.png")
+
+	// Stage 3 lantern burst: the nova, rings, sparks and shockwaves emitted by
+	// spending a full meter next to the boss and two mistlings.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.bossStarted = true
+	w.showBanner("灯爆 · 星火涤夜", 2.2)
+	w.bannerTime = 1.0
+	pl = &w.player
+	pl.pos = vec{560, 516}
+	pl.prev = pl.pos
+	pl.facing = vec{0.5, -0.86}.norm()
+	pl.energy = energyMax
+	pl.hp = 68
+	bossID = w.addEnemy(kindBoss, vec{716, 342})
+	addA = w.addEnemy(kindMist, vec{648, 452})
+	addB = w.addEnemy(kindMist, vec{456, 454})
+	boss = &w.enemies[bossID]
+	boss.maxHP = bossMaxHP
+	boss.hp = 372
+	boss.phase = 2
+	boss.action = actRest
+	boss.actionTimer = 1.2
+	w.enemies[addA].hp = 30
+	w.enemies[addB].hp = 30
+	w.tryUltimate(vec{0.5, -0.86})
+	w.stepFX(0.115)
+	g.steps = 260
+	saveGameFrame(t, g, "stage3_burst.png")
+
+	// Stage 2 third wave: crow, lantern imp, shield warden, paper dolls and
+	// paperlets, with a fuse rune on the floor and friendly shots in flight.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.EnterSetup()
+	w.loadout.weapon = weaponChakram
+	w.loadout.skills = []upgradeKind{upEdge, upCrit, upDash, upMove}
+	w.StartRun()
+	w.stage = 1
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.showBanner("第三阵 · 纸偶与盾卫", 2.2)
+	w.bannerTime = 1.1
+	pl = &w.player
+	pl.pos = vec{520, 500}
+	pl.prev = pl.pos
+	pl.facing = vec{0.9, -0.35}.norm()
+	pl.energy = 64
+	crow := w.addEnemy(kindCrow, vec{790, 280})
+	w.enemies[crow].action = actTelegraph
+	w.enemies[crow].actionTimer = 0.32
+	w.enemies[crow].dir = aimAt(w.enemies[crow].pos, pl.pos, vec{-1, 0})
+	imp := w.addEnemy(kindImp, vec{852, 432})
+	w.enemies[imp].action = actWindup
+	w.enemies[imp].actionTimer = 0.18
+	w.enemies[imp].dir = aimAt(w.enemies[imp].pos, pl.pos, vec{-1, 0})
+	warden := w.addEnemy(kindWarden, vec{724, 386})
+	w.enemies[warden].action = actTelegraph
+	w.enemies[warden].actionTimer = 0.36
+	w.enemies[warden].dir = aimAt(w.enemies[warden].pos, pl.pos, vec{-1, 0})
+	paper := w.addEnemy(kindPaper, vec{396, 340})
+	w.addEnemy(kindPaperlet, vec{352, 452})
+	w.addEnemy(kindPaperlet, vec{430, 470})
+	w.enemies[paper].flash = 0.05
+	w.addPopup(vec{w.enemies[paper].pos.x, w.enemies[paper].pos.y - 50}, "9", popCream)
+	w.spawnHazard(vec{596, 560}, 95, 0.55, 18)
+	w.addFriendlyProjectile(projectile{
+		pos: vec{622, 452}, prev: vec{622, 452}, vel: vec{90, -42},
+		radius: 24, damage: 12, life: 1.4, shape: projChakram, pierce: -1, outTimer: 0.2,
+	})
+	w.addFriendlyProjectile(projectile{
+		pos: vec{498, 420}, prev: vec{498, 420}, vel: vec{-150, 60},
+		radius: 14, damage: 22, life: 1.0, shape: projStar, pierce: -1,
+	})
+	w.addArcGhost(pl.pos, pl.facing, 0)
+	w.arcGhosts[len(w.arcGhosts)-1].age = 0.07
+	w.addImpact(vec{760, 380}, vec{-0.9, 0.35}, false, fxGold)
+	w.impacts[len(w.impacts)-1].age = 0.05
+	g.steps = 190
+	saveGameFrame(t, g, "stage2_newfoes.png")
+
+	// Stage-clear settlement panel for the second stage.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.EnterSetup()
+	w.StartRun()
+	w.stage = 1
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	pl = &w.player
+	pl.pos = vec{560, 516}
+	pl.prev = pl.pos
+	pl.hp = 64
+	pl.maxHP = 100
+	w.stageTime = 86.4
+	w.stageKills = 14
+	w.stageQtes = 3
+	w.stageHits = 2
+	w.kills = 25
+	w.runTime = 150.2
+	w.attempts = 1
+	w.levels[upEdge] = 1
+	w.levels[upDash] = 1
+	w.finishStage()
+	if w.state != stateStageClear {
+		t.Fatalf("stage-clear snapshot state = %v", w.state)
+	}
+	g.steps = 220
+	saveGameFrame(t, g, "stage_clear.png")
+
+	// Defeat.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 1
+	w.state = stateDefeat
+	w.wave = 1
+	w.levels[upEdge] = 1
+	w.kills = 19
+	w.runTime = 171.6
+	w.attempts = 2
+	w.retries = 1
+	w.player.hp = 0
+	g.steps = 300
+	saveGameFrame(t, g, "defeat.png")
+
+	// Victory.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateVictory
+	w.levels[upEdge] = 2
+	w.levels[upDash] = 1
+	w.kills = 47
+	w.runTime = 311.4
+	w.attempts = 2
+	w.retries = 1
+	g.steps = 360
+	saveGameFrame(t, g, "victory.png")
+
+	// UI overhaul review snapshots: hover states, keyboard focus, reduced menus
+	// and full 14-rune chip flow stress cases.
+	g = newNightGame(art, false, 42)
+	g.w.EnterSetup()
+	g.ui.settle(g.w)
+	g.ui.reduced = true
+	g.steps = 123
+	saveGameFrame(t, g, "title_reduced.png")
+
+	g = newNightGame(art, false, 42)
+	g.w.EnterSetup()
+	g.ui.settle(g.w)
+	g.ui.reduced = true
+	g.steps = 77
+	saveGameFrame(t, g, "setup_reduced.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 0
+	w.state = stateUpgrade
+	w.choices = []upgradeKind{upHealth, upCrit, upQte}
+	g.upgradeFocus = 1
+	g.ui.settle(g.w)
+	g.upgradeFocus = 1
+	g.steps = 120
+	saveGameFrame(t, g, "upgrade_keyboard_focus.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.BeginBattle()
+	w.paused = true
+	g.pauseFocus = 3
+	g.pauseFocusVisible = true
+	g.ui.settle(g.w)
+	g.pauseFocus = 3
+	g.pauseFocusVisible = true
+	saveGameFrame(t, g, "pause_focus_row.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateDefeat
+	for i := range w.levels {
+		w.levels[i] = (i % 2) + 1
+	}
+	w.kills = 88
+	w.runTime = 405.3
+	saveGameFrame(t, g, "defeat_max_chips.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateVictory
+	for i := range w.levels {
+		w.levels[i] = 2
+	}
+	w.kills = 142
+	w.runTime = 512.8
+	w.retries = 2
+	saveGameFrame(t, g, "victory_max_chips.png")
+}
