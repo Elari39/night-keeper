@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "a7843f74c82a4ea4a83b06beceed9372",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 33.855,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "raw\\stoneback_raw.png",
+      "requested_path": "raw\\stoneback_raw.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 2168111,
+      "sha256": "269fbba5929f10c3e71772f0d43da9ae24e63378de8133cc749da821c6e8be58",
+      "original_sha256": "269fbba5929f10c3e71772f0d43da9ae24e63378de8133cc749da821c6e8be58",
+      "inspection": {
+        "path": "raw\\stoneback_raw.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGBA",
+        "bytes": 2168111,
+        "sha256": "269fbba5929f10c3e71772f0d43da9ae24e63378de8133cc749da821c6e8be58",
+        "has_alpha": true,
+        "has_transparency": true,
+        "alpha_min": 0,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 671487,
+        "near_transparent_pixels": 688141,
+        "fully_transparent_fraction": 0.427014,
+        "near_transparent_fraction": 0.437605,
+        "fully_opaque_pixels": 110,
+        "fully_opaque_fraction": 7e-05
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798377200,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a708943e88ef0978-HKG",
+    "x-request-id": "139ac74b-896c-47e8-be60-b82f8452d642"
+  }
+}

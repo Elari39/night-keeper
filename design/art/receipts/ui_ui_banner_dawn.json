@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/ui_prompts/ui_banner_dawn.txt",
+  "raw_file": "design/art/ui_raw/ui_banner_dawn_raw.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1536x1024"
+  },
+  "response_format": "PNG",
+  "width": 1448,
+  "height": 1086,
+  "mode": "RGB",
+  "alpha_min": 255,
+  "bytes": 3305140,
+  "sha256": "c88eff6fc5ccdc1da148f8e5ab2e897c0b95f6c0a79b81d5278631ec231720b1",
+  "elapsed_seconds": 32.89,
+  "total_elapsed_seconds": 33.02,
+  "attempts": [],
+  "revised_prompt_present": false,
+  "timestamp_utc": "2026-12-28T13:11:03.000741+00:00"
+}

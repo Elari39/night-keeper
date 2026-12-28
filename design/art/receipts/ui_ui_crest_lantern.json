@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/ui_prompts/ui_crest_lantern.txt",
+  "raw_file": "design/art/ui_raw/ui_crest_lantern_raw.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 770313,
+  "sha256": "4918e50cc6a668aeba79f441b83f8c65ab6b1e504f9ec1944443de8e02403635",
+  "elapsed_seconds": 21.56,
+  "total_elapsed_seconds": 21.6,
+  "attempts": [],
+  "revised_prompt_present": false,
+  "timestamp_utc": "2026-12-28T13:11:25.866193+00:00"
+}

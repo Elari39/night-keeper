@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "7f7da0d484e2413e9517166ba95e20d4",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 42.452,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "pixel_raw\\enemy_paper.png",
+      "requested_path": "pixel_raw\\enemy_paper.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 864185,
+      "sha256": "8a5b9bd9b953048c8862bdaf86865e3010ca59846598b0c5c1cff70c3a39af4c",
+      "original_sha256": "8a5b9bd9b953048c8862bdaf86865e3010ca59846598b0c5c1cff70c3a39af4c",
+      "inspection": {
+        "path": "pixel_raw\\enemy_paper.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGBA",
+        "bytes": 864185,
+        "sha256": "8a5b9bd9b953048c8862bdaf86865e3010ca59846598b0c5c1cff70c3a39af4c",
+        "has_alpha": true,
+        "has_transparency": true,
+        "alpha_min": 0,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 1005377,
+        "near_transparent_pixels": 1068827,
+        "fully_transparent_fraction": 0.639343,
+        "near_transparent_fraction": 0.679692,
+        "fully_opaque_pixels": 838,
+        "fully_opaque_fraction": 0.000533
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798448091,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a70f56cafa964639-HKG",
+    "x-request-id": "b67787db-9c61-4e13-a66c-6c2eb7a8f7a4"
+  }
+}

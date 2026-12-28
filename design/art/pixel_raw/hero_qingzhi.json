@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "e72c00e3845147aea30b950c8431c906",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 36.277,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "pixel_raw\\hero_qingzhi.png",
+      "requested_path": "pixel_raw\\hero_qingzhi.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 1281709,
+      "sha256": "2073ae8e461e70bc57a8baa3d3805bc681aa63f116ae30c295c8091e307f008a",
+      "original_sha256": "2073ae8e461e70bc57a8baa3d3805bc681aa63f116ae30c295c8091e307f008a",
+      "inspection": {
+        "path": "pixel_raw\\hero_qingzhi.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGBA",
+        "bytes": 1281709,
+        "sha256": "2073ae8e461e70bc57a8baa3d3805bc681aa63f116ae30c295c8091e307f008a",
+        "has_alpha": true,
+        "has_transparency": true,
+        "alpha_min": 0,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 917559,
+        "near_transparent_pixels": 991878,
+        "fully_transparent_fraction": 0.583497,
+        "near_transparent_fraction": 0.630759,
+        "fully_opaque_pixels": 24,
+        "fully_opaque_fraction": 1.5e-05
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798448048,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a70f55e00a2820f0-HKG",
+    "x-request-id": "0c537181-6ae0-4315-b4e0-373ee158c517"
+  }
+}

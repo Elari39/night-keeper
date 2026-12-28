@@ -1,0 +1,11 @@
+{
+  "ok": false,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "operation": "generate",
+  "error": {
+    "code": "BAD_SIZE",
+    "message": "--size 需形如 1024x1024",
+    "note": "请求失败；脚本不会自动重试或换供应商，请确认服务商是否已受理/计费后再决定是否手动重试。"
+  }
+}

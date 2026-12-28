@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/ui_prompts/ui_banner_ribbon.txt",
+  "raw_file": "design/art/ui_raw/ui_banner_ribbon_raw.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1536x1024"
+  },
+  "response_format": "PNG",
+  "width": 1448,
+  "height": 1086,
+  "mode": "RGB",
+  "alpha_min": 255,
+  "bytes": 2479372,
+  "sha256": "d02790626e8f5c769297c42f934bb49dbe108da3959d1d4ca56e35a4ce00d4bf",
+  "elapsed_seconds": 36.9,
+  "total_elapsed_seconds": 36.95,
+  "attempts": [],
+  "revised_prompt_present": false,
+  "timestamp_utc": "2026-12-28T13:11:39.955708+00:00"
+}

@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "f269cde17d2c4214adbdcdc1f12a8117",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 39.358,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "raw\\bg_stage3_raw.png",
+      "requested_path": "raw\\bg_stage3_raw.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 2793522,
+      "sha256": "dfde5c3b5eac589c760dbaffb4b2a5c0bc2c94ca74db53cc183ce5de4469e798",
+      "original_sha256": "dfde5c3b5eac589c760dbaffb4b2a5c0bc2c94ca74db53cc183ce5de4469e798",
+      "inspection": {
+        "path": "raw\\bg_stage3_raw.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGB",
+        "bytes": 2793522,
+        "sha256": "dfde5c3b5eac589c760dbaffb4b2a5c0bc2c94ca74db53cc183ce5de4469e798",
+        "has_alpha": false,
+        "has_transparency": false,
+        "alpha_min": 255,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 0,
+        "near_transparent_pixels": 0,
+        "fully_transparent_fraction": 0.0,
+        "near_transparent_fraction": 0.0,
+        "fully_opaque_pixels": 1572516,
+        "fully_opaque_fraction": 1.0
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798377005,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a7088f5d7860039f-HKG",
+    "x-request-id": "3345355f-3d4f-4953-9703-21c97d4d012e"
+  }
+}

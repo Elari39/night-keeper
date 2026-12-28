@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/ui_prompts/ui_bg_title.txt",
+  "raw_file": "design/art/ui_raw/ui_bg_title_raw.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1536x1024"
+  },
+  "response_format": "PNG",
+  "width": 1448,
+  "height": 1086,
+  "mode": "RGB",
+  "alpha_min": 255,
+  "bytes": 2632525,
+  "sha256": "1c36d58433beb610406d1d1e648768f5cab4ee83b82e11b5eecc0ef678767e23",
+  "elapsed_seconds": 34.31,
+  "total_elapsed_seconds": 34.39,
+  "attempts": [],
+  "revised_prompt_present": false,
+  "timestamp_utc": "2026-12-28T13:11:04.262938+00:00"
+}

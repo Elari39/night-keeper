@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "b28a50fc79c746669b2aeca62f8fbe4d",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 47.762,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "pixel_raw\\enemy_crow.png",
+      "requested_path": "pixel_raw\\enemy_crow.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 1113552,
+      "sha256": "002ff449f5b0a7146e35a09cec7750fbf86fd1bf123349bbbd45b2cda72f707a",
+      "original_sha256": "002ff449f5b0a7146e35a09cec7750fbf86fd1bf123349bbbd45b2cda72f707a",
+      "inspection": {
+        "path": "pixel_raw\\enemy_crow.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGBA",
+        "bytes": 1113552,
+        "sha256": "002ff449f5b0a7146e35a09cec7750fbf86fd1bf123349bbbd45b2cda72f707a",
+        "has_alpha": true,
+        "has_transparency": true,
+        "alpha_min": 0,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 821449,
+        "near_transparent_pixels": 883778,
+        "fully_transparent_fraction": 0.522379,
+        "near_transparent_fraction": 0.562015,
+        "fully_opaque_pixels": 637,
+        "fully_opaque_fraction": 0.000405
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798448061,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a70f55ec8df90cd6-HKG",
+    "x-request-id": "dbdb36cc-4ead-4c92-b607-0b5874a5d8e1"
+  }
+}

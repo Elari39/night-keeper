@@ -1,0 +1,164 @@
+# 《夜行灯守》美术资产说明
+
+## 生产概况
+
+- 工作目录：仓库根目录（除特别注明外，本文路径均相对仓库根目录）。本文记录**第一轮**基础美术（三张底图与四个旧立绘）；第二轮新增的四位守夜少女与四类妖物见文末「第二轮」章节。当前游戏运行时只嵌入 `assets/px/` 中的 15 个文件；`design/art/legacy/` 保留为第一轮来源档案，不再进入构建产物。
+- 生成工具：`img-gen` Skill（`scripts/img_gen.py`），全部 8 张成图使用默认 `generate` 路由 `l0veyou / gpt-image-2-6-full`；未使用任何 `edit` 请求；未读取或输出 `config.json` 的密钥。
+- 统一画风：东方志怪绘本方向，夜色为深靛蓝、墨青、青绿与紫黑，边缘琥珀暖灯/旧金与青色冷光对照；水彩晕染叠加厚涂、清晰轮廓。底图偏写实风景，立绘为略 Q 版、轮廓清楚的 RGBA 精灵。
+- 提示词：8 个 UTF-8 文件在 `design/art/prompts/<name>.txt`；全部明确禁止文字、字母、数字、Logo、UI、水印、边框/画框，立绘额外明确 `isolated on transparent background, real alpha channel, no background, no shadow, no checkerboard`。
+- 回执：8 份成功回执在 `design/art/receipts/<name>.json`，`warnings` 均为空数组；密钥未写入任何回执；回执中的本机绝对路径已规范为相对 `design/art/` 的路径。失败的尺寸探测回执另行保存为 `bg_stage1_attempt1_size_rejected.json` 与 `bg_stage1_attempt2_size_rejected.json`。
+- 原始生成均原样保留在 `design/art/raw/<name>_raw.png`；第一轮处理图档案在 `design/art/legacy/`；离线后处理脚本为 `design/art/process_art.py`；第一轮机器核验见 `design/art/preview/final_inspection.json`。
+- 尺寸说明：`l0veyou` 不接受 `1536x864`（HTTP 400：`this model only produces 1K images; ask for 1K, 1024x1024 or auto instead of "1536x864"`；该次未产出图像）；脚本自身也不接受 `--size auto`（`BAD_SIZE`，未发出请求）。因此三张底图按建议回退为请求 `1024x1024`，实际返回 `1254x1254`，再用 Pillow 后期处理为 `1536x864`。所有立绘同样请求 `1024x1024`，实际返回 `1254x1254`。
+- 16:9 后期：`bg_stage1` 取原始 `(0,300)-(1254,1005)` 横向窗口；`bg_stage2` 取 `(0,275)-(1254,980)` 居中窗口；`bg_stage3` 先把原图自带的蚀月天空小圆片从原位置 `(652,133)` 软边移到 `(642,382)`，再取 `(0,260)-(1254,965)` 窗口。三者均整体等比放大到 `1536x864`，没有横向拉伸或纵向压扁。
+
+## 总览
+
+| 资产 | 提示词文件 | 原始尺寸/模式 | 最终文件（均位于 `design/art/legacy/`） | 最终模式 | 透明/Alpha | 目检结论 |
+|---|---|---|---|---|---|---|
+| 苔灯古渡 | `prompts/bg_stage1.txt` | 1254×1254 RGB | `bg_stage1.png` 1536×864 | RGB，无透明 | 不需要 | 通过：圆形石院居中开阔，青苔水岸、古桥与暖灯清晰，无人物/文字 |
+| 雾桥栈道 | `prompts/bg_stage2.txt` | 1254×1254 RGB | `bg_stage2.png` 1536×864 | RGB，无透明 | 不需要 | 通过：圆形木台开阔，云海远山、旧灯笼与栏杆完整，无文字 |
+| 星陨灯台 | `prompts/bg_stage3.txt` | 1254×1254 RGB | `bg_stage3.png` 1536×864 | RGB，无透明 | 不需要 | 通过：圆形祭场、蚀月、星屑裂纹与青金冷光兼具，不花乱，无文字 |
+| 提灯守夜人 | `prompts/keeper.txt` | 1254×1254 RGBA | `keeper.png` 256×256 | RGBA，真透明 | 透明像素 62.65%，四角 alpha=0 | 通过：全身完整，红围巾、暖灯笼、青灯杖清楚，无文字/棋盘格 |
+| 雾团 | `prompts/mistling.txt` | 1254×1254 RGBA | `mistling.png` 256×256 | RGBA，真透明 | 透明像素 52.62%，四角 alpha=0 | 通过：圆团墨雾、双青眼与飘散雾丝完整，无文字/棋盘格 |
+| 刺蛾 | `prompts/barbmoth.txt` | 1254×1254 RGBA | `barbmoth.png` 256×256 | RGBA，真透明 | 透明像素 61.64%，四角 alpha=0 | 通过：四片带刺翼与触角完整，青紫纹路醒目，略凶又略萌，无文字/棋盘格 |
+| 石甲兽 | `prompts/stoneback.txt` | 1254×1254 RGBA | `stoneback.png` 256×256 | RGBA，真透明 | 透明像素 38.55%，四角 alpha=0 | 通过：敦实四足兽全身完整，岩块肩背、青苔与琥珀裂纹清楚，无文字/棋盘格 |
+| 吞光魇 | `prompts/gloommaw.txt` | 1254×1254 RGBA | `gloommaw.png` 384×384 | RGBA，真透明 | 透明像素 30.66%，四角 alpha=0 | 通过：双角、炬眼、发光弯月形巨口、胸口青核与金裂都在，全身完整无裁切，无文字/棋盘格 |
+
+## 逐张记录
+
+### 1. `bg_stage1.png` — 苔灯古渡
+
+- **提示词要点**：深夜青苔石渡与古旧圆形石院；中央开阔完整的圆形青石战斗场地，中央略暗；四周青苔石栏、系船石桩、芦苇、幽绿水面、暖琥珀水灯；远处薄雾柳影、石桥与山影。16:9 中央安全构图。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=440cc2d948b848b9a834b72cd06d62e8`，elapsed 34.777s，`warnings=[]`。前两次尺寸探测均未产出图像：1536×864 HTTP 400、auto BAD_SIZE，回执保留。无编辑。
+- **原始**：`design/art/raw/bg_stage1_raw.png`，1254×1254，RGB，不透明；原始方形图上方原有满月。
+- **最终**：`design/art/legacy/bg_stage1.png`，1536×864，RGB，无 alpha 通道。处理：裁取 `(0,300)-(1254,1005)` 1254×705 后 LANCZOS 等比缩放。裁切后不含上方满月，但完整保留圆院、桥、水灯、屋舍、栈道与前景灯柱。
+- **目检备注**：中央石地约覆盖画面下方 2/3，正中偏暗、无遮挡，适合叠放角色；石缝青苔、水面倒影、暖灯与青绿夜雾层次清楚。画面中没有文字、字母、数字、人物、Logo、UI、水印或边框。四边为满幅出血，无绘制边框。
+
+### 2. `bg_stage2.png` — 雾桥栈道
+
+- **提示词要点**：云海雾气中的宽阔木石古桥栈道；中央圆形木台开阔好战斗、略暗；四周旧木石栏杆、垂布木架、残破暖金古灯笼；冷青蓝云海、远山、高处楼阁与古桥残影。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=45c5438929d14b08a60c957aa440c631`，elapsed 39.364s，`warnings=[]`。无编辑。
+- **原始**：`design/art/raw/bg_stage2_raw.png`，1254×1254，RGB，不透明；原始方形图含顶部满月。
+- **最终**：`design/art/legacy/bg_stage2.png`，1536×864，RGB，无 alpha 通道。处理：居中裁取 `(0,275)-(1254,980)` 1254×705 后 LANCZOS 等比缩放。裁切后顶部满月与最下方灯座不在画面内，前景两盏大石灯只保留上半部作框景。
+- **目检备注**：中央圆形木台完整、开阔，暖金灯光沿栏杆排列，冷青蓝山雾与旧金灯对比明显，远近层次好。画面无人物、文字、字母、数字、Logo、UI、水印或边框。
+
+### 3. `bg_stage3.png` — 星陨灯台
+
+- **提示词要点**：蚀月与碎裂星空下的巨型灯台顶部圆形祭场；紫黑石面、自然抽象的青金裂纹、克制的不祥灵光；外圈断灯柱与石栏、远处云海/灯台剪影；终局氛围但不要花乱。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=f269cde17d2c4214adbdcdc1f12a8117`，elapsed 39.358s，`warnings=[]`。无模型编辑调用。
+- **原始**：`design/art/raw/bg_stage3_raw.png`，1254×1254，RGB，不透明；原始方形图同时有顶部蚀月与下部大祭场。
+- **最终**：`design/art/legacy/bg_stage3.png`，1536×864，RGB，无 alpha 通道。处理：直接居中裁成 16:9 会丢失蚀月，只裁上部又会丢失祭场；因此用同一张原图做局部调整——取蚀月及其周围天空的径向羽化圆片（中心 `(652,133)`，半径 112px，软边 10px），下移至 `(642,382)` 的云空处，再裁取 `(0,260)-(1254,965)` 并 LANCZOS 等比放大。这是 Pillow 后期局部移位，不是 AI 重绘、不是新增付费请求，未拉伸图像。
+- **目检备注**：移位后的蚀月位于远山上方，光晕与云层过渡自然，没有明显贴片边圈；中央祭场完整开阔，紫黑石面、青金裂纹、冷焰灯柱与蚀月同框，终局感强但整体克制。顶部远处塔身与下方近景灯座略被画面边缘截断（纯框景裁切，主体祭场完整）。无文字、字母、数字、符文、人物、Logo、UI、水印或边框。
+
+### 4. `keeper.png` — 提灯守夜人
+
+- **提示词要点**：手绘水彩+厚涂、圆润约三头身 Q 版青年；深靛蓝短发、深青/孔雀青短披风、醒目朱红围巾；三分之二正面略朝右；一手提暖琥珀小灯笼，一手持带青金微光的短灯杖/灯刃；双脚完整、四周留透明余量；纯透明背景无阴影无棋盘格。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=7b2c9a0757104e468a741931a9288445`，elapsed 37.885s，`warnings=[]`。无编辑。
+- **原始**：`design/art/raw/keeper_raw.png`，1254×1254，RGBA，真透明；`alpha_min=0`，`has_transparency=true`，原始全透明占比 62.846%，alpha 0 与半透明边缘均存在。角色内部以 alpha 251–253 为主（近不透明），并非不透明棋盘格。
+- **最终**：`design/art/legacy/keeper.png`，256×256，RGBA，真透明。处理：按 alpha≥8 裁去透明留白（含 2px 软边余量）得到 861×1199 内容区，再用预乘 alpha 的 LANCZOS 等比缩放到 175×244，置于 256×256 透明画布中央（6px 留边）。最终 alpha_min=0、alpha_max=255，全透明像素占比 62.65%，四角 alpha 均为 0，alpha 外接框 `(40,6)-(215,250)`。
+- **目检备注**：棋盘格上全身完整（发顶到双靴、两根道具和围巾尾都在），没有地面阴影、底座、文字、字母、数字、Logo、UI、水印或棋盘格烘焙；人物轮廓圆润，红围巾/琥珀灯笼与青披风对比清楚，灯杖泛青金冷光。缩小到 64px 时灯笼与红围巾仍醒目，短灯杖细节会简化为细长亮线，但整体轮廓可辨。
+
+### 5. `mistling.png` — 雾团
+
+- **提示词要点**：圆滚滚蓬松墨雾小妖；深靛/墨青团身，下缘与两侧飘散雾丝、小雾尾；两点明亮青色眼睛、略狡黠可爱；圆形紧凑轮廓，纯透明背景。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=9af7e8a3c55e4b6dbb503838010bfb59`，elapsed 34.387s，`warnings=[]`。无编辑。
+- **原始**：`design/art/raw/mistling_raw.png`，1254×1254，RGBA，真透明；`alpha_min=0`，`has_transparency=true`，原始全透明占比 50.747%，无棋盘格烘焙。
+- **最终**：`design/art/legacy/mistling.png`，256×256，RGBA，真透明。处理：按 alpha≥8 裁透明留白（含 2px 软边余量）得到 1116×1225 内容区，预乘 alpha 等比缩放到 222×244，居中置于 256×256 透明画布（6px 留边）。最终 alpha_min=0、alpha_max=255，全透明像素占比 52.62%，四角 alpha=0，alpha 外接框 `(17,6)-(239,250)`。
+- **目检备注**：棋盘格上可清楚看到深靛雾团、两只发光青眼与卷曲雾丝，下方和上方雾尾完整，没有被裁切；边缘半透明雾丝自然过渡，没有文字、字母、数字、Logo、UI、水印、底座或烘焙棋盘格。缩至 64px 时双青眼和圆形团身仍清晰可辨。
+
+### 6. `barbmoth.png` — 刺蛾
+
+- **提示词要点**：紫黑带刺翼蛾，略 Q、略凶又略萌；四翼完整展开，翅缘尖刺突起，翅面青紫发光脉络；毛茸短圆身体、完整羽状触角与亮眼；纯透明背景。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=5c71b2c719924e17a06d66a4df3bf7d3`，elapsed 38.209s，`warnings=[]`。无编辑。
+- **原始**：`design/art/raw/barbmoth_raw.png`，1254×1254，RGBA，真透明；`alpha_min=0`，`has_transparency=true`，原始全透明占比 58.223%，无棋盘格烘焙。
+- **最终**：`design/art/legacy/barbmoth.png`，256×256，RGBA，真透明。处理：按 alpha≥8 裁透明留白（含 2px 软边余量）得到 1254×934 内容区，预乘 alpha 等比缩放到 244×182，居中置于 256×256 透明画布（6px 留边）。最终 alpha_min=0、alpha_max=255，全透明像素占比 61.64%，四角 alpha=0，alpha 外接框 `(6,37)-(250,219)`。
+- **目检备注**：四片蛾翼、各翼尖刺、两根触角均完整入画，没有被裁切；青紫发光纹路形成清晰蝶蛾轮廓，带刺但面部圆眼有略萌的反差。没有文字、字母、数字、Logo、UI、水印、底座或烘焙棋盘格。缩至 64px 时翼形与紫青纹路仍可辨，需接受细翅刺在极小尺寸下简化。
+
+### 7. `stoneback.png` — 石甲兽
+
+- **提示词要点**：敦实厚重的四足石甲兽，三分之二侧朝右；低矮宽厚、肩背叠着圆钝岩块并长青苔；四条短粗腿、脚爪与宽头完整；甲缝、背甲接缝透出琥珀色裂纹光；纯透明背景。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=a7843f74c82a4ea4a83b06beceed9372`，elapsed 33.855s，`warnings=[]`。无编辑。
+- **原始**：`design/art/raw/stoneback_raw.png`，1254×1254，RGBA，真透明；`alpha_min=0`，`has_transparency=true`，原始全透明占比 42.701%，无棋盘格烘焙。
+- **最终**：`design/art/legacy/stoneback.png`，256×256，RGBA，真透明。处理：按 alpha≥8 裁透明留白（含 2px 软边余量）得到 1163×1062 内容区，预乘 alpha 等比缩放到 244×223，居中置于 256×256 透明画布（6px 留边）。最终 alpha_min=0、alpha_max=255，全透明像素占比 38.55%，四角 alpha=0，alpha 外接框 `(6,16)-(250,239)`。
+- **目检备注**：棋盘格上整只石甲兽与前侧三只明显脚爪完整，后侧腿位于身体后方的承重结构可见；岩块肩背、青苔、厚重头甲与琥珀发光裂纹清楚，没有地面阴影、底座、文字、字母、数字、Logo、UI、水印或烘焙棋盘格。缩至 64px 时岩石轮廓、青苔与橙色光缝形成清晰团块，敦实感很强。
+
+### 8. `gloommaw.png` — 吞光魇 Boss
+
+- **提示词要点**：体型庞大、有压迫感的紫黑墨焰巨兽；粗壮弯曲双角、燃烧炬眼、横向弯月形发光巨口；胸口圆形青色核心向外蔓延金色裂纹光；粗壮肩臂、利爪、墨焰披风；整体略 Q 但威严，全身完整不裁切；纯透明背景。
+- **生成/编辑历史**：`generate`（l0veyou/gpt-image-2-6-full），`request_id=9b1198d0fb0f49e3b0a61c6e70d771e5`，elapsed 33.778s，`warnings=[]`。无编辑。
+- **原始**：`design/art/raw/gloommaw_raw.png`，1254×1254，RGBA，真透明；`alpha_min=0`，`has_transparency=true`，原始全透明占比 26.315%，无棋盘格烘焙。
+- **最终**：`design/art/legacy/gloommaw.png`，384×384，RGBA，真透明。处理：按 alpha≥8 裁透明留白（含 2px 软边余量）得到 1227×1229 内容区，预乘 alpha 等比缩放到 367×368，居中置于 384×384 透明画布（8px 留边）。最终 alpha_min=0、alpha_max=255，全透明像素占比 30.66%，四角 alpha=0，alpha 外接框 `(8,8)-(375,376)`。
+- **目检备注**：双角尖、墨焰外缘、双爪、双足与后曳墨焰尾均完整入画；头部双炬眼、横向上弯的新月形炽亮巨口、紫黑岩石/墨焰肌理、胸口青核与金色放射裂纹都清楚可读。体型宽大厚重，明显比普通怪更有压迫感；同时圆爪、大头与短壮四肢保留略 Q 的绘本感。没有地面阴影、底座、文字、字母、数字、Logo、UI、水印或烘焙棋盘格。缩至 64px 时双角、发光眼口与胸口青核仍可辨。
+
+## Alpha 与检查方法
+
+- 每张原始立绘均运行 `img-gen inspect`：`format=PNG`、`mode=RGBA`、`has_alpha=true`、`has_transparency=true`、`alpha_min=0`、`alpha_max=255`，且 `warnings=[]`。
+- 第一轮曾把立绘真实 alpha 合成到深色棋盘格上逐张目检并生成 8 图总览；这些检查图已随第一轮预览清理，不在当前交付目录中。棋盘格只存在于当时的临时预览，不存在于成图。
+- 最终 RGBA 文件再次经 `img-gen inspect` 与 Pillow 复核并写入 `design/art/preview/final_inspection.json`：五张立绘均为真 RGBA，四角全透明，`alpha_min=0`，透明像素占比 30.66%–62.65%；alpha 边缘由原图软边经预乘 alpha 缩放保留，无黑/白边。立绘实心区域内部 alpha 多为 251–253（约 98.5%–99.2% 不透明），视觉上为实色，不属于透明缺失。
+- 透明立绘裁剪只移除 `alpha<8` 的空旷留白，保留 2px 软边余量后等比缩放，四边至少留 6px（Boss 8px）透明安全边距，没有拉扁或裁掉主体。
+- 第一轮另做过 64px/96px 小尺寸可读性检查（深色底与第二关雾桥实景底各一组），五个旧立绘轮廓均能区分；临时图已清理。
+
+## 残余问题与如实说明
+
+1. **无未达规格的成图**：8 张最终图的尺寸、色彩模式和真透明要求均达到；所有图均未见文字、字母、数字、Logo、UI、水印或边框，无需返工重绘。
+2. **构图裁切副作用**：底图由 1K 方形原始图转为 16:9，`bg_stage1` 与 `bg_stage2` 的原始顶部月亮未保留；`bg_stage2` 前景两盏石灯只保留上半部作框景；`bg_stage3` 顶部远塔与底部近景灯座略被边缘截断。战斗用中央圆形场地均完整、无遮挡。
+3. **第三关的非生成式后期**：`bg_stage3` 的蚀月经过同一张原图内的羽化局部下移，以同时保住蚀月与战斗场地；已目检无明显接缝。该操作记录在 `process_art.py` 与本文件，未额外付费或调用编辑模型。
+4. **风格偏差**：底图在写实风景骨架上叠加了明显水彩/厚涂笔触，视觉细节比低幼绘本更丰富；刺蛾与 Boss 的细节密度高于守夜人，但五张立绘共享深靛/紫黑、青冷光与琥珀暖光的配色和清晰轮廓。64px 极小尺寸下，守夜人的短灯杖细纹与刺蛾的细翅刺会简化成光/形块，轮廓仍可辨。
+5. **无模型编辑**：8 次成功生成均一次通过目检，没有触发定点 edit，也没有对任何失败请求自动重试；仅 `bg_stage1` 有两次尺寸探测的失败回执，均发生在生成之前/未产出图像。
+
+## 预览与复核文件
+
+- 第一轮临时棋盘格与总览图已清理；可复核的原始生成、提示词与回执仍在 `design/art/raw/`、`design/art/prompts/`、`design/art/receipts/`，第一轮处理图在 `design/art/legacy/`。
+- `design/art/preview/final_inspection.json`：第一轮 8 张图的 `img-gen inspect` 核验结果；`design/art/process_art.py` 可离线重复第一轮底图/立绘处理。
+
+## 第二轮：像素化精灵与新增妖物
+
+### 生成与来源
+
+- 工具：`img-gen` 默认 `generate` 路由 `l0veyou/gpt-image-2-6-full`，全部为文生图，无模型编辑调用。
+- 内容：4 位可玩角色 `hero_xingli.png`（星璃）、`hero_feiyue.png`（绯月）、`hero_bailu.png`（白露）、`hero_qingzhi.png`（青栀），以及 4 类新妖物 `enemy_crow.png`（夜枭）、`enemy_imp.png`（灯魇）、`enemy_warden.png`（盾卫）、`enemy_paper.png`（纸傀）。
+- 提示词在 `design/art/pixel_prompts/<name>.txt`；实际成图（1254×1254 RGBA）与单张回执（`<name>.json`）在 `design/art/pixel_raw/`。请求尺寸为 1024×1024，服务实际返回 1254×1254。
+- 四个新英雄保持东方志怪夜行主题与青金/琥珀配色，但每人以剪影、武器和服饰区分：星璃提灯、绯月赤羽、白露守月冠、青栀青灯术袍；四个新敌人通过轮廓和亮色特征区分：夜枭展翼俯冲、灯魇提灯火球、盾卫巨盾重甲、纸傀折纸傩面。
+
+### 像素化处理
+
+- 离线脚本：`design/art/process_pixel.py`。流程为清理低 alpha 噪点、按 alpha 裁切内容、四周保留 6% 透明安全边距、用 Pillow `LANCZOS` 缩到 256×256 并收紧边缘，得到有限色阶的像素化 RGBA 精灵。
+- 运行时成品位于 `assets/px/`（4 英雄 + 4 新敌 + 4 个旧立绘/Boss + 3 张底图，共 15 个，均经 `go:embed` 嵌入）。
+- 对照图：`design/art/preview/preview_sprites.png`，将 8 个新精灵置于深色底上检查轮廓、透明边缘与配色可读性。
+- 说明：这是「生成式立绘 + 像素化后处理」的 256 像素级精灵，不是手绘 16×16 点阵；界面中的名称、数值和提示仍由代码矢量绘制。
+
+## 第三轮：UI 专属美术与内嵌可变字体
+
+### UI 专属美术生成（gpt-image-2.6-flare）
+
+- 模型与接口：OpenAI 兼容接口 `https://717333.xyz/v1/images/generations`，模型 `gpt-image-2.6-flare`。API Key 仅从运行环境变量（`NK_IMAGE_API_KEY` 或 `OPENAI_API_KEY`）读取，绝不写入脚本、提示词或回执文件。
+- 生成脚本：`design/art/gen_ui_art.py`（标准库 `urllib` + Pillow 校验）。请求头强制浏览器 `User-Agent`（默认 `Python-urllib` UA 会被站点网关以 HTTP 403 拦截）。首选尺寸 `1536x1024`（若因尺寸限制返回 HTTP 400 自动降级 `1024x1024`）；纹章请求带 `background: "transparent"`（不支持该参数时自动去参重试）。
+- 实际返回尺寸：
+  - `ui_bg_title`：1448×1086 RGB（请求 1536×1024）
+  - `ui_crest_lantern`：1254×1254 RGBA 真透明底（请求 1024×1024，`alpha_min=0`）
+  - `ui_banner_dawn`：1448×1086 RGB
+  - `ui_banner_ribbon`：1448×1086 RGB
+- 提示词、原图、回执位置：
+  - 提示词：`design/art/ui_prompts/ui_*.txt`
+  - 原图：`design/art/ui_raw/<name>_raw.png`
+  - 回执：`design/art/receipts/ui_<name>.json`（含 sha256、实际尺寸、耗时、请求参数，无密钥）
+
+### UI 后处理与运行时文件
+
+- 离线脚本：`design/art/process_ui.py`（Pillow，使用 `py -3` 运行），输出到 `assets/ui/`（随 `go:embed` 嵌入二进制，不调用 `.Pixelated()`，保持水彩厚涂平滑质感）：
+  - `assets/ui/ui_bg_title.png`：`1536×864` RGB，垂直锚点 `0.38` 居中裁 16:9，保留圆月、灯楼、石桥与河灯带，左侧暗水面供标题排版。
+  - `assets/ui/ui_crest_lantern.png`：`256×256` RGBA，原图自带真 alpha，清理低噪边缘（alpha `<16` 归零、`>242` 拉满）后按 alpha bbox 裁切，以预乘 alpha（`RGBa`）LANCZOS 缩放到最长边 228px 居中。
+  - `assets/ui/ui_banner_dawn.png`：`1200×240`（5:1）RGB，垂直锚点 `0.50` 裁切保留晨曦光核、灯楼剪影与升空天灯；底部 72px 与面板墨蓝色 `(13,21,42)` 按 smoothstep 渐混至 1.0，左右各 60px 轻混 12% 消除边缘硬感。
+  - `assets/ui/ui_banner_ribbon.png`：`1500×300`（5:1）RGBA，垂直锚点 `0.64` 裁切保留金色流云灯线，乘圆角矩形外扩高斯羽化蒙版使四周边缘渐隐为透明，叠在任何墨蓝面板上无矩形接缝。
+- 联络表：`design/art/preview/ui_preview_sheet.png`（横幅在 `#0D152A` 面板色上的融合预览、宫灯纹章在深色底与浅色棋盘格上的 256 / 72 / 48 / 32px 实像素检查，以及标题背景叠暗与星璃立绘摆位的模拟预览）。
+
+### 内嵌界面字体子集
+
+- 来源：`C:\Windows\Fonts\NotoSansSC-VF.ttf` 与 `NotoSerifSC-VF.ttf`（思源黑体 / 思源宋体可变字体，© Adobe，SIL Open Font License 1.1）。
+- 构建脚本：`design/art/build_fonts.py`（依赖 `fontTools`，建议临时目录安装后通过 `PYTHONPATH` 引入运行）。使用 `fontTools.subset` 子集化但**不做 instancer 实例化**，保留 `fvar` 的 `wght` 可变字重轴（Mygo 注册后由 DirectWrite `IDWriteFontFace5` 按 `Span.Weight` 精确实例化 400–800 字重）。
+- 字符集：项目根目录全部 `*.go` 非控制字符（零漏字自检通过）+ ASCII + Latin-1 符号/常用标点/箭头/几何符号 + CJK 与全角标点 + GB2312 一级常用汉字 3755 字（约 4728 个候选码点）。
+- 输出：
+  - `assets/fonts/nk-sans.ttf`（约 1.98 MB，注册族名 `NK Sans`）
+  - `assets/fonts/nk-serif.ttf`（约 2.71 MB，注册族名 `NK Serif`）
+  - `assets/fonts/OFL.txt`（从源字体 name 表提取的版权与 OFL 声明）与 `assets/fonts/README.md`
+- 回退策略：`ui_fonts.go` 在 `init()` 中通过 `sync.Once` 注册内嵌字体；若文件缺失或注册失败，自动回退系统字体 `Microsoft YaHei`（正文）与 `SimSun`（标题），保证游戏始终可启动且中文不缺字。

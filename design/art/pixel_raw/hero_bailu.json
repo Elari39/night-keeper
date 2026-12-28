@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "28eedfa5ec6046beb9945dd2b6f52096",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 46.187,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "pixel_raw\\hero_bailu.png",
+      "requested_path": "pixel_raw\\hero_bailu.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 1223940,
+      "sha256": "c081b4ca162faf1cf3172288ad00b268d4462ef1da566c5a62a47e81a09e1512",
+      "original_sha256": "c081b4ca162faf1cf3172288ad00b268d4462ef1da566c5a62a47e81a09e1512",
+      "inspection": {
+        "path": "pixel_raw\\hero_bailu.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGBA",
+        "bytes": 1223940,
+        "sha256": "c081b4ca162faf1cf3172288ad00b268d4462ef1da566c5a62a47e81a09e1512",
+        "has_alpha": true,
+        "has_transparency": true,
+        "alpha_min": 0,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 928480,
+        "near_transparent_pixels": 970941,
+        "fully_transparent_fraction": 0.590442,
+        "near_transparent_fraction": 0.617444,
+        "fully_opaque_pixels": 155,
+        "fully_opaque_fraction": 9.9e-05
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798448011,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a70f54beec7171a8-HKG",
+    "x-request-id": "7ac83151-fa64-4376-8eec-f05890538cf2"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "4c7f1e34576646eba98db56d997bb121",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 41.773,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "pixel_raw\\enemy_warden.png",
+      "requested_path": "pixel_raw\\enemy_warden.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 1559482,
+      "sha256": "b35d6c5cd1dcc3ddda2b439a6c330c5a7f22a748575ddbfc17a6ef0b52a379d2",
+      "original_sha256": "b35d6c5cd1dcc3ddda2b439a6c330c5a7f22a748575ddbfc17a6ef0b52a379d2",
+      "inspection": {
+        "path": "pixel_raw\\enemy_warden.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGBA",
+        "bytes": 1559482,
+        "sha256": "b35d6c5cd1dcc3ddda2b439a6c330c5a7f22a748575ddbfc17a6ef0b52a379d2",
+        "has_alpha": true,
+        "has_transparency": true,
+        "alpha_min": 0,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 629952,
+        "near_transparent_pixels": 674498,
+        "fully_transparent_fraction": 0.400601,
+        "near_transparent_fraction": 0.428929,
+        "fully_opaque_pixels": 923,
+        "fully_opaque_fraction": 0.000587
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798448090,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a70f56c4fd75a880-HKG",
+    "x-request-id": "18373133-9ba0-4e91-891f-b21d4ea6b2cb"
+  }
+}

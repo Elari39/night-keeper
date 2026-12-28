@@ -1,0 +1,4 @@
+东方志怪绘本风格的原创怪物游戏立绘，手绘水彩质感叠加厚涂，清晰外轮廓，略 Q 版，适合在 64–96 像素下辨识的 2D 动作游戏精灵。
+角色：刺蛾。一只紫黑色的带刺翼蛾，正面略侧、展翅悬停，左右翅膀完整展开、不裁切，触角完整。四片翅膀轮廓完整清楚，翅缘长着尖刺状的蛾翼突起，翅面有发光的青色与紫罗兰色纹路，像冷光勾勒出的蛾翅脉络；身体短圆、毛茸茸，头上有两根羽毛状触角，小小的亮眼带出一点攻击性又略萌的表情。整体比例紧凑，翅膀图案清晰，不糊成光团。
+配色：紫黑、深靛的翅身为主，青紫发光纹路作冷色焦点，少量暖紫高光，轮廓明确。造型原创，有东方夜行志怪的诡异与一点可爱。
+纯透明背景：isolated on transparent background, real alpha channel, no background, no shadow, no ground, no checkerboard, no backdrop。画面中绝对不能出现任何文字、字母、数字、印章、签名、Logo、UI、水印、边框、底座。No text, no letters, no numbers, no logo, no watermark, no frame, no checkerboard, no shadow.

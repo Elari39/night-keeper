@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "request_id": "5c71b2c719924e17a06d66a4df3bf7d3",
+  "operation": "generate",
+  "provider": "l0veyou",
+  "model": "gpt-image-2-6-full",
+  "elapsed_seconds": 38.209,
+  "requested": {
+    "size": "1024x1024",
+    "n": 1
+  },
+  "outputs": [
+    {
+      "path": "raw\\barbmoth_raw.png",
+      "requested_path": "raw\\barbmoth_raw.png",
+      "saved_as_requested": true,
+      "converted": false,
+      "bytes": 1547389,
+      "sha256": "294a83e3d5061bbfaca92dbbeb8857b2e2a90ed4ffed9dd6c64a5d45270fb180",
+      "original_sha256": "294a83e3d5061bbfaca92dbbeb8857b2e2a90ed4ffed9dd6c64a5d45270fb180",
+      "inspection": {
+        "path": "raw\\barbmoth_raw.png",
+        "format": "PNG",
+        "width": 1254,
+        "height": 1254,
+        "mode": "RGBA",
+        "bytes": 1547389,
+        "sha256": "294a83e3d5061bbfaca92dbbeb8857b2e2a90ed4ffed9dd6c64a5d45270fb180",
+        "has_alpha": true,
+        "has_transparency": true,
+        "alpha_min": 0,
+        "alpha_max": 255,
+        "fully_transparent_pixels": 915565,
+        "near_transparent_pixels": 970813,
+        "fully_transparent_fraction": 0.582229,
+        "near_transparent_fraction": 0.617363,
+        "fully_opaque_pixels": 142,
+        "fully_opaque_fraction": 9e-05
+      }
+    }
+  ],
+  "warnings": [],
+  "provider_meta": {
+    "created": 1798377156,
+    "model": "gpt-image-2-6-full",
+    "usage": {
+      "images": 1,
+      "size": "1K"
+    }
+  },
+  "trace": {
+    "cf-ray": "a7089312dec020f3-HKG",
+    "x-request-id": "adf57bc6-f6ee-4a7c-9a08-3a63a2a52ce8"
+  }
+}

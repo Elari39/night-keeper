@@ -1,0 +1,17 @@
+{
+  "ok": false,
+  "skill": "img-gen",
+  "version": "1.0.0",
+  "operation": "generate",
+  "error": {
+    "code": "HTTP_ERROR",
+    "message": "供应商返回 HTTP 400：this model only produces 1K images; ask for 1K, 1024x1024 or auto instead of \"1536x864\"",
+    "provider": "l0veyou",
+    "http_status": 400,
+    "trace": {
+      "cf-ray": "a7088cb00c9f76b3-HKG",
+      "x-request-id": "6422cf60-87ff-4724-a746-8223521f2961"
+    },
+    "note": "请求失败；脚本不会自动重试或换供应商，请确认服务商是否已受理/计费后再决定是否手动重试。"
+  }
+}

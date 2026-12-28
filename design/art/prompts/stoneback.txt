@@ -1,0 +1,4 @@
+东方志怪绘本风格的原创怪物游戏立绘，手绘水彩质感叠加厚涂，清晰外轮廓，敦实略 Q 版，适合在 64–96 像素下辨识的 2D 动作游戏精灵。
+角色：石甲兽。一只敦实厚重、四足站立的石甲兽，三分之二侧面朝向画面右前方，像一头披着古石甲的小山兽。身躯低矮宽厚，肩背由数块大而圆钝的岩块构成，像背负着一座小石山，岩块表面有青苔与手绘风化纹理；四条短粗有力的腿完整可见，脚爪踏实；头部宽厚、眉眼低沉稳重，带一点敦厚的可爱感。石甲板块之间、背甲与身体缝隙中透出清晰的琥珀色裂纹光，像温暖的灯芯从石缝里发光，边缘有零星青苔。
+配色：青灰、墨绿岩石与深青阴影为主，琥珀橙色裂纹光是暖色焦点，冷青苔点出夜色，轮廓清晰、体块明确。造型原创，有东方志怪绘本气质。
+纯透明背景：isolated on transparent background, real alpha channel, no background, no shadow, no ground, no checkerboard, no backdrop。画面中绝对不能出现任何文字、字母、数字、印章、签名、Logo、UI、水印、边框、底座。No text, no letters, no numbers, no logo, no watermark, no frame, no checkerboard, no shadow.

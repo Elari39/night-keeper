@@ -1,0 +1,4 @@
+东方志怪绘本风格的原创怪物游戏立绘，手绘水彩质感叠加厚涂，清晰外轮廓，圆润略 Q 版，适合在 64–96 像素下辨识的 2D 动作游戏精灵。
+角色：雾团小妖。一团圆滚滚、蓬松饱满的墨雾小妖，深靛蓝到墨青色的团状身体像柔软浓雾聚成，身体下缘和两侧伸出几缕轻轻飘散的雾丝与小雾尾，边缘层次分明；正面略侧、悬浮姿态，没有脚。脸部有两点明亮发光的青色圆眼睛，表情好奇又带一点小妖的狡黠。整体轮廓是紧凑的圆形，青眼在深色团身上非常醒目，身体表面有手绘水彩晕染和厚涂笔触。
+配色：深靛蓝、墨青团身，青色发光眼睛，边缘有少量冷的青绿透光，柔和但轮廓清晰。造型原创、可爱但保留志怪气质。
+纯透明背景：isolated on transparent background, real alpha channel, no background, no shadow, no ground, no checkerboard, no backdrop。画面中绝对不能出现任何文字、字母、数字、印章、签名、Logo、UI、水印、边框、底座。No text, no letters, no numbers, no logo, no watermark, no frame, no checkerboard, no shadow.
