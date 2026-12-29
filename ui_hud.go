@@ -115,10 +115,10 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	ultName := ultimateName(w.loadout.weapon)
 	if fullEnergy {
 		textLeft(pt, 952, 21, ui.Span{Text: ultName + " · 已就绪", Size: 16, Weight: 800, Color: cGold, Font: fontSans}, false)
-		pill := ur(1148, 20, 84, 26)
+		pill := ur(1128, 20, 104, 26)
 		pt.Fill(pill, ui.RGBA(30, 26, 24, 0.92), 7)
 		pt.Stroke(pill, cGold.Alpha(0.58), 7, 1.2)
-		labelMid(pt, 1148+42, 33, ui.Span{Text: "K / 右键", Size: 13, Weight: 700, Color: uiLampHot, Font: fontSans})
+		labelMid(pt, 1180, 33, ui.Span{Text: g.burstHint(), Size: 13, Weight: 700, Color: uiLampHot, Font: fontSans})
 		glow(pt, 1092, 72, 120, cGold, 0.07)
 	} else {
 		textLeft(pt, 952, 22, ui.Span{Text: ultName + "能量", Size: 15, Weight: 700, Color: cGold, Font: fontSans}, false)

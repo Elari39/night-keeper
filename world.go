@@ -347,6 +347,7 @@ type world struct {
 	kills           int
 	stageKills      int
 	runQtes         int          // total perfect dodges across whole run (never reset on RetryStage)
+	runHits         int          // all accepted hits, including failed and restarted attempts
 	seenEnemyMask   uint64       // enemyKind bitmask encountered during this run
 	runMode         int          // 0 normal, 1 ascension, 2 daily, 3 custom (4B stores, 4C populates)
 	ascension       int          // active ascension level 0..5 (0 for normal/daily/custom)
@@ -498,6 +499,7 @@ func (w *world) resetRun() {
 	w.stageTime = 0
 	w.kills = 0
 	w.runQtes = 0
+	w.runHits = 0
 	w.seenEnemyMask = 0
 	w.stageKills = 0
 	w.stageEliteKills = 0
@@ -763,6 +765,10 @@ func (w *world) advanceStage() {
 	w.state = stateIntro
 }
 
+func (w *world) stageHealFraction() float64 {
+	return stageClearHealFrac + w.runMods.stageClearHealAdd
+}
+
 // finishStage ends the battle and captures a per-stage summary. Every stage,
 // including the final one, stops on the stage-clear screen until confirmed.
 func (w *world) finishStage() {
@@ -777,7 +783,7 @@ func (w *world) finishStage() {
 		hits:  w.stageHits,
 	})
 	w.cancelPlayerAttack(&w.player)
-	heal := int(math.Ceil(float64(w.player.maxHP) * (stageClearHealFrac + w.runMods.stageClearHealAdd)))
+	heal := int(math.Ceil(float64(w.player.maxHP) * w.stageHealFraction()))
 	w.player.hp = min(w.player.maxHP, w.player.hp+heal)
 	w.paused = false
 	w.state = stateStageClear
@@ -1218,6 +1224,8 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 	}
 	dmg = max(1, int(math.Round(float64(dmg)*w.stats().damageTakenMul)))
 	p.hp = max(0, p.hp-dmg)
+	w.stageHits++
+	w.runHits++
 	if p.hp <= 0 && w.loadout.hero == heroBailu && !w.mech.bailuUsed {
 		// 白露月护: once per stage attempt survive lethal damage at 1 HP with
 		// 1.2s invulnerability and clear nearby enemy bullets (no energy refund).
@@ -1228,7 +1236,6 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 		p.hp = 1
 		p.invuln = bailuShieldInvuln
 		p.hurtFlash = 0.25
-		w.stageHits++
 		w.shake = max(w.shake, 12)
 		w.addPopup(vec{p.pos.x, p.pos.y - 60}, "月护", popGold)
 		w.addParticles(p.pos, fxGold, 16, 240, 4)
@@ -1239,7 +1246,6 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 	}
 	p.invuln = hurtInvuln
 	p.hurtFlash = 0.25
-	w.stageHits++
 	w.shake = max(w.shake, 9)
 	away := aimAt(src, p.pos, vec{0, 1})
 	w.addPopup(vec{p.pos.x, p.pos.y - 52}, popupNegText(dmg), popRed)

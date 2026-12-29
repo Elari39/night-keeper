@@ -287,47 +287,32 @@ func (s *profileStore) setLastAscension(a int) {
 	})
 }
 
-// recordChallengeOutcome records per-tier Ascension wins/best times, unlocks the
-// next tier when clearing the highest unlocked one, and grants the once-per-day
-// first-win shard bonus for Daily challenges. Returns (dailyBonusShards, newUnlockLevel).
-func (s *profileStore) recordChallengeOutcome(mode, ascension int, victory bool, clearSeconds float64, dateStr string) (int, int) {
-	if s == nil {
+// applyChallengeOutcome runs inside the same profile transaction as the run.
+// dateStr is the date of the seed, even when the player finishes after midnight.
+func (m *profileMeta) applyChallengeOutcome(rec runRecord, dateStr string) (dailyBonus, newUnlock int) {
+	if !rec.Victory {
 		return 0, 0
 	}
-	mode, ascension = normalizeRunModeForAscension(mode, ascension)
-	dailyBonus, newUnlock := 0, 0
-	s.mutateIf(func(p *profile) bool {
-		// Reset outer outputs on every invocation in case mutateIf internals change.
-		dailyBonus, newUnlock = 0, 0
-		if !victory {
-			return false
+	mode, ascension := normalizeRunModeForAscension(rec.Mode, rec.Ascension)
+	switch mode {
+	case runModeNormal, runModeAscension:
+		clearSeconds := rec.ClearSeconds
+		m.AscensionWins[ascension]++
+		if clearSeconds > 0 && validFiniteNonNeg(clearSeconds) &&
+			(m.AscensionBestTime[ascension] == 0 || clearSeconds < m.AscensionBestTime[ascension]) {
+			m.AscensionBestTime[ascension] = clearSeconds
 		}
-		changed := false
-		m := &p.Meta
-		if mode == runModeNormal || mode == runModeAscension {
-			m.AscensionWins[ascension]++
-			changed = true
-			if clearSeconds > 0 && !math.IsNaN(clearSeconds) && !math.IsInf(clearSeconds, 0) &&
-				(m.AscensionBestTime[ascension] == 0 || clearSeconds < m.AscensionBestTime[ascension]) {
-				m.AscensionBestTime[ascension] = clearSeconds
-			}
-			if ascension >= m.AscensionUnlocked && m.AscensionUnlocked < maxAscensionLevel {
-				m.AscensionUnlocked++
-				newUnlock = m.AscensionUnlocked
-			}
+		if ascension >= m.AscensionUnlocked && m.AscensionUnlocked < maxAscensionLevel {
+			m.AscensionUnlocked++
+			newUnlock = m.AscensionUnlocked
 		}
-		if mode == runModeDaily && dateStr != "" && len(dateStr) <= 16 && m.DailyFirstWinDate != dateStr {
+	case runModeDaily:
+		if dateStr != "" && len(dateStr) <= 16 && m.DailyFirstWinDate != dateStr {
 			m.DailyFirstWinDate = dateStr
 			m.Shards = addShardsClamped(m.Shards, dailyFirstWinShardBonus)
 			dailyBonus = dailyFirstWinShardBonus
-			changed = true
 		}
-		if !changed {
-			dailyBonus, newUnlock = 0, 0
-			return false
-		}
-		return true
-	})
+	}
 	return dailyBonus, newUnlock
 }
 

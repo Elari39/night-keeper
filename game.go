@@ -63,16 +63,16 @@ type nightGame struct {
 	talentsOpen           bool
 	cosmeticTone          int
 	// Batch 4C Ascension / challenge selection and modal state (Setup only).
-	challengeOpen       bool
-	seedEditing         bool
-	setupMode           int    // runModeNormal (incl. Ascension), runModeDaily, runModeCustom
-	selectedAscension   int    // 0..5 when setupMode == runModeNormal
-	customSeedInput     string // max 16 chars A-Z / 0-9
-	seedEditBackup      string // snapshot before entering seedEditing (Esc restores)
-	dailyDateOverride   string // test hook for deterministic daily date; empty = system local date
-	normalSeed          uint64 // preserved non-challenge seed
-	runBonusNote        string // end-of-run challenge bonus/unlock note
-	lastRunWasChallenge bool   // true when last started run was Daily/Custom (restores normalSeed)
+	challengeOpen     bool
+	seedEditing       bool
+	setupMode         int    // runModeNormal (incl. Ascension), runModeDaily, runModeCustom
+	selectedAscension int    // 0..5 when setupMode == runModeNormal
+	customSeedInput   string // max 16 chars A-Z / 0-9
+	seedEditBackup    string // snapshot before entering seedEditing (Esc restores)
+	dailyDateOverride string // test hook for deterministic daily date; empty = system local date
+	runDailyDate      string // local date used to generate this run's daily seed
+	nextNormalSeed    uint64 // independent of challenge starts and in-run random streams
+	runBonusNote      string // end-of-run challenge bonus/unlock note
 
 	// First-run non-blocking tutorial state (pure view progress + Settings flag).
 	tutorialActive     bool
@@ -90,15 +90,14 @@ type nightGame struct {
 	viewContentH       float64
 	lastWindowSaveStep float64
 
-	// Attempt-ledger cursors: how much of the CURRENT attempt's stageKills,
-	// stageQtes and stageTime has already been folded into lifetime totals.
+	// Attempt progress already included in lifetime totals and rewards.
 	segCommittedKills     int
 	segCommittedQtes      int
 	segCommittedTime      float64
 	segCommittedElite     int
 	segCommittedEnemyMask uint64
 	stageShardsMask       uint8
-	runHistoryRecorded    bool
+	runSettled            bool
 	recordsTab            int
 	runSel                int
 	codexCat              int
@@ -110,19 +109,19 @@ type nightGame struct {
 func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
 	ensureUIFonts()
 	g := &nightGame{
-		w:            newWorld(seed),
-		art:          art,
-		canvas:       ui.NewCanvas(int(canvasW), int(canvasH)),
-		aim:          aimKeyboard,
-		frozen:       true,
-		upgradeFocus: -1,
-		prefs:        defaultProfileSettings(),
-		bindCapture:  -1,
+		w:              newWorld(seed),
+		nextNormalSeed: seed,
+		art:            art,
+		canvas:         ui.NewCanvas(int(canvasW), int(canvasH)),
+		aim:            aimKeyboard,
+		frozen:         true,
+		upgradeFocus:   -1,
+		prefs:          defaultProfileSettings(),
+		bindCapture:    -1,
 	}
 	if withSound {
 		g.snd = newSounds()
 	}
-	g.normalSeed = seed
 	return g
 }
 
@@ -347,6 +346,7 @@ func (g *nightGame) Update(in *game.Input) {
 	prevRuneGridOpen := g.runeGridOpen
 	prevTalentsOpen := g.talentsOpen
 	prevChallengeOpen := g.challengeOpen
+	prevPointer, hadPointer := g.pointer, g.hasPointer
 	g.updatePointer(in)
 	if in.Pressed(ui.KeyF11) {
 		g.requestToggleFullscreen()
@@ -358,15 +358,7 @@ func (g *nightGame) Update(in *game.Input) {
 		}
 	}
 	if w.state == stateBattle && !w.paused && !in.Focused() {
-		w.paused = true
-	}
-	if w.state == stateBattle && w.paused && !(prevState == stateBattle && prevPaused) {
-		g.pauseFocus = 0
-		g.pauseFocusVisible = false
-	}
-	if w.state == stateUpgrade && prevState != stateUpgrade {
-		g.upgradeFocus = -1
-		g.noticeText = ""
+		w.TogglePause()
 	}
 
 	focused := in.Focused()
@@ -503,10 +495,12 @@ func (g *nightGame) Update(in *game.Input) {
 			}
 		case stateBattle:
 			if w.paused {
-				// Keep keyboard focus in sync with hovered pause row so Enter
-				// always executes the row the player is pointing at.
-				if t := g.ui.target.kind; t >= targetPauseContinue && t <= targetPauseReduced {
+				// A parked mouse must not override keyboard navigation or the
+				// default Continue action when reopening the menu.
+				moved := g.hasPointer && (!hadPointer || g.pointer != prevPointer)
+				if t := g.ui.target.kind; (moved || leftClick) && t >= targetPauseContinue && t <= targetPauseReduced {
 					g.pauseFocus = int(t - targetPauseContinue)
+					g.pauseFocusVisible = false
 				}
 				switch {
 				case in.Pressed(ui.KeyEscape), in.Pressed(ui.KeyP):
@@ -612,6 +606,16 @@ func (g *nightGame) Update(in *game.Input) {
 		}
 	}
 
+	// Observe the final state after keyboard, pointer and focus-loss actions.
+	if w.state == stateBattle && w.paused && (prevState != stateBattle || !prevPaused) {
+		g.pauseFocus = 0
+		g.pauseFocusVisible = true
+	}
+	if w.state == stateUpgrade && prevState != stateUpgrade {
+		g.upgradeFocus = -1
+		g.noticeText = ""
+		g.noticeUntil = 0
+	}
 	g.recordRunTransitions(prevState)
 	g.syncProfile()
 

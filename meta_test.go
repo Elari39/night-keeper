@@ -167,7 +167,7 @@ func TestProfileV2V1ToCurrentGoldenFileMigrations(t *testing.T) {
 	sf := newProfileStore(futurePath)
 	sf.addShards(50)
 	sf.setLoadout(loadoutToProfileLoadout(defaultLoadout()))
-	sf.recordRunEnd(runOutcome{Victory: true, Stage: 4, ClearSeconds: 100})
+	settleTestRun(sf, runRecord{Victory: true, StageReached: 4, TotalSeconds: 100}, 0)
 	afterBytes, _ := os.ReadFile(futurePath)
 	if string(afterBytes) != string(futureBytes) {
 		t.Fatal("write-protected future-version file was overwritten on disk")
@@ -197,7 +197,7 @@ func TestPersistentAchievementsNeverUnlightAndShardRewardOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "p.json")
 	s := newProfileStore(path)
 	// Victory with ClearSeconds 600 (> 8 min) lights ONLY first-victory (no swift).
-	got := s.recordRunEnd(runOutcome{Victory: true, Stage: 4, ClearSeconds: 600, Seconds: 600, MaxLevel: 1})
+	got := settleTestRun(s, runRecord{Victory: true, StageReached: 4, TotalSeconds: 600}, 1)
 	if len(got) != 1 || got[0].ID != "first-victory" {
 		t.Fatalf("first victory should light only first-victory: %v", got)
 	}
@@ -215,7 +215,7 @@ func TestPersistentAchievementsNeverUnlightAndShardRewardOnce(t *testing.T) {
 	if !s.isAchievementLit("first-victory") || s.litCount() != 1 {
 		t.Fatal("persisted achievement went dark after stats regression")
 	}
-	if defs := s.recordRunEnd(runOutcome{Stage: 1, Seconds: 1}); len(defs) != 0 {
+	if defs := settleTestRun(s, runRecord{StageReached: 1, TotalSeconds: 1}, 0); len(defs) != 0 {
 		t.Fatalf("already-lit badge announced again: %v", defs)
 	}
 	if sh := s.metaSnapshot().Shards; sh != wantShards {

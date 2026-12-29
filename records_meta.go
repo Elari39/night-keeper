@@ -145,45 +145,42 @@ func (g *nightGame) buildCurrentRunRecord(victory bool) runRecord {
 	}
 }
 
-// recordRunSummary prepends one runRecord (capped at maxRecentRuns, newest first)
+// applyRunSummary prepends one runRecord (capped at maxRecentRuns, newest first)
 // and updates lifetime Mastery for that hero/weapon pair. Best times are only
 // updated on victories in normal A0 (BestClearSeconds) or Ascension A1+
 // (BestAscensionClear / BestAscensionLevel); seed-challenge modes never overwrite
 // either best time so affix speedruns cannot pollute normal records.
-func (s *profileStore) recordRunSummary(rec runRecord) {
-	if s == nil || !validRunRecord(rec) {
+func (m *profileMeta) applyRunSummary(rec runRecord) {
+	if !validRunRecord(rec) {
 		return
 	}
-	s.mutate(func(p *profile) {
-		m := &p.Meta
-		next := make([]runRecord, 0, min(maxRecentRuns, len(m.RecentRuns)+1))
-		next = append(next, rec)
-		keep := min(len(m.RecentRuns), maxRecentRuns-1)
-		next = append(next, m.RecentRuns[:keep]...)
-		m.RecentRuns = next
+	next := make([]runRecord, 0, min(maxRecentRuns, len(m.RecentRuns)+1))
+	next = append(next, rec)
+	keep := min(len(m.RecentRuns), maxRecentRuns-1)
+	next = append(next, m.RecentRuns[:keep]...)
+	m.RecentRuns = next
 
-		idx := rec.Hero*int(weaponCount) + rec.Weapon
-		if idx >= 0 && idx < len(m.Mastery) {
-			e := &m.Mastery[idx]
-			e.Runs++
-			if rec.Victory {
-				e.Wins++
-			}
-			if rec.Victory && rec.ClearSeconds > 0 {
-				switch rec.Mode {
-				case runModeNormal:
-					if e.BestClearSeconds == 0 || rec.ClearSeconds < e.BestClearSeconds {
-						e.BestClearSeconds = rec.ClearSeconds
-					}
-				case runModeAscension:
-					if e.BestAscensionClear == 0 || rec.ClearSeconds < e.BestAscensionClear {
-						e.BestAscensionClear = rec.ClearSeconds
-						e.BestAscensionLevel = rec.Ascension
-					}
+	idx := rec.Hero*int(weaponCount) + rec.Weapon
+	if idx >= 0 && idx < len(m.Mastery) {
+		e := &m.Mastery[idx]
+		e.Runs++
+		if rec.Victory {
+			e.Wins++
+		}
+		if rec.Victory && rec.ClearSeconds > 0 {
+			switch rec.Mode {
+			case runModeNormal:
+				if e.BestClearSeconds == 0 || rec.ClearSeconds < e.BestClearSeconds {
+					e.BestClearSeconds = rec.ClearSeconds
+				}
+			case runModeAscension:
+				if e.BestAscensionClear == 0 || rec.ClearSeconds < e.BestAscensionClear {
+					e.BestAscensionClear = rec.ClearSeconds
+					e.BestAscensionLevel = rec.Ascension
 				}
 			}
 		}
-	})
+	}
 }
 
 func (s *profileStore) recentRunsCount() int {

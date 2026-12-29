@@ -604,15 +604,16 @@ func (s *profileStore) hasPendingWriteLocked() bool {
 // mutate applies fn to a copy of the profile and commits it under ONE lock
 // acquisition, so concurrent updates cannot be lost between clone and commit
 // and fn never runs outside the store's serialisation boundary.
-func (s *profileStore) mutate(fn func(p *profile)) {
+func (s *profileStore) mutate(fn func(p *profile)) []achievementDef {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := cloneProfile(s.p)
 	fn(&p)
 	// Central invariant: persistent LitAchievements always reflect current
 	// stats plus previously lit IDs, even when callers use generic mutate.
-	_ = syncLitAchievements(&p)
+	unlocked := syncLitAchievements(&p)
 	_ = s.commitLocked(p)
+	return unlocked
 }
 
 func (s *profileStore) setSettings(v profileSettings) {
@@ -647,118 +648,72 @@ type runSegment struct {
 }
 
 func (s *profileStore) recordRunProgress(seg runSegment) []achievementDef {
-	var unlocked []achievementDef
-	s.mutate(func(p *profile) {
-		st := &p.Stats
-		if seg.Stage > st.BestStage {
-			st.BestStage = min(seg.Stage, len(stageDefs))
-		}
-		if seg.Defeats > 0 {
-			st.Defeats += seg.Defeats
-		}
-		if seg.Kills > 0 {
-			st.TotalKills += seg.Kills
-		}
-		if seg.Qtes > 0 {
-			st.TotalQtes += seg.Qtes
-		}
-		if seg.Seconds > 0 && !math.IsNaN(seg.Seconds) && !math.IsInf(seg.Seconds, 0) {
-			st.TotalSeconds += seg.Seconds
-		}
-		if seg.Elites > 0 {
-			st.EliteKills += seg.Elites
-			p.Meta.Shards = addShardsClamped(p.Meta.Shards, seg.Elites*eliteShardReward)
-		}
-		if seg.EnemyMask != 0 {
-			p.Meta.EnemyCodexMask |= seg.EnemyMask
-		}
-		unlocked = syncLitAchievements(p)
-	})
-	return unlocked
+	return s.mutate(func(p *profile) { p.applySegment(seg) })
 }
 
-// recordStageClear updates the run ledger when a stage is cleared and returns
-// any achievements that just became true.
-func (s *profileStore) recordStageClear(stageIndex int, flawless bool) []achievementDef {
-	var unlocked []achievementDef
-	s.mutate(func(p *profile) {
-		st := &p.Stats
-		if reached := stageIndex + 1; reached > st.BestStage {
-			st.BestStage = min(reached, len(stageDefs))
-		}
+// Every way to leave an attempt uses the same delta, including pause -> title.
+func (p *profile) applySegment(seg runSegment) {
+	st := &p.Stats
+	st.BestStage = max(st.BestStage, min(seg.Stage, len(stageDefs)))
+	st.Defeats += max(0, seg.Defeats)
+	st.TotalKills += max(0, seg.Kills)
+	st.TotalQtes += max(0, seg.Qtes)
+	if validFiniteNonNeg(seg.Seconds) {
+		st.TotalSeconds += seg.Seconds
+	}
+	if seg.Elites > 0 {
+		st.EliteKills += seg.Elites
+		p.Meta.Shards = addShardsClamped(p.Meta.Shards, seg.Elites*eliteShardReward)
+	}
+	p.Meta.EnemyCodexMask |= seg.EnemyMask
+}
+
+func (s *profileStore) settleStage(seg runSegment, flawless bool, reward int) []achievementDef {
+	return s.mutate(func(p *profile) {
+		p.applySegment(seg)
 		if flawless {
-			st.NoHitStages++
+			p.Stats.NoHitStages++
 		}
-		unlocked = syncLitAchievements(p)
+		p.Meta.Shards = addShardsClamped(p.Meta.Shards, reward)
 	})
-	return unlocked
 }
 
-// runOutcome is the end-of-run summary handed to the profile. Stage is the
-// number of the deepest stage reached (1-based). Kills/Qtes/Seconds carry ONLY
-// the final still-uncommitted segment delta when the game has already recorded
-// earlier segments via recordRunProgress (direct callers without segment
-// tracking pass the whole run, which also works). ClearSeconds is the sum of
-// successful stage summary times for BestTime (falls back to Seconds).
+// runOutcome joins the whole-run record with only the uncommitted attempt
+// delta. Defeats in the record have already been counted on entering Defeat.
 type runOutcome struct {
-	EnemyMask    uint64
-	Mode         int // runModeNormal(0) default so legacy callers keep BestTime updates
-	Ascension    int
-	ShardMul     float64 // 0 means 1.0 (neutral)
-	Victory      bool
-	Stage        int
-	Seconds      float64
-	ClearSeconds float64
-	Kills        int
-	Qtes         int
-	Retries      int
-	Defeats      int
-	MaxLevel     int
+	Record    runRecord
+	Tail      runSegment
+	ShardMul  float64
+	MaxLevel  int
+	DailyDate string
 }
 
-// recordRunEnd folds the final segment of a finished (or abandoned) run into
-// lifetime stats and returns any achievements that just became true. A manual
-// pause R restart is NOT a defeat: 百折不回 only counts o.Defeats > 0.
-func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
-	var unlocked []achievementDef
-	s.mutate(func(p *profile) {
+// settleRun commits history, mastery, rewards and lifetime totals together.
+func (s *profileStore) settleRun(o runOutcome) (unlocked []achievementDef, dailyBonus, newUnlock int) {
+	rec := o.Record
+	unlocked = s.mutate(func(p *profile) {
+		p.applySegment(o.Tail)
+		p.Meta.applyRunSummary(rec)
+		dailyBonus, newUnlock = p.Meta.applyChallengeOutcome(rec, o.DailyDate)
 		st := &p.Stats
-		if o.EnemyMask != 0 {
-			p.Meta.EnemyCodexMask |= o.EnemyMask
-		}
-		if reached := o.Stage; reached > st.BestStage {
-			st.BestStage = min(reached, len(stageDefs))
-		}
-		if o.Kills > 0 {
-			st.TotalKills += o.Kills
-		}
-		if o.Qtes > 0 {
-			st.TotalQtes += o.Qtes
-		}
-		if o.Seconds > 0 && !math.IsNaN(o.Seconds) && !math.IsInf(o.Seconds, 0) {
-			st.TotalSeconds += o.Seconds
-		}
 		if o.MaxLevel >= runeMasterLevel {
 			st.MaxedRune = true
 		}
-		if o.Victory {
-			st.Wins++
-			best := o.ClearSeconds
-			if best <= 0 {
-				best = o.Seconds
-			}
-			if o.Mode == runModeNormal && best > 0 && !math.IsNaN(best) && !math.IsInf(best, 0) &&
-				(st.BestTime == 0 || best < st.BestTime) {
-				st.BestTime = best
-			}
-			if o.Defeats > 0 {
-				st.WinsAfterRetry++
-			}
-			p.Meta.Shards = addShardsClamped(p.Meta.Shards, scaledShardAmount(victoryShardBonus, o.ShardMul))
+		if !rec.Victory {
+			return
 		}
-		unlocked = syncLitAchievements(p)
+		st.Wins++
+		best := rec.ClearSeconds
+		if rec.Mode == runModeNormal && best > 0 && validFiniteNonNeg(best) &&
+			(st.BestTime == 0 || best < st.BestTime) {
+			st.BestTime = best
+		}
+		if rec.Defeats > 0 {
+			st.WinsAfterRetry++
+		}
+		p.Meta.Shards = addShardsClamped(p.Meta.Shards, scaledShardAmount(victoryShardBonus, o.ShardMul))
 	})
-	return unlocked
+	return unlocked, dailyBonus, newUnlock
 }
 
 // defaultProfilePath resolves where the profile lives. NIGHTKEEPER_PROFILE

@@ -54,7 +54,7 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		textRight(pt, 996, 80, ui.Span{Text: fmt.Sprintf("关卡 %d / %d", w.stage+1, len(stageDefs)), Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans})
 		drawChapterMark(pt, cx, 98, "入 夜", 14, cGold.Alpha(0.88))
 		labelShadow(pt, cx, 124, ui.Span{Text: st.name, Size: 48, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif})
-		label(pt, cx, 200, ui.Span{Text: st.tagline, Size: 16, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		labelMid(pt, 640, 206, ui.Span{Text: st.tagline, Size: 16, Weight: 500, Color: uiPaperDim, Font: fontSans})
 		if w.runMode != runModeNormal || w.ascension > 0 {
 			modeLine := challengeModeLabel(w.runMode, w.ascension, w.seedLabel)
 			if w.runMode == runModeDaily || w.runMode == runModeCustom {
@@ -98,17 +98,17 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		}, false)
 
 		drawKeycapRow(pt, 640, 376, 696, [][2]string{
-			{"WASD / 方向键", "移动"},
-			{"J / 左键", "主武"},
-			{"Space", "闪步"},
-			{"K / 右键", "绝技"},
+			{g.movementKeys() + " / 方向键", "移动"},
+			{g.attackHint(), "主武"},
+			{g.bindLabel(bindDash), "闪步"},
+			{g.burstHint(), "绝技"},
 			{"Esc / P", "暂停"},
 		}, 13, cGold)
 
 		label(pt, cx, 424, ui.Span{Text: "开局灯印（整备携行）", Size: 14, Weight: 700, Color: cGold, Font: fontSans})
 		drawRuneChipFlow(pt, 640, 450, 696, startingChipItems(w.loadout.skills), 14, 30, 6, "尚未配置开局灯印")
 		label(pt, cx, 496, ui.Span{
-			Text: "灯能蓄满可施绝技 · 完美闪避触发迟滞 · F 可切换减弱闪烁", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
+			Text: "灯能蓄满可施绝技 · 完美闪避触发迟滞 · 暂停时按 F 减弱闪烁", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
 		})
 
 		cta := introCTARect()
@@ -195,6 +195,10 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 	label(pt, 640, 572, ui.Span{Text: bottomHint, Size: 13, Weight: 500, Color: bottomColor, Font: fontSans})
 }
 
+func stageHealLabel(w *world) string {
+	return fmt.Sprintf("过关回复 %.0f%%", w.stageHealFraction()*100)
+}
+
 func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 	w := g.w
 	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(3, 6, 16, 0.78), 0)
@@ -211,7 +215,7 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 	healPill := boxRect{x: 420, y: 148, w: 440, h: 34}
 	drawPanel(pt, healPill, 17, panelGlass, uiJade, 0)
 	labelMid(pt, 640, 165, ui.Span{
-		Text: fmt.Sprintf("灯命已回复 %d%%   ·   当前灯命 %d / %d", int((stageClearHealFrac+w.runMods.stageClearHealAdd)*100+0.5), w.player.hp, w.player.maxHP), Size: 15, Weight: 600, Color: uiJade, Font: fontSans,
+		Text: fmt.Sprintf("%s   ·   当前灯命 %d / %d", stageHealLabel(w), w.player.hp, w.player.maxHP), Size: 15, Weight: 600, Color: uiJade, Font: fontSans,
 	})
 
 	// Reroll button on the right of the heal pill (no overlap with cards below).
@@ -231,6 +235,7 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 		rerollAccent = uiPaperFade
 	}
 	drawSecondaryButton(pt, rr, rerollLabel, rerollKey, rhv, rpv, 0, rerollAccent)
+	drawDraftFocus(pt, w)
 
 	cards := upgradeCardRects()
 	for i, card := range cards {
@@ -266,6 +271,9 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 				lvText = fmt.Sprintf("Lv.%d → Lv.%d", level, min(maxUpgradeLevel, level+1))
 			}
 			textLeftMid(pt, card.x+64, card.y+29, ui.Span{Text: lvText, Size: 14, Weight: 700, Color: cGoldSoft, Font: fontSans}, false)
+			if w.matchesDraftFocus(kind) {
+				drawTagChip(pt, card.x+174, card.y+16, 56, 26, "契合", 14, cGold)
+			}
 			// maxUpgradeLevel (3) level pips: current rank filled, next rank outlined in spirit cyan.
 			for pip := range maxUpgradeLevel {
 				px := card.x + 246 + float64(pip)*28
@@ -382,7 +390,7 @@ func (g *nightGame) drawStageClearLayer(pt *ui.Painter) {
 			drawStatTile(pt, tileX+float64(i)*(tileW+gap), 248, tileW, tileH, tile[0], tile[1], cGold, 0.55)
 		}
 
-		drawTagChip(pt, 267, 342, 150, 32, "灯命已回复 30%", 14, uiJade)
+		drawTagChip(pt, 267, 342, 150, 32, stageHealLabel(w), 14, uiJade)
 		textLeftMid(pt, 432, 358, ui.Span{
 			Text: fmt.Sprintf("当前灯命 %d / %d   ·   入场次数 %d", w.player.hp, w.player.maxHP, w.attempts), Size: 15, Weight: 500, Color: uiPaper, Font: fontSans,
 		}, false)
@@ -490,18 +498,13 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		label(pt, cx, 292, ui.Span{Text: "玄冥灯主已伏诛，灯冢重明，长夜重新有了灯火。", Size: 16, Weight: 500, Color: uiPaper, Font: fontSans})
 		seg(pt, 250, 322, 1030, 322, 1, ui.RGBA(203, 213, 232, 0.16))
 
-		totalQte, totalHits := 0, 0
-		for _, sum := range w.stageSummaries {
-			totalQte += sum.qtes
-			totalHits += sum.hits
-		}
 		const tileW, tileH, gap = 184.0, 76.0, 14.0
 		tileX := 640 - (tileW*4+gap*3)/2
 		tiles := [][2]string{
 			{fmt.Sprintf("%d", w.kills), "击败妖魔"},
 			{formatTime(w.runTime), "战斗用时"},
-			{fmt.Sprintf("%d", totalQte), "完美闪避"},
-			{fmt.Sprintf("%d", totalHits), "承伤次数"},
+			{fmt.Sprintf("%d", w.runQtes), "完美闪避"},
+			{fmt.Sprintf("%d", w.runHits), "承伤次数"},
 		}
 		for i, tile := range tiles {
 			drawStatTile(pt, tileX+float64(i)*(tileW+gap), 332, tileW, tileH, tile[0], tile[1], cGold, 0.75)
@@ -511,9 +514,6 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 			Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans,
 		})
 		drawRuneChipFlowInBand(pt, 640, 446, 548, 796, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
-		if g.runBonusNote != "" {
-			label(pt, cx, 560, ui.Span{Text: fitText(pt, g.runBonusNote, 12, 700, 780), Size: 12, Weight: 700, Color: cGold, Font: fontSans})
-		}
 
 		pr := victoryPrimaryRect()
 		ph, pp := g.ui.hoverOf(uiTarget{kind: targetVictoryPrimary})
@@ -523,6 +523,11 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		th, tp := g.ui.hoverOf(uiTarget{kind: targetVictoryTitle})
 		drawSecondaryButton(pt, tr, "返回标题", "T", th, tp, 0, cGold)
 
-		label(pt, cx, 640, ui.Span{Text: "灯在人在，夜再长也能走到天亮。", Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSerif})
+		// Keep the reward visible even with a full rune band and raised buttons.
+		if g.runBonusNote != "" {
+			labelMid(pt, 640, 651, ui.Span{Text: fitText(pt, g.runBonusNote, 15, 700, 780), Size: 15, Weight: 700, Color: cGold, Font: fontSans})
+		} else {
+			label(pt, cx, 640, ui.Span{Text: "灯在人在，夜再长也能走到天亮。", Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSerif})
+		}
 	})
 }

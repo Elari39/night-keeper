@@ -99,8 +99,7 @@ func (g *nightGame) tutorialCopy() (title, body string) {
 	switch g.tutorialStep {
 	case 0:
 		return "引导 1/4 · 走位", fmt.Sprintf(
-			"用 %s%s%s%s 或方向键移动，熟悉场地边界。",
-			g.bindLabel(bindMoveUp), g.bindLabel(bindMoveLeft), g.bindLabel(bindMoveDown), g.bindLabel(bindMoveRight))
+			"用 %s 或方向键移动，熟悉场地边界。", g.movementKeys())
 	case 1:
 		return "引导 2/4 · 主武", fmt.Sprintf(
 			"按 %s 或鼠标左键攻击妖物，命中与斩弹会积攒灯能。", g.bindLabel(bindAttack))
@@ -108,7 +107,8 @@ func (g *nightGame) tutorialCopy() (title, body string) {
 		return "引导 3/4 · 闪步斩弹", fmt.Sprintf(
 			"按 %s 闪步穿过红线；近战斩击与己方弹能抵消敌方弹幕。", g.bindLabel(bindDash))
 	default:
-		return "引导 4/4 · 完美闪避", "攻击命中前约 0.26s 内闪避触发「迟滞」减速；可自由练习或点跳过。"
+		return "引导 4/4 · 完美闪避", fmt.Sprintf(
+			"攻击命中前 %.2f 秒内按 %s 闪避，触发「迟滞」减速。", g.w.stats().qteWindow, g.bindLabel(bindDash))
 	}
 }
 

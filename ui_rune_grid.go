@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/plugins/game"
 	"github.com/egoist/mygo/ui"
@@ -124,6 +125,9 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 		Text: fmt.Sprintf("点击卡片填入当前选中的第 %d 槽（已携带自动互换） · 共 %d 枚灯印分 %d 页", g.setupSlot+1, upgradeCount, pages),
 		Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	}, false)
+	textRightMid(pt, 1114, 124, ui.Span{
+		Text: setupFocusLabel(w.loadout), Size: 14, Weight: 700, Color: cGoldSoft, Font: fontSans,
+	})
 
 	ch := uiTarget{kind: targetRuneGridClose}
 	chv, chp := g.ui.hoverOf(ch)
@@ -135,13 +139,7 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 		def := upgradeDefs[kind]
 		r := runeGridItemRect(slot)
 		acc := runeTone(kind)
-		carriedIn := -1
-		for s, sk := range w.loadout.skills {
-			if sk == kind {
-				carriedIn = s
-				break
-			}
-		}
+		carriedIn := slices.Index(w.loadout.skills, kind)
 		t := uiTarget{kind: targetRuneGridPick, index: int16(idx)}
 		hv, _ := g.ui.hoverOf(t)
 		drawPanel(pt, r, 14, panelHollow, acc, effHoverFocus(hv, 0))
@@ -154,13 +152,12 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 		drawRuneGlyph(pt, r.x+32, r.y+32, 34, kind, acc)
 		textLeftMid(pt, r.x+62, r.y+22, ui.Span{Text: def.name, Size: 18, Weight: 800, Color: uiPaper, Font: fontSans}, false)
 
-		tag := "未装备"
-		tagCol := uiPaperFade
 		if carriedIn >= 0 {
-			tag = fmt.Sprintf("在 %d 槽", carriedIn+1)
-			tagCol = cGold
+			drawTagChip(pt, r.x+r.w-58, r.y+11, 46, 22, fmt.Sprintf("槽 %d", carriedIn+1), 12, cGold)
 		}
-		textLeftMid(pt, r.x+62, r.y+43, ui.Span{Text: tag, Size: 12, Weight: 600, Color: tagCol, Font: fontSans}, false)
+		textLeftMid(pt, r.x+62, r.y+44, ui.Span{
+			Text: runeTagLabel(runeTagsFor(kind)), Size: 13, Weight: 600, Color: acc, Font: fontSans,
+		}, false)
 		seg(pt, float32(r.x+14), float32(r.y+60), float32(r.x+r.w-14), float32(r.y+60), 1, acc.Alpha(0.20))
 
 		lines := wrapCJK(pt, def.short, 13, 500, r.w-28)

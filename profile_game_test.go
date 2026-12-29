@@ -224,6 +224,75 @@ func clearViaTransition(h *harness) {
 	}
 }
 
+func TestEliteRewardsOnEveryExitAndAtomicSettlement(t *testing.T) {
+	h := newHarness(t, 194, 1280, 720)
+	s, path := attachTestProfile(t, h)
+	w := h.g.w
+	s.mutate(func(p *profile) {
+		p.Settings.TutorialDone = true
+		p.Stats.EliteKills, p.Stats.TotalKills = 19, 19
+	})
+	h.g.attachProfile(s)
+	h.startWithSpace()
+	killElite := func() {
+		h.quietBattle()
+		id := w.addEliteEnemy(kindMist, vec{500, 310}, eliteSwift)
+		w.killEnemy(enemyByID(w, id))
+	}
+	writes := 0
+	s.writeAtomic = func(path string, p profile) error {
+		writes++
+		return writeProfileAtomic(path, p)
+	}
+	check := func(elites, shards, runs, wins int) {
+		t.Helper()
+		p := newProfileStore(path).snapshot()
+		if writes != 1 || p.Stats.EliteKills != elites || p.Stats.TotalKills != elites ||
+			p.Meta.Shards != shards || len(p.Meta.RecentRuns) != runs || p.Stats.Wins != wins {
+			t.Fatalf("writes=%d, stats=%+v, shards=%d, history=%d", writes, p.Stats, p.Meta.Shards, len(p.Meta.RecentRuns))
+		}
+		writes = 0
+	}
+	killElite()
+	h.key(ui.KeyEscape)
+	h.key(ui.KeyT)
+	shards := eliteShardReward + achievementShardBonus
+	check(20, shards, 1, 0)
+	if !s.isAchievementLit("elite-hunter") || h.g.toastTitle != "百魇猎手" {
+		t.Fatal("pause abandon failed to award the elite achievement")
+	}
+	h.startWithSpace()
+	writes = 0
+	killElite()
+	dieOnNextTouch(h)
+	shards += eliteShardReward
+	check(21, shards, 1, 0)
+	h.key(ui.KeyR)
+	if writes != 0 {
+		t.Fatal("retry after death re-committed the failed attempt")
+	}
+	killElite()
+	h.key(ui.KeyEscape)
+	h.key(ui.KeyR)
+	shards += eliteShardReward
+	check(22, shards, 1, 0)
+	w.stage = len(stageDefs) - 1
+	killElite()
+	w.stageHits = 1
+	w.stageTime = 600
+	clearViaTransition(h)
+	shards += eliteShardReward + stageClearShardReward
+	check(23, shards, 1, 0)
+	h.key(ui.KeyEnter)
+	shards += victoryShardBonus + 2*achievementShardBonus // first win and victory after death
+	check(23, shards, 2, 1)
+	h.g.onRunEnded(true)
+	m := s.metaSnapshot()
+	if writes != 0 || m.Shards != shards || m.AscensionWins[0] != 1 || m.RecentRuns[0].Defeats != 1 {
+		t.Fatalf("duplicate or partial end-of-run settlement: %+v", m)
+	}
+}
+
 func TestProfileRetryNeverDoubleCountsLifetimeStats(t *testing.T) {
 	h := newHarness(t, 22, 1280, 720)
 	store, _ := attachTestProfile(t, h)

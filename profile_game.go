@@ -26,7 +26,7 @@ func (g *nightGame) attachProfile(s *profileStore) {
 	g.segCommittedElite = 0
 	g.segCommittedEnemyMask = 0
 	g.stageShardsMask = 0
-	g.runHistoryRecorded = false
+	g.runSettled = false
 	if s == nil {
 		return
 	}
@@ -172,23 +172,23 @@ func (g *nightGame) recordRunTransitions(prev gameState) {
 		}
 		g.runDefeats = 0
 		g.stageShardsMask = 0
-		g.runHistoryRecorded = false
+		g.runSettled = false
 		g.resetSegmentBaseline()
 		g.startTutorialIfNeeded()
 	case w.state == stateStageClear && prev != stateStageClear:
 		if g.prof == nil || len(w.stageSummaries) == 0 {
 			return
 		}
-		segDefs := g.commitCurrentSegment(false)
 		last := w.stageSummaries[len(w.stageSummaries)-1]
-		clearDefs := g.prof.recordStageClear(last.stage, last.hits == 0)
+		reward := 0
 		// Per-run first-clear shard reward (R-retry of an already-rewarded stage
 		// never farms duplicate lamp shards in the same run).
 		if last.stage >= 0 && last.stage < 8 && (g.stageShardsMask&(1<<last.stage)) == 0 {
 			g.stageShardsMask |= 1 << last.stage
-			g.prof.addShards(scaledShardAmount(stageClearShardReward, w.runMods.shardMul))
+			reward = scaledShardAmount(stageClearShardReward, w.runMods.shardMul)
 		}
-		g.announceAchievements(append(segDefs, clearDefs...))
+		g.announceAchievements(g.prof.settleStage(g.currentSegmentDelta(), last.hits == 0, reward))
+		g.markSegmentCommitted()
 	case w.state == stateVictory && prev != stateVictory:
 		g.onRunEnded(true)
 	case w.state == stateDefeat && prev != stateDefeat:
@@ -223,35 +223,22 @@ func (w *world) clearBattleSeconds() float64 {
 }
 
 // onRunEnded closes the run at Victory or abandon. Only the still-uncommitted
-// tail of the live attempt is passed in runOutcome; earlier segments were
-// already recorded via recordRunProgress and therefore contribute zero here.
+// tail of the live attempt contributes to the lifetime counters. The full
+// record is used for history, mastery and victory rewards.
 func (g *nightGame) onRunEnded(victory bool) {
-	if g.prof == nil {
+	if g.prof == nil || g.runSettled {
 		return
 	}
-	w := g.w
-	tail := g.currentSegmentDelta()
-	if !g.runHistoryRecorded {
-		g.runHistoryRecorded = true
-		g.prof.recordRunSummary(g.buildCurrentRunRecord(victory))
-	}
-	dailyBonus, newUnlock := g.prof.recordChallengeOutcome(w.runMode, w.ascension, victory, w.clearBattleSeconds(), g.localDateStr())
+	defs, dailyBonus, newUnlock := g.prof.settleRun(runOutcome{
+		Record:    g.buildCurrentRunRecord(victory),
+		Tail:      g.currentSegmentDelta(),
+		ShardMul:  g.w.runMods.shardMul,
+		MaxLevel:  g.maxRuneLevel(),
+		DailyDate: g.runDailyDate,
+	})
+	g.runSettled = true
 	g.runBonusNote = formatRunBonusNote(dailyBonus, newUnlock)
-	g.announceAchievements(g.prof.recordRunEnd(runOutcome{
-		EnemyMask:    w.seenEnemyMask,
-		Mode:         w.runMode,
-		Ascension:    w.ascension,
-		ShardMul:     w.runMods.shardMul,
-		Victory:      victory,
-		Stage:        w.stage + 1,
-		Seconds:      tail.Seconds,
-		ClearSeconds: w.clearBattleSeconds(),
-		Kills:        tail.Kills,
-		Qtes:         tail.Qtes,
-		Retries:      w.retries,
-		Defeats:      g.runDefeats,
-		MaxLevel:     g.maxRuneLevel(),
-	}))
+	g.announceAchievements(defs)
 	g.markSegmentCommitted()
 }
 

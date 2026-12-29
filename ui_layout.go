@@ -99,7 +99,7 @@ func setupWeaponPrevRect() boxRect { return boxRect{x: 636, y: 104, w: 34, h: 28
 func setupWeaponNextRect() boxRect { return boxRect{x: 714, y: 104, w: 34, h: 28} }
 
 func titleSettingsRect() boxRect { return boxRect{x: 1024, y: 80, w: 204, h: 40} }
-func pauseSettingsRect() boxRect { return boxRect{x: 780, y: 108, w: 120, h: 32} }
+func pauseSettingsRect() boxRect { return boxRect{x: 740, y: 154, w: 160, h: 36} }
 func settingsPanelRect() boxRect { return boxRect{x: 160, y: 38, w: 960, h: 644} }
 func settingsCloseRect() boxRect { return boxRect{x: 920, y: 54, w: 160, h: 42} }
 func settingsResetRect() boxRect { return boxRect{x: 210, y: 594, w: 200, h: 46} }
@@ -126,7 +126,7 @@ func settingsBindRect(action int) boxRect {
 
 func tutorialCardRect() boxRect     { return boxRect{x: 906, y: 108, w: 350, h: 68} }
 func tutorialSkipRect() boxRect     { return boxRect{x: 1186, y: 114, w: 62, h: 22} }
-func setupRuneGridBtnRect() boxRect { return boxRect{x: 1126, y: 102, w: 110, h: 32} }
+func setupRuneGridBtnRect() boxRect { return boxRect{x: 1076, y: 102, w: 160, h: 32} }
 func runeGridPanelRect() boxRect    { return boxRect{x: 130, y: 46, w: 1020, h: 628} }
 func runeGridCloseRect() boxRect    { return boxRect{x: 950, y: 62, w: 164, h: 42} }
 

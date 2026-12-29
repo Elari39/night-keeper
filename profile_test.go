@@ -224,8 +224,8 @@ func TestProfileRoundTripAndAtomicReplace(t *testing.T) {
 	s.setSettings(profileSettings{Muted: true, ReducedFlash: true})
 	s.setLoadout(loadout)
 	s.recordRunStart()
-	s.recordStageClear(0, true)
-	s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 123.5, Kills: 77, Qtes: 5, Retries: 1, Defeats: 1, MaxLevel: 2})
+	s.settleStage(runSegment{Stage: 1}, true, 0)
+	settleTestRun(s, runRecord{Victory: true, StageReached: 3, TotalSeconds: 123.5, Kills: 77, Qtes: 5, Defeats: 1}, 2)
 	if err := s.lastError(); err != nil {
 		t.Fatalf("store error: %v", err)
 	}
@@ -395,6 +395,18 @@ func TestProfileWriteFailureKeepsSessionState(t *testing.T) {
 	}
 }
 
+// These ledger fixtures have no prior commits, so the entire run is the tail.
+func settleTestRun(s *profileStore, rec runRecord, maxLevel int) []achievementDef {
+	if rec.Victory {
+		rec.ClearSeconds = rec.TotalSeconds
+	}
+	defs, _, _ := s.settleRun(runOutcome{
+		Record: rec, MaxLevel: maxLevel,
+		Tail: runSegment{Stage: rec.StageReached, Seconds: rec.TotalSeconds, Kills: rec.Kills, Qtes: rec.Qtes},
+	})
+	return defs
+}
+
 func TestProfileRunLedgerAndAchievements(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profile.json")
 	s := newProfileStore(path)
@@ -411,13 +423,13 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 	if got := s.snapshot().Stats.Runs; got != 2 {
 		t.Fatalf("Runs = %d, want 2", got)
 	}
-	if got := ids(s.recordStageClear(0, true)); !slices.Equal(got, []string{"no-hit"}) {
+	if got := ids(s.settleStage(runSegment{Stage: 1}, true, 0)); !slices.Equal(got, []string{"no-hit"}) {
 		t.Fatalf("first flawless stage unlocked %v", got)
 	}
-	if got := ids(s.recordStageClear(1, false)); len(got) != 0 {
+	if got := ids(s.settleStage(runSegment{Stage: 2}, false, 0)); len(got) != 0 {
 		t.Fatalf("second stage unlocked %v", got)
 	}
-	if got := ids(s.recordStageClear(0, true)); len(got) != 0 {
+	if got := ids(s.settleStage(runSegment{Stage: 1}, true, 0)); len(got) != 0 {
 		t.Fatalf("repeat flawless stage unlocked again: %v", got)
 	}
 	st := s.snapshot().Stats
@@ -425,7 +437,7 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 		t.Fatalf("stage ledger = %+v", st)
 	}
 
-	first := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 300, Kills: 60, Qtes: 10, Retries: 1, Defeats: 1, MaxLevel: 2}))
+	first := ids(settleTestRun(s, runRecord{Victory: true, StageReached: 3, TotalSeconds: 300, Kills: 60, Qtes: 10, Defeats: 1}, 2))
 	wantFirst := []string{"first-victory", "rune-master", "swift-victory", "never-give-up"}
 	if !slices.Equal(first, wantFirst) {
 		t.Fatalf("first victory unlocked %v, want %v", first, wantFirst)
@@ -440,7 +452,7 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 	// milestones, but does not replace the best time.
 	// Retries > 0 with Defeats == 0 (manual pause R restarts only) must NOT
 	// increment WinsAfterRetry or re-unlock 百折不回.
-	second := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 420, Kills: 40, Qtes: 15, Retries: 2, MaxLevel: 1}))
+	second := ids(settleTestRun(s, runRecord{Victory: true, StageReached: 3, TotalSeconds: 420, Kills: 40, Qtes: 15}, 1))
 	wantSecond := []string{"hundred-kills", "qte-adept"}
 	if !slices.Equal(second, wantSecond) {
 		t.Fatalf("second victory unlocked %v, want %v", second, wantSecond)
@@ -452,7 +464,7 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 	}
 
 	// A defeat folds kills/time in without touching wins or best time.
-	if got := ids(s.recordRunEnd(runOutcome{Stage: 2, Seconds: 100, Kills: 5, Qtes: 2, MaxLevel: 1})); len(got) != 0 {
+	if got := ids(settleTestRun(s, runRecord{StageReached: 2, TotalSeconds: 100, Kills: 5, Qtes: 2}, 1)); len(got) != 0 {
 		t.Fatalf("defeat unlocked %v", got)
 	}
 	st = s.snapshot().Stats
@@ -462,7 +474,7 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 	}
 
 	// Faster third victory with retries updates best time and retry wins.
-	if got := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 240, Kills: 10, Qtes: 1, Retries: 3, Defeats: 2, MaxLevel: 1})); len(got) != 0 {
+	if got := ids(settleTestRun(s, runRecord{Victory: true, StageReached: 3, TotalSeconds: 240, Kills: 10, Qtes: 1, Defeats: 2}, 1)); len(got) != 0 {
 		t.Fatalf("third victory unlocked %v", got)
 	}
 	st = s.snapshot().Stats

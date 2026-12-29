@@ -170,10 +170,10 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 	// Bottom control band with generous safe margin above the canvas edge.
 	seg(pt, 104, 628, 1176, 628, 1, ui.RGBA(186, 198, 224, 0.18))
 	drawKeycapRow(pt, 640, 640, 1060, [][2]string{
-		{"WASD / 方向键", "移动"},
-		{g.bindLabel(bindAttack) + " / 左键", "灯器攻击"},
+		{g.movementKeys() + " / 方向键", "移动"},
+		{g.attackHint(), "灯器攻击"},
 		{g.bindLabel(bindDash), "闪步"},
-		{g.bindLabel(bindBurst) + " / 右键", "灯器绝技"},
+		{g.burstHint(), "灯器绝技"},
 		{"Esc / P", "暂停"},
 		{"M", "静音"},
 	}, 14, cGold)

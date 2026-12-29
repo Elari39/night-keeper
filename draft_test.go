@@ -27,6 +27,83 @@ func TestDraftFocusTagTieBreakAndWeights(t *testing.T) {
 	}
 }
 
+func TestDraftFocusPreviewAndReroll(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tag    runeTag
+		count  int
+		skills []upgradeKind
+	}{
+		{"主武", tagPrimary, 1, defaultLoadout().skills},
+		{"暴击", tagCrit, 3, []upgradeKind{upCrit, upThunderCharge, upPierceCrit, upMove}},
+		{"闪避", tagQTE, 3, []upgradeKind{upQte, upAfterimage, upReverseQi, upHealth}},
+		{"斩弹", tagCut, 2, []upgradeKind{upCutWave, upBladeQuake, upHealth, upMove}},
+		{"绝技", tagUlt, 3, []upgradeKind{upEnergy, upUltDamage, upEmberField, upHealth}},
+		{"生存", tagSurvival, 3, []upgradeKind{upHealth, upLeech, upArmor, upMove}},
+		{"机动", tagMobility, 3, []upgradeKind{upDash, upMove, upReverseQi, upEnergy}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, control := newWorld(122), newWorld(122)
+			for _, v := range []*world{w, control} {
+				v.loadout.skills = slices.Clone(tc.skills)
+				v.NewRun()
+				v.BeginBattle()
+				v.finishStage()
+			}
+			if tag, n := draftFocusFor(w.loadout.skills); tag != tc.tag || n != tc.count || w.draftFocus != tag {
+				t.Fatalf("setup focus = %v (%d), run focus = %v", tag, n, w.draftFocus)
+			}
+			if got := setupFocusLabel(w.loadout); !strings.Contains(got, tc.name+"流") {
+				t.Fatalf("setup preview = %q", got)
+			}
+			w.ContinueStageClear()
+			control.ContinueStageClear()
+			for round := range 2 {
+				if round == 1 && (!w.RerollDraft() || !control.RerollDraft()) {
+					t.Fatal("free reroll failed")
+				}
+				label := draftFocusLabel(w)
+				if !strings.Contains(label, tc.name+"流") || !strings.Contains(label, "至少") ||
+					!slices.ContainsFunc(w.choices, w.matchesDraftFocus) {
+					t.Fatalf("round %d: %q choices %v", round, label, w.choices)
+				}
+				if !slices.Equal(w.choices, control.choices) {
+					t.Fatalf("preview changed choices: %v vs %v", w.choices, control.choices)
+				}
+			}
+			if w.draftRng.Uint64() != control.draftRng.Uint64() {
+				t.Fatal("preview consumed draft randomness")
+			}
+		})
+	}
+}
+
+func TestDraftFocusFollowsGridAndPreset(t *testing.T) {
+	if got := runeTagLabel(runeTagsFor(upReverseQi)); got != "闪避 · 机动" {
+		t.Fatalf("dual tag label = %q", got)
+	}
+	h := newHarness(t, 43, 1280, 720)
+	s, _ := attachTestProfile(t, h)
+	h.key(ui.KeyEnter)
+	g := h.g
+	g.dispatchTarget(uiTarget{kind: targetSetupRuneGridOpen})
+	g.pickRuneFromGrid(int(upReverseQi))
+	if got := setupFocusLabel(g.w.loadout); !strings.Contains(got, "机动流") || !strings.Contains(got, "2 / 4") {
+		t.Fatalf("after grid selection: %q", got)
+	}
+	h.key(ui.KeyEscape)
+	l := defaultLoadout()
+	l.skills = []upgradeKind{upHealth, upLeech, upArmor, upMove}
+	if !s.savePreset(0, l) {
+		t.Fatal("could not save preset")
+	}
+	g.openTalents()
+	g.handleTalentsTarget(uiTarget{kind: targetPresetLoad, index: 0})
+	if got := setupFocusLabel(g.w.loadout); !strings.Contains(got, "生存流") || !strings.Contains(got, "3 / 4") {
+		t.Fatalf("after preset load: %q", got)
+	}
+}
+
 func TestPickUpgradesGuaranteeFocusAndRespectsMaxLevel(t *testing.T) {
 	for seed := uint64(0); seed < 80; seed++ {
 		w := newWorld(seed)
@@ -58,6 +135,9 @@ func TestPickUpgradesGuaranteeFocusAndRespectsMaxLevel(t *testing.T) {
 	w.draftFocus = tagCut
 	w.levels[upCutWave] = maxUpgradeLevel
 	w.levels[upBladeQuake] = maxUpgradeLevel
+	if got := draftFocusLabel(w); !strings.Contains(got, "均已满级") || strings.Contains(got, "至少") {
+		t.Fatalf("maxed focus still promises a match: %q", got)
+	}
 	got := w.pickUpgrades()
 	if len(got) != 3 || slices.Contains(got, upCutWave) || slices.Contains(got, upBladeQuake) {
 		t.Fatalf("maxed focus runes leaked into choices: %v", got)

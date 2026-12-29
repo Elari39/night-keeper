@@ -251,9 +251,9 @@ func (g *nightGame) drawSetupWeaponColumn(pt *ui.Painter, panel boxRect, t float
 		textLeft(pt, 504, 514+float64(i)*22, ui.Span{Text: line, Size: 15, Weight: 500, Color: uiPaper.Alpha(0.94), Font: fontSans}, false)
 	}
 	drawKeycapRow(pt, 642, 586, 392, [][2]string{
-		{"J / 左键", "主武"},
-		{"K / 右键", "绝技"},
-		{"Space", "闪步"},
+		{g.attackHint(), "主武"},
+		{g.burstHint(), "绝技"},
+		{g.bindLabel(bindDash), "闪步"},
 	}, 13, acc)
 }
 
@@ -263,6 +263,11 @@ func (g *nightGame) drawSetupRuneColumn(pt *ui.Painter, panel boxRect, t float64
 	textLeftMid(pt, 1000, 118, ui.Span{Text: "W/S", Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
 	ovH, ovP := g.ui.hoverOf(uiTarget{kind: targetSetupRuneGridOpen})
 	drawSecondaryButton(pt, setupRuneGridBtnRect(), "总览", "G", ovH, ovP, 0, cGold)
+	drawDiamond(pt, 924, 626, 4, cGold)
+	labelMid(pt, panel.x+panel.w/2, 626, ui.Span{
+		Text: setupFocusLabel(w.loadout), Size: 14, Weight: 700, Color: cGoldSoft, Font: fontSans,
+	})
+	drawDiamond(pt, 1212, 626, 4, cGold)
 
 	slots := setupSlotRects()
 	leftArrows, rightArrows := setupArrowRects()

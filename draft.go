@@ -55,26 +55,44 @@ func runeTagsFor(kind upgradeKind) runeTag {
 // draftFocusTag picks the most frequent tag among starting runes. Ties break by
 // lowest tag bit value so the result is deterministic and reproducible.
 func draftFocusTag(skills []upgradeKind) runeTag {
+	tag, _ := draftFocusFor(skills)
+	return tag
+}
+
+// draftFocusFor is shared by the live setup preview and the run-start snapshot.
+// A dual-tag rune contributes one vote to each of its tags.
+func draftFocusFor(skills []upgradeKind) (runeTag, int) {
 	var counts [tagBitCount]int
 	for _, k := range skills {
 		tags := runeTagsFor(k)
-		for b := 0; b < tagBitCount; b++ {
+		for b := range tagBitCount {
 			if tags&(runeTag(1)<<b) != 0 {
 				counts[b]++
 			}
 		}
 	}
-	bestBit, bestCount := -1, 0
-	for b := 0; b < tagBitCount; b++ {
-		if counts[b] > bestCount {
-			bestCount = counts[b]
-			bestBit = b
+	var best runeTag
+	bestCount := 0
+	for b, count := range counts {
+		if count > bestCount {
+			bestCount = count
+			best = 1 << b
 		}
 	}
-	if bestBit < 0 || bestCount == 0 {
-		return 0
+	return best, bestCount
+}
+
+func (w *world) matchesDraftFocus(kind upgradeKind) bool {
+	return runeTagsFor(kind)&w.draftFocus != 0
+}
+
+func (w *world) hasDraftFocusCandidate() bool {
+	for i, lv := range w.levels {
+		if lv < maxUpgradeLevel && w.matchesDraftFocus(upgradeKind(i)) {
+			return true
+		}
 	}
-	return runeTag(1) << bestBit
+	return false
 }
 
 // draftWeightFor gives modest tilts so builds converge without starving the
@@ -89,7 +107,7 @@ func (w *world) draftWeightFor(kind upgradeKind) int {
 	} else {
 		wt += 20 // new rune: still attractive to try
 	}
-	if w.draftFocus != 0 && runeTagsFor(kind)&w.draftFocus != 0 {
+	if w.matchesDraftFocus(kind) {
 		wt += 40 // dominant starting tag affinity
 	}
 	return wt
@@ -153,7 +171,7 @@ func (w *world) pickUpgradesWeighted() []upgradeKind {
 	if w.draftFocus != 0 && len(out) > 0 {
 		hasFocus := false
 		for _, k := range out {
-			if runeTagsFor(k)&w.draftFocus != 0 {
+			if w.matchesDraftFocus(k) {
 				hasFocus = true
 				break
 			}
@@ -165,7 +183,7 @@ func (w *world) pickUpgradesWeighted() []upgradeKind {
 			fcN := 0
 			for i := 0; i < n; i++ {
 				k := cands[i]
-				if weights[i] <= 0 || runeTagsFor(k)&w.draftFocus == 0 {
+				if weights[i] <= 0 || !w.matchesDraftFocus(k) {
 					continue
 				}
 				already := false

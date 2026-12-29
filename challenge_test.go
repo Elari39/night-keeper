@@ -153,6 +153,14 @@ func TestAffixEffectsAndSeedCodeHelpers(t *testing.T) {
 	}
 }
 
+// Isolate the challenge bonus from ordinary victory and achievement rewards.
+func (s *profileStore) recordChallengeOutcome(mode, ascension int, victory bool, clearSeconds float64, dateStr string) (bonus, unlock int) {
+	s.mutate(func(p *profile) {
+		bonus, unlock = p.Meta.applyChallengeOutcome(runRecord{Mode: mode, Ascension: ascension, Victory: victory, ClearSeconds: clearSeconds}, dateStr)
+	})
+	return bonus, unlock
+}
+
 func TestDailySeedDeterminismAffixPoolAndFirstWinDedup(t *testing.T) {
 	code1, seed1 := dailySeedCode("2026-05-01")
 	if len(code1) != 8 {
@@ -347,6 +355,86 @@ func TestCustomSeedDeterministicReplayExactAcrossTwoWorlds(t *testing.T) {
 	}
 	if w1.kills == 0 && w1.player.pos == playerSpawn {
 		t.Fatal("replay test was vacuous (no action happened)")
+	}
+}
+
+func TestNormalSeedsAdvanceOnlyOnSuccessfulOrdinaryStarts(t *testing.T) {
+	// Two identical sessions, one with interleaved challenges and retries.
+	const seed = 3721
+	control := newNightGame(nil, false, seed)
+	g := newNightGame(nil, false, seed)
+	g.dailyDateOverride = "2026-05-01"
+	start := func(game *nightGame, mode, tier int) uint64 {
+		t.Helper()
+		game.w.ReturnToSetup()
+		game.setupMode, game.selectedAscension = mode, tier
+		if !game.startRunFromSetup() {
+			t.Fatal("start rejected")
+		}
+		return game.w.seed
+	}
+	if g.startRunFromSetup() || g.nextNormalSeed != seed {
+		t.Fatal("starting outside setup advanced the normal sequence")
+	}
+	g.w.EnterSetup()
+	g.w.loadout.skills = nil
+	if g.startRunFromSetup() || g.nextNormalSeed != seed {
+		t.Fatal("invalid loadout advanced the normal sequence")
+	}
+	g.w.loadout = defaultLoadout()
+	var seen []uint64
+	for i, tier := range []int{0, 0, 2, 2, 0} {
+		got := start(g, runModeNormal, tier)
+		want := start(control, runModeNormal, tier)
+		if got != want || (i == 0 && got != seed) || slices.Contains(seen, got) || g.runDailyDate != "" {
+			t.Fatalf("run %d tier %d seed %d, want %d distinct from %v", i, tier, got, want, seen)
+		}
+		seen = append(seen, got)
+		g.w.BeginBattle()
+		firstAngle := g.w.spawnAngle
+		g.w.TogglePause()
+		g.retryStage()
+		if g.w.seed != got || g.w.spawnAngle == firstAngle {
+			t.Fatal("retry replaced the seed or replayed the first random draw")
+		}
+		daily := start(g, runModeDaily, 0)
+		g.customSeedInput = g.w.seedLabel
+		if custom := start(g, runModeCustom, 0); daily != custom || g.runDailyDate != "" {
+			t.Fatal("custom daily code changed seed or retained daily rewards")
+		}
+	}
+}
+
+func TestDailyRewardFollowsSeedDateAcrossMidnight(t *testing.T) {
+	h := newHarness(t, 19, 1280, 720)
+	s, path := attachTestProfile(t, h)
+	g, w := h.g, h.g.w
+	g.setupMode = runModeDaily
+	const startDate, nextDate = "2026-12-31", "2027-01-01"
+	g.dailyDateOverride = startDate
+	h.startWithSpace()
+	code, _ := dailySeedCode(startDate)
+	g.dailyDateOverride = nextDate
+	h.key(ui.KeyEscape)
+	h.key(ui.KeyR)
+	if w.seedLabel != code || g.runDailyDate != startDate {
+		t.Fatalf("retry changed challenge: %q %q", w.seedLabel, g.runDailyDate)
+	}
+	finishSimulatedRun(g, 600)
+	m := newProfileStore(path).metaSnapshot()
+	if m.DailyFirstWinDate != startDate || m.RecentRuns[0].SeedText != code ||
+		m.Shards != victoryShardBonus+dailyFirstWinShardBonus+achievementShardBonus {
+		t.Fatalf("wrong first victory date or rewards: %+v", m)
+	}
+	for _, bonus := range []int{dailyFirstWinShardBonus, 0} {
+		h.key(ui.KeyEnter) // Victory -> Setup
+		h.key(ui.KeyEnter) // Setup -> Intro
+		before := s.metaSnapshot().Shards
+		finishSimulatedRun(g, 600)
+		m = s.metaSnapshot()
+		if m.DailyFirstWinDate != nextDate || m.Shards-before != victoryShardBonus+bonus {
+			t.Fatalf("next date = %q, gain = %d, want bonus %d", m.DailyFirstWinDate, m.Shards-before, bonus)
+		}
 	}
 }
 
@@ -636,6 +724,7 @@ func TestChallengeModalUIKeysClicksSeedEditAndSetupLayout(t *testing.T) {
 	}
 
 	// Custom seed mode mutual exclusion with Ascension: start custom then verify A0 difficulty.
+	nextSeed := g.nextNormalSeed
 	w.ReturnToSetup()
 	g.selectedAscension = 5 // high leftover tier
 	g.setupMode = runModeCustom
@@ -649,15 +738,15 @@ func TestChallengeModalUIKeysClicksSeedEditAndSetupLayout(t *testing.T) {
 	if w.runMods.enemyHPAdd != 0 {
 		t.Fatalf("custom run must not apply Ascension HP bonus: %+v", w.runMods)
 	}
-	// Returning to normal restores non-challenge seed.
+	// A custom run must leave the next ordinary seed untouched.
 	w.ReturnToSetup()
 	g.setupMode = runModeNormal
 	g.selectedAscension = 0
 	if !g.startRunFromSetup() {
 		t.Fatal("normal restart after custom failed")
 	}
-	if w.seed != g.normalSeed || w.seedLabel != "" || w.runMode != runModeNormal || w.ascension != 0 {
-		t.Fatalf("normal run after custom did not restore normal seed/state: seed=%d normalSeed=%d label=%q mode=%d", w.seed, g.normalSeed, w.seedLabel, w.runMode)
+	if w.seed != nextSeed || w.seedLabel != "" || w.runMode != runModeNormal || w.ascension != 0 {
+		t.Fatalf("normal run after custom: seed=%d want=%d label=%q mode=%d", w.seed, nextSeed, w.seedLabel, w.runMode)
 	}
 }
 

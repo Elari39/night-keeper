@@ -47,6 +47,11 @@ func saveGameFrame(t *testing.T, g *nightGame, name string) {
 	if img.Bounds().Dx() != int(canvasW) || img.Bounds().Dy() != int(canvasH) {
 		t.Fatalf("snapshot %s size = %v, want %dx%d", name, img.Bounds(), int(canvasW), int(canvasH))
 	}
+	writeFramePNG(t, img, name)
+}
+
+func writeFramePNG(t *testing.T, img *image.RGBA, name string) {
+	t.Helper()
 	// Keep generated frames in the test's temporary directory. The screenshots
 	// shipped under docs/preview/ are curated delivery assets and must not be
 	// overwritten by a test run; set NIGHTKEEPER_SNAPSHOT_DIR to inspect a fresh
@@ -425,7 +430,7 @@ func TestRenderSnapshots(t *testing.T) {
 	w.clearBattlefield()
 	w.levels[upEdge] = 1
 	w.levels[upDash] = 1
-	w.choices = []upgradeKind{upHealth, upCrit, upUltDamage}
+	w.choices = []upgradeKind{upHealth, upCrit, upEdge}
 	w.player.hp = 87
 	w.player.maxHP = 100
 	w.kills = 16
@@ -662,13 +667,14 @@ func TestRenderSnapshots(t *testing.T) {
 	g = newNightGame(art, false, 42)
 	w = g.w
 	w.NewRun()
-	w.stage = 2
+	w.stage = len(stageDefs) - 1
 	w.state = stateVictory
 	w.levels[upEdge] = 2
 	w.levels[upDash] = 1
-	w.kills = 47
+	w.kills = 89
+	w.runQtes, w.runHits = 12, 7
 	w.runTime = 311.4
-	w.attempts = 2
+	w.attempts = len(stageDefs) + 1
 	w.retries = 1
 	g.steps = 360
 	saveGameFrame(t, g, "victory.png")
@@ -694,7 +700,7 @@ func TestRenderSnapshots(t *testing.T) {
 	w.NewRun()
 	w.stage = 0
 	w.state = stateUpgrade
-	w.choices = []upgradeKind{upHealth, upCrit, upQte}
+	w.choices = []upgradeKind{upHealth, upCrit, upCadence}
 	g.upgradeFocus = 1
 	g.ui.settle(g.w)
 	g.upgradeFocus = 1

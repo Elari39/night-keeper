@@ -1,10 +1,59 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
 )
+
+func TestRunHitsAndDodgesIncludeRetriedAttempts(t *testing.T) {
+	w := newBattleWorld(t, 71, weaponBlade, heroBailu)
+	w.triggerQTE()
+	if !w.hurtPlayer(999, vec{}) || w.player.hp != 1 || w.hurtPlayer(999, vec{}) || w.runHits != 1 || w.stageHits != 1 {
+		t.Fatal("moon shield must count once, invulnerability must not count")
+	}
+	w.player.invuln = 0
+	w.hurtPlayer(999, vec{})
+	if w.state != stateDefeat || w.runHits != 2 {
+		t.Fatal("fatal hit missing from run")
+	}
+	w.RetryStage()
+	if w.runHits != 2 || w.runQtes != 1 || w.stageHits != 0 || w.stageQtes != 0 {
+		t.Fatal("retry did not separate run totals from attempt totals")
+	}
+	w.hurtPlayer(1, vec{})
+	w.triggerQTE()
+	w.TogglePause()
+	w.RetryStage()
+	if w.runHits != 3 || w.runQtes != 2 || w.stageHits != 0 || w.stageQtes != 0 {
+		t.Fatal("manual retry lost hits or dodges")
+	}
+	w.NewRun()
+	if w.runHits != 0 || w.runQtes != 0 {
+		t.Fatal("new run inherited the previous run's totals")
+	}
+}
+
+func TestStageHealMatchesDisplayedPercentage(t *testing.T) {
+	for _, percent := range []int{30, 40} {
+		w := newWorld(72)
+		if percent == 40 {
+			w.runMode, w.affixPos = runModeDaily, 3
+		}
+		w.NewRun()
+		w.BeginBattle()
+		w.player.hp = 1
+		want := 1 + (w.player.maxHP*percent+99)/100
+		w.finishStage()
+		for _, state := range []gameState{stateStageClear, stateUpgrade} {
+			if w.state != state || w.player.hp != want || stageHealLabel(w) != fmt.Sprintf("过关回复 %d%%", percent) {
+				t.Fatalf("state %v: hp %d (want %d), label %q", w.state, w.player.hp, want, stageHealLabel(w))
+			}
+			w.ContinueStageClear()
+		}
+	}
+}
 
 // combatWorld builds a live battle arena with no queued spawns. A very distant
 // wave break keeps progress() from declaring a clear while a test drives the

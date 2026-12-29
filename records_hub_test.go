@@ -46,6 +46,11 @@ func TestV3ToV4MigrationPreservesMetaAndDefaultsNewFields(t *testing.T) {
 	}
 }
 
+// Populate only the history and mastery portions of the ledger in isolation.
+func (s *profileStore) recordRunSummary(rec runRecord) {
+	s.mutate(func(p *profile) { p.Meta.applyRunSummary(rec) })
+}
+
 func TestRunHistoryRecordsOncePerRunWithRealDefeatsAndCapsAt20(t *testing.T) {
 	h := newHarness(t, 61, 1280, 720)
 	store, _ := attachTestProfile(t, h)

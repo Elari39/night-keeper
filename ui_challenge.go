@@ -128,19 +128,20 @@ func (g *nightGame) fillTodaySeed() {
 func (g *nightGame) startRunFromSetup() bool {
 	w := g.w
 	if w.state != stateSetup || !w.setupValid() {
-		return w.StartRun()
+		return false
 	}
 	g.challengeOpen = false
 	g.seedEditing = false
+	g.runDailyDate = ""
 
 	switch g.setupMode {
 	case runModeDaily:
-		code, seed := dailySeedCode(g.localDateStr())
+		g.runDailyDate = g.localDateStr()
+		code, seed := dailySeedCode(g.runDailyDate)
 		w.runMode, w.ascension = runModeDaily, 0
 		w.seedLabel = code
 		w.seed = seed
 		w.affixPos, w.affixNeg = pickDailyAffixes(seed)
-		g.lastRunWasChallenge = true
 	case runModeCustom:
 		code := normalizeSeedInput(g.customSeedInput)
 		if code == "" {
@@ -152,26 +153,30 @@ func (g *nightGame) startRunFromSetup() bool {
 		w.seedLabel = code
 		w.seed = seed
 		w.affixPos, w.affixNeg = pickDailyAffixes(seed)
-		g.lastRunWasChallenge = true
 	default:
 		a := clampAscension(g.selectedAscension)
 		if capA := g.ascensionProgress().unlocked; a > clampAscension(capA) {
 			a = clampAscension(capA)
 		}
 		g.selectedAscension = a
-		if g.lastRunWasChallenge {
-			w.seed = g.normalSeed
-			g.lastRunWasChallenge = false
-		}
+		w.seed = g.nextNormalSeed
 		w.runMode, w.ascension = normalizeRunModeForAscension(runModeNormal, a)
 		w.seedLabel = ""
 		w.affixPos, w.affixNeg = 0, 0
+	}
+	if !w.StartRun() {
+		return false
+	}
+	if w.runMode == runModeNormal || w.runMode == runModeAscension {
+		// An odd increment visits every uint64 once. The first run still uses
+		// the injected seed, and no gameplay RNG draw is needed for the next.
+		g.nextNormalSeed += 0x9e3779b97f4a7c15
 		if g.prof != nil {
-			g.prof.setLastAscension(a)
+			g.prof.setLastAscension(w.ascension)
 		}
 	}
 	g.runBonusNote = ""
-	return w.StartRun()
+	return true
 }
 
 func (g *nightGame) handleChallengeTarget(t uiTarget) {

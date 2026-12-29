@@ -387,6 +387,66 @@ func TestPauseKeyboardNavigationAndMFToggles(t *testing.T) {
 	}
 }
 
+func TestPauseReopensOnContinueWithParkedPointer(t *testing.T) {
+	h := newHarness(t, 60, 960, 540)
+	h.startWithSpace()
+	h.quietBattle()
+	h.key(ui.KeyP)
+	r := pauseRows()[2]
+	h.tt.Move(h.viewPoint(r.x+r.w/2, r.y+r.h/2))
+	h.tick()
+	if h.g.pauseFocus != 2 {
+		t.Fatal("moving the pointer did not focus Return to Title")
+	}
+	h.key(ui.KeyEscape)
+	h.key(ui.KeyP)
+	h.tick()
+	if h.g.pauseFocus != 0 || !h.g.pauseFocusVisible {
+		t.Fatal("reopening pause did not select Continue")
+	}
+	h.key(ui.KeyDown)
+	h.tick()
+	if h.g.pauseFocus != 1 {
+		t.Fatal("stationary pointer overrode the keyboard")
+	}
+	h.key(ui.KeyEscape)
+	h.tt.SetFocused(false)
+	h.tick()
+	h.tt.SetFocused(true)
+	h.tick()
+	if !h.g.w.paused || h.g.pauseFocus != 0 || !h.g.pauseFocusVisible {
+		t.Fatal("automatic pause did not select Continue")
+	}
+	h.key(ui.KeyEnter)
+	if h.g.w.paused || h.g.w.state != stateBattle {
+		t.Fatal("Enter did not resume battle")
+	}
+}
+
+func TestUpgradeFocusResetsOnEveryStage(t *testing.T) {
+	h := newHarness(t, 62, 1280, 720)
+	h.startWithSpace()
+	for stage := range len(stageDefs) - 1 {
+		h.quietBattle()
+		clearViaTransition(h)
+		h.g.noticeText = "old notice"
+		h.key(ui.KeyEnter)
+		if h.g.w.state != stateUpgrade || h.g.upgradeFocus != -1 || h.g.noticeText != "" {
+			t.Fatalf("stage %d inherited focus %d or notice %q", stage, h.g.upgradeFocus, h.g.noticeText)
+		}
+		h.key(ui.KeySpace)
+		if h.g.w.state != stateUpgrade {
+			t.Fatalf("stage %d confirmed without choosing a card", stage)
+		}
+		h.key(ui.KeyRight)
+		h.key(ui.KeyEnter)
+		h.key(ui.KeyEnter)
+		if h.g.w.state != stateBattle || h.g.w.stage != stage+1 {
+			t.Fatalf("did not enter stage %d", stage+1)
+		}
+	}
+}
+
 func TestUpgradeKeyboardFocusAndSelect(t *testing.T) {
 	h := newHarness(t, 61, 1280, 720)
 	h.startWithSpace()
@@ -421,7 +481,28 @@ func TestLayoutTextAndChipBudgets(t *testing.T) {
 	w := newWorld(63)
 	w.NewRun()
 	measureOnPainter(t, func(pt *ui.Painter) {
+		for _, btn := range []struct {
+			r           boxRect
+			text, badge string
+		}{{setupRuneGridBtnRect(), "总览", "G"}, {pauseSettingsRect(), "设置", "O"}} {
+			width, _ := pt.MeasureText(0, ui.Span{Text: btn.text, Size: 20, Weight: 700, LetterSpacing: 1, Font: fontSans})
+			if 42+float64(width)+12+keyBadgeWidth(pt, btn.badge)+14 > btn.r.w {
+				t.Errorf("%s would collide with badge %s", btn.text, btn.badge)
+			}
+		}
+		for bit := range tagBitCount {
+			w.draftFocus = 1 << bit
+			width, _ := pt.MeasureText(0, ui.Span{Text: draftFocusLabel(w), Size: 15, Weight: 700, Font: fontSans})
+			if width > 316 {
+				t.Errorf("draft label %q overlaps ornaments (%.1f)", draftFocusLabel(w), width)
+			}
+		}
 		for k := upgradeKind(0); k < upgradeKind(upgradeCount); k++ {
+			tags := runeTagLabel(runeTagsFor(k))
+			tagWidth, _ := pt.MeasureText(0, ui.Span{Text: tags, Size: 13, Weight: 600, Font: fontSans})
+			if tags == "" || float64(tagWidth) > runeGridItemRect(0).w-62-14 {
+				t.Errorf("rune %d has missing or oversized tags %q", k, tags)
+			}
 			pLines := wrapCJK(pt, w.upgradePreview(k), 15, 700, 272)
 			if len(pLines) > 2 {
 				t.Errorf("rune %d upgradePreview wraps to %d lines (want <=2): %q", k, len(pLines), w.upgradePreview(k))
@@ -555,6 +636,97 @@ func TestDirectDrawMultiResolutionAndLetterbox(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestGameplayHintsUseCurrentBindings(t *testing.T) {
+	g := newNightGame(nil, false, 42)
+	if g.movementKeys() != "WASD" || g.attackHint() != "J / 左键" || g.burstHint() != "K / 右键" {
+		t.Fatal("incorrect default gameplay hints")
+	}
+	g.prefs.Binds = [bindActionCount]int{int(ui.KeyQ), int(ui.KeyK), int(ui.KeySpace), int(ui.KeyI), int(ui.KeyN), int(ui.KeyJ), int(ui.KeyU)}
+	if g.movementKeys() != "IJNU" || g.attackHint() != "Q / 左键" || g.burstHint() != "Space / 右键" || g.bindLabel(bindDash) != "K" {
+		t.Fatal("gameplay hints ignored custom bindings")
+	}
+}
+
+// Exercise the actual window transform (including text rasterisation at 75%).
+// Use a long rebound key, a dual-tag loadout and the extra-heal affix.
+func TestDraftScreensAtWindowSizes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-screen render")
+	}
+	g := newNightGame(mustArt(t), false, 42)
+	w := g.w
+	g.steps = 120
+	g.prefs.Binds = [bindActionCount]int{int(ui.KeyQ), int(ui.KeyK), int(ui.KeySpace), int(ui.KeyI), int(ui.KeyN), int(ui.KeyJ), int(ui.KeyU)}
+	capture := func(name string) {
+		t.Helper()
+		g.ui.settle(w)
+		for _, width := range []int{1280, 960} {
+			height := width * 9 / 16
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Box(c).Size(float32(width), float32(height)).Draw(func(pt *ui.Painter, r ui.Rect) {
+					g.Draw(pt, r, 1)
+				})
+			}, width, height)
+			tt.Frame()
+			img := tt.Image()
+			if b := img.Bounds(); b.Dx() != width || b.Dy() != height || img.RGBAAt(width/2, height/2).A == 0 {
+				t.Fatalf("%s at %d: empty or incorrect viewport %v", name, width, b)
+			}
+			if os.Getenv("NIGHTKEEPER_SNAPSHOT_DIR") != "" {
+				writeFramePNG(t, img, fmt.Sprintf("window_%s_%d.png", name, width))
+			}
+		}
+	}
+	capture("title")
+	w.EnterSetup()
+	w.loadout.skills = []upgradeKind{upReverseQi, upSlow, upThunderCharge, upMove}
+	capture("setup")
+	g.runeGridOpen = true
+	capture("grid")
+	g.turnRuneGridPage(1)
+	capture("grid2")
+	g.runeGridOpen = false
+	// Select a reproducible daily challenge with 厚灯 and a free reroll.
+	g.setupMode = runModeDaily
+	for day := 1; day <= 31; day++ {
+		date := fmt.Sprintf("2026-05-%02d", day)
+		_, seed := dailySeedCode(date)
+		if pos, neg := pickDailyAffixes(seed); pos == 3 && neg != 3 {
+			g.dailyDateOverride = date
+			break
+		}
+	}
+	if g.dailyDateOverride == "" || !g.startRunFromSetup() {
+		t.Fatal("could not start the daily challenge fixture")
+	}
+	capture("intro")
+	w.BeginBattle()
+	g.tutorialActive, g.tutorialStep = true, 3
+	w.player.energy = energyMax
+	capture("hud")
+	w.TogglePause()
+	g.pauseFocusVisible = true
+	capture("pause")
+	w.TogglePause()
+	w.player.hp = 32
+	w.stageHits, w.stageQtes, w.stageKills, w.stageTime = 2, 5, 14, 48
+	w.finishStage()
+	capture("clear")
+	w.ContinueStageClear()
+	w.choices = []upgradeKind{upAfterimage, upThunderCharge, upEmberField}
+	g.upgradeFocus = 1
+	capture("draft")
+	w.state = stateDefeat
+	w.player.hp = 0
+	capture("defeat")
+	w.state = stateVictory
+	w.player.hp = w.player.maxHP
+	w.stage = len(stageDefs) - 1
+	w.runHits, w.runQtes, w.kills, w.retries, w.runTime = 12, 18, 97, 1, 311
+	g.runBonusNote = formatRunBonusNote(dailyFirstWinShardBonus, 0)
+	capture("victory")
 }
 
 func TestPointerCursorChangesOnButtons(t *testing.T) {

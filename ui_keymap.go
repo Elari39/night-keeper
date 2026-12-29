@@ -87,3 +87,17 @@ func (g *nightGame) bindKey(action int) ui.Key {
 func (g *nightGame) bindLabel(action int) string {
 	return keyLabelOf(g.bindKey(action))
 }
+
+// List movement keys in the conventional WASD order. Separate multi-character
+// labels so a rebound Space doesn't run into the neighbouring key names.
+func (g *nightGame) movementKeys() string {
+	up, left := g.bindLabel(bindMoveUp), g.bindLabel(bindMoveLeft)
+	down, right := g.bindLabel(bindMoveDown), g.bindLabel(bindMoveRight)
+	if len(up)+len(left)+len(down)+len(right) == 4 {
+		return up + left + down + right
+	}
+	return up + " " + left + " " + down + " " + right
+}
+
+func (g *nightGame) attackHint() string { return g.bindLabel(bindAttack) + " / 左键" }
+func (g *nightGame) burstHint() string  { return g.bindLabel(bindBurst) + " / 右键" }
