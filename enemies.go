@@ -122,15 +122,23 @@ func (e *enemy) cancelAttack() {
 
 // stageScaling returns whole-number percentages so half values (for example
 // 110 * 115% = 126.5) round consistently instead of drifting on binary floats.
+var stageScalingTable = [...][2]int{
+	{100, 100}, // stage index 0
+	{115, 110}, // stage index 1
+	{130, 120}, // stage index 2
+}
+
 func stageScaling(stage int) (hpPercent, dmgPercent int) {
-	switch stage {
-	case 1:
-		return 115, 110
-	case 2:
-		return 130, 120
-	default:
-		return 100, 100
+	if stage < 0 {
+		stage = 0
 	}
+	if stage < len(stageScalingTable) {
+		return stageScalingTable[stage][0], stageScalingTable[stage][1]
+	}
+	// Beyond the table continue gently upward (never drop back to 100% like
+	// the old default case did for a hypothetical stage index 3).
+	extra := stage - (len(stageScalingTable) - 1)
+	return 130 + 15*extra, 120 + 10*extra
 }
 
 func (w *world) addEnemy(kind enemyKind, pos vec) int {

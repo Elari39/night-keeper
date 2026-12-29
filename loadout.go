@@ -271,7 +271,13 @@ func (w *world) stats() combatStats {
 
 // computeStats is the uncached derivation behind stats().
 func (w *world) computeStats() combatStats {
-	h := heroDefs[w.loadout.hero]
+	return computeStatsFor(w.loadout.hero, w.levels)
+}
+
+// computeStatsFor derives combatStats purely from hero + rune levels so both
+// live combat and before->after preview share the exact same formula.
+func computeStatsFor(hero heroKind, lvls [upgradeCount]int) combatStats {
+	h := heroDefs[hero]
 	s := combatStats{
 		maxHP:             baseMaxHP + h.maxHPBonus,
 		primaryDamageMul:  h.primaryDmgMul,
@@ -288,8 +294,8 @@ func (w *world) computeStats() combatStats {
 		slowStrength:      baseSlowStrength,
 		bossSlowStrength:  baseBossSlowStrength,
 	}
-	levels := func(k upgradeKind) float64 { return float64(w.levels[k]) }
-	s.maxHP += 25 * w.levels[upHealth]
+	levels := func(k upgradeKind) float64 { return float64(lvls[k]) }
+	s.maxHP += 25 * lvls[upHealth]
 	s.primaryDamageMul *= math.Pow(1.25, levels(upEdge))
 	s.primaryCadenceMul *= math.Pow(0.85, levels(upCadence))
 	s.primaryRangeMul *= math.Pow(1.15, levels(upRange))
@@ -304,7 +310,7 @@ func (w *world) computeStats() combatStats {
 	s.slowDuration += 1.0 * levels(upSlow)
 	s.slowStrength = math.Min(0.80, s.slowStrength+0.08*levels(upSlow))
 	s.bossSlowStrength = math.Min(0.50, s.bossSlowStrength+0.045*levels(upSlow))
-	s.killHeal = 3 * w.levels[upLeech]
+	s.killHeal = 3 * lvls[upLeech]
 	return s
 }
 

@@ -1,5 +1,7 @@
 package main
 
+import "strconv"
+
 type spawnGroup struct {
 	kind  enemyKind
 	count int
@@ -18,7 +20,7 @@ type stageDef struct {
 	waves   []waveDef
 }
 
-var stageDefs = [3]stageDef{
+var stageDefs = []stageDef{
 	{
 		label: "第一关", name: "苔灯古渡", bg: "bg_stage1.png",
 		tagline: "青苔石渡，水灯初上。先拿雾团试试刀。",
@@ -80,12 +82,13 @@ func waveLabel(wd waveDef, index int) string {
 	if wd.boss {
 		return "终阵 · " + waveBossName(wd)
 	}
-	return [...]string{"第一阵", "第二阵", "第三阵"}[min(index, 2)]
+	return "第" + ordinal(index+1) + "阵"
 }
 
 func ordinal(n int) string {
-	if n >= 1 && n <= 3 {
-		return [...]string{"一", "二", "三"}[n-1]
+	digits := [...]string{"零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"}
+	if n >= 0 && n <= 10 {
+		return digits[n]
 	}
-	return "几"
+	return strconv.Itoa(n)
 }

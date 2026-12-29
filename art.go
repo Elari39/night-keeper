@@ -16,7 +16,7 @@ import (
 var assetsFS embed.FS
 
 type artSet struct {
-	bg [3]*ui.Bitmap
+	bg []*ui.Bitmap // parallel to stageDefs (loaded by stageDef.bg filename)
 
 	heroes [heroCount]*ui.Bitmap
 	mist   *ui.Bitmap
@@ -52,13 +52,18 @@ func loadArt() (*artSet, error) {
 	}
 	load := func(name string) (*ui.Bitmap, error) { return loadDir("assets/px", name) }
 	a := &artSet{}
+	a.bg = make([]*ui.Bitmap, len(stageDefs))
+	for i, st := range stageDefs {
+		bm, err := load(st.bg)
+		if err != nil {
+			return nil, err
+		}
+		a.bg[i] = bm
+	}
 	names := []struct {
 		file string
 		dst  **ui.Bitmap
 	}{
-		{"bg_stage1.png", &a.bg[0]},
-		{"bg_stage2.png", &a.bg[1]},
-		{"bg_stage3.png", &a.bg[2]},
 		{"hero_xingli.png", &a.heroes[heroXingli]},
 		{"hero_feiyue.png", &a.heroes[heroFeiyue]},
 		{"hero_bailu.png", &a.heroes[heroBailu]},
@@ -96,4 +101,16 @@ func loadArt() (*artSet, error) {
 		*item.dst = bm
 	}
 	return a, nil
+}
+
+// bgForStage returns the backdrop for stage with safe bounds fallback so an
+// out-of-range stage index can never panic or drop bitmap slices.
+func (a *artSet) bgForStage(stage int) *ui.Bitmap {
+	if a == nil || len(a.bg) == 0 {
+		return nil
+	}
+	if stage < 0 || stage >= len(a.bg) || a.bg[stage] == nil {
+		return a.bg[0]
+	}
+	return a.bg[stage]
 }

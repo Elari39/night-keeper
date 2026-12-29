@@ -193,12 +193,12 @@ func (w *world) addParticles(pos vec, color fxColor, n int, speed, baseSize floa
 		if len(w.particles) >= maxParticles {
 			return
 		}
-		ang := w.rng.Float64() * 2 * math.Pi
-		spd := speed * (0.35 + w.rng.Float64()*0.65)
-		life := 0.26 + w.rng.Float64()*0.34
+		ang := w.fxRng.Float64() * 2 * math.Pi
+		spd := speed * (0.35 + w.fxRng.Float64()*0.65)
+		life := 0.26 + w.fxRng.Float64()*0.34
 		w.particles = append(w.particles, particle{
 			pos: pos, vel: vec{math.Cos(ang) * spd, math.Sin(ang) * spd},
-			life: life, maxLife: life, size: baseSize * (0.6 + w.rng.Float64()*0.8), color: color,
+			life: life, maxLife: life, size: baseSize * (0.6 + w.fxRng.Float64()*0.8), color: color,
 		})
 	}
 }
@@ -209,12 +209,12 @@ func (w *world) addDirectedParticles(pos, dir vec, color fxColor, n int, speed, 
 		if len(w.particles) >= maxParticles {
 			return
 		}
-		ang := base + (w.rng.Float64()*2-1)*spread
-		spd := speed * (0.45 + w.rng.Float64()*0.6)
-		life := 0.2 + w.rng.Float64()*0.26
+		ang := base + (w.fxRng.Float64()*2-1)*spread
+		spd := speed * (0.45 + w.fxRng.Float64()*0.6)
+		life := 0.2 + w.fxRng.Float64()*0.26
 		w.particles = append(w.particles, particle{
 			pos: pos, vel: vec{math.Cos(ang) * spd, math.Sin(ang) * spd},
-			life: life, maxLife: life, size: baseSize * (0.6 + w.rng.Float64()*0.8), color: color,
+			life: life, maxLife: life, size: baseSize * (0.6 + w.fxRng.Float64()*0.8), color: color,
 		})
 	}
 }
@@ -226,13 +226,13 @@ func (w *world) addSparks(pos, dir vec, color fxColor, n int, speed, spread, len
 		if len(w.particles) >= maxParticles {
 			return
 		}
-		ang := base + (w.rng.Float64()*2-1)*spread
-		spd := speed * (0.45 + w.rng.Float64()*0.75)
-		life := 0.16 + w.rng.Float64()*0.18
+		ang := base + (w.fxRng.Float64()*2-1)*spread
+		spd := speed * (0.45 + w.fxRng.Float64()*0.75)
+		life := 0.16 + w.fxRng.Float64()*0.18
 		w.particles = append(w.particles, particle{
 			pos: pos, vel: vec{math.Cos(ang) * spd, math.Sin(ang) * spd},
 			life: life, maxLife: life, color: color, shape: partSpark,
-			size: 1.8 + w.rng.Float64()*1.1, length: length * (0.55 + w.rng.Float64()*0.8),
+			size: 1.8 + w.fxRng.Float64()*1.1, length: length * (0.55 + w.fxRng.Float64()*0.8),
 			drag: 4.6, gravity: 90,
 		})
 	}
@@ -244,13 +244,13 @@ func (w *world) addEmbers(pos vec, color fxColor, n int, speed, baseSize float64
 		if len(w.particles) >= maxParticles {
 			return
 		}
-		ang := w.rng.Float64() * 2 * math.Pi
-		spd := speed * (0.25 + w.rng.Float64()*0.75)
-		life := 0.5 + w.rng.Float64()*0.55
+		ang := w.fxRng.Float64() * 2 * math.Pi
+		spd := speed * (0.25 + w.fxRng.Float64()*0.75)
+		life := 0.5 + w.fxRng.Float64()*0.55
 		w.particles = append(w.particles, particle{
 			pos: pos, vel: vec{math.Cos(ang) * spd, math.Sin(ang)*spd - 24},
 			life: life, maxLife: life, color: color, shape: partEmber,
-			size: baseSize * (0.55 + w.rng.Float64()*0.7), drag: 1.5, gravity: -18,
+			size: baseSize * (0.55 + w.fxRng.Float64()*0.7), drag: 1.5, gravity: -18,
 		})
 	}
 }

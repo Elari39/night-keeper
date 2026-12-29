@@ -15,6 +15,8 @@
 
 ### Changed
 
+- **批次 2B-2 派生预览、随机流隔离与泛化**：`upgradePreview` 从 `render.go` 手写 `math.Pow` 迁到纯逻辑 `preview.go`，改为调用与实战完全同源的 `computeStatsFor` 前后差值计算（修正 `upSlow` 未按真实上限/等级公式显示、`upQte` 预览口径不一致及忽略英雄被动的偏差）；`world` 随机流拆为玩法 `rng`、选印专用 `draftRng`、纯视觉粒子 `fxRng` 与伤害暴击 `combatRng`，新开局 `resetRNGStreams` 统一按种子重置——粒子满员提前返回或粒子参数改动不再改变选印结果或 Boss 召唤/环弹序列；`ChooseUpgrade` 引入 `draftContext`（`draftAdvanceStage` / `draftResumeBattle`），解耦硬编码跳关；`stageDefs` 与 `artSet.bg` 改动态切片（`bgForStage` 安全回退），`stageScaling` 超表时继续递增（不再跌回 100%），`ordinal`/`waveLabel` 支持第 4 阵及以上中文序数。新增 `preview_test.go` 覆盖 RNG 隔离、派生预览与 `draftResumeBattle`。
+
 - **批次 2B-1 配置表收敛**：新增 `specs.go` 纯逻辑 `enemySpec` 注册表（9 种敌人键名索引：基础生命/碰撞/射击伤害、半径/速度/冲锋、初始冷却、贴图尺寸、击杀粒子色、血条色调、出生圈半径、`isBoss`/`bossVariant`、`chargeThreat`、驻留、`lightKnock`、护盾与 `interruptMode`/`interruptRest`、分裂参数），收编 `addEnemy`、`enemyHoldsGround`、`separateEnemies`、打断、击退、击杀色与分裂、出生尺寸、血条/头顶数字/Boss 血条、QTE 列表和 Boss 命名；`enemyBitmap` 改为按种懒绑定缓存（`artSet.bitmapForKind`）；`weaponDef` 收编 `interval`/`windup`/`autoAim`/`moveFactor`/`ultName` 单表；`musicCueFor` 按 `waveDef.boss` 判定 Boss 音乐站（不再写死最后一关最后一波）。新增 `specs_test.go` 全量基线等价测试（曾抓获 `scaleDmg(0)` 变 1 的零值放大陷阱，已修为仅对正值缩放）。
 
 - **批次 2A 工程门禁与基准**：`-short` 真正跳过软件快照与真实 BGM PCM 合成（`mustArt` 加 `sync.Once` 缓存，`-short` 在本机从约 17–28s 降到约 7s）；`TestFightBotBalance` 增加终态与胜率/时长断言，新增全六武器通关自动试玩（各 8 种子实测全通关）；音乐引擎支持注入 builder，修复 Boss 曲未就绪时提前 return 导致静音/压低失效、静音时仍合成 Boss 曲的问题并去重每帧 `SetVolume`；校准战斗/弹体/绘制基准并记录真实热步指标；增加繁忙碰撞零分配测试与预格式化伤害数字查表；新增 `build_fonts.py --check` 与本地 `.github/workflows/ci.yml`（未推送）。

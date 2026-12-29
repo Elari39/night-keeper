@@ -296,8 +296,10 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 
 	nextIndex := min(w.stage+1, len(stageDefs)-1)
 	nextLabel := "下一关：" + stageDefs[nextIndex].label + " · " + stageDefs[nextIndex].name
-	if w.stage+1 >= len(stageDefs) {
-		nextLabel = "三关已尽：择印后查阅本轮灯录"
+	if w.draftCtx == draftResumeBattle {
+		nextLabel = "强化生效后将立即返回当前战斗"
+	} else if w.stage+1 >= len(stageDefs) {
+		nextLabel = "关卡已尽：择印后查阅本轮结算"
 	}
 	label(pt, cx, 636, ui.Span{Text: nextLabel, Size: 17, Weight: 700, Color: cGoldSoft, Font: fontSans})
 	footText := "灯印保留至本轮结束；更高等级会即时影响下一场战斗"

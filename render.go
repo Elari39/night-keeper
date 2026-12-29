@@ -214,42 +214,6 @@ func upgradeSummary(levels [upgradeCount]int) string {
 	return strings.Join(parts, " · ")
 }
 
-func (w *world) upgradePreview(kind upgradeKind) string {
-	lv := w.levels[kind]
-	switch kind {
-	case upHealth:
-		return fmt.Sprintf("生命上限 %d → %d", w.player.maxHP, w.player.maxHP+25)
-	case upEdge:
-		return fmt.Sprintf("主武伤害 ×%.2f → ×%.2f", math.Pow(1.25, float64(lv)), math.Pow(1.25, float64(lv+1)))
-	case upCadence:
-		return fmt.Sprintf("出手间隔 ×%.2f → ×%.2f", math.Pow(0.85, float64(lv)), math.Pow(0.85, float64(lv+1)))
-	case upRange:
-		return fmt.Sprintf("主武范围 ×%.2f → ×%.2f", math.Pow(1.15, float64(lv)), math.Pow(1.15, float64(lv+1)))
-	case upCrit:
-		return fmt.Sprintf("暴击率 %d%% → %d%%", 12*lv, 12*(lv+1))
-	case upEnergy:
-		return fmt.Sprintf("灯能获取 ×%.2f → ×%.2f", math.Pow(1.20, float64(lv)), math.Pow(1.20, float64(lv+1)))
-	case upUltDamage:
-		return fmt.Sprintf("绝技伤害 ×%.2f → ×%.2f", math.Pow(1.25, float64(lv)), math.Pow(1.25, float64(lv+1)))
-	case upUltSize:
-		return fmt.Sprintf("绝技体积 ×%.2f → ×%.2f", math.Pow(1.15, float64(lv)), math.Pow(1.15, float64(lv+1)))
-	case upArmor:
-		return fmt.Sprintf("承受伤害 ×%.2f → ×%.2f", math.Pow(0.88, float64(lv)), math.Pow(0.88, float64(lv+1)))
-	case upDash:
-		return fmt.Sprintf("闪步冷却 ×%.2f → ×%.2f", math.Pow(0.82, float64(lv)), math.Pow(0.82, float64(lv+1)))
-	case upMove:
-		return fmt.Sprintf("移动速度 ×%.2f → ×%.2f", math.Pow(1.10, float64(lv)), math.Pow(1.10, float64(lv+1)))
-	case upSlow:
-		return fmt.Sprintf("迟滞 +%.0fs / +%d%% → +%.0fs / +%d%%", baseSlowDuration+float64(lv), int(45+8*float64(lv)), baseSlowDuration+float64(lv+1), 45+8*(lv+1))
-	case upQte:
-		return fmt.Sprintf("完美闪避窗口 +%.2f 秒", 0.03*float64(lv+1))
-	case upLeech:
-		return fmt.Sprintf("击杀回复 %d → %d", 3*lv, 3*(lv+1))
-	default:
-		return ""
-	}
-}
-
 func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	w := g.w
 	switch w.state {
@@ -403,7 +367,7 @@ type renderActor struct {
 
 func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 	w := g.w
-	g.drawBackground(pt, g.art.bg[w.stage])
+	g.drawBackground(pt, g.art.bgForStage(w.stage))
 	draw := func(painter *ui.Painter) {
 		g.drawArenaDepth(painter)
 		g.drawArenaRim(painter)

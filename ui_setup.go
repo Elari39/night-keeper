@@ -37,7 +37,7 @@ func slotShort(kind upgradeKind) string {
 // shell and contents in one shared slideY so they never drift apart.
 func (g *nightGame) drawSetupScreen(pt *ui.Painter) {
 	full := ur(0, 0, canvasW, canvasH)
-	pt.ImageRegion(g.art.bg[0], ui.Rect{}, full, ui.ImageOptions{})
+	pt.ImageRegion(g.art.bgForStage(0), ui.Rect{}, full, ui.ImageOptions{})
 	pt.FillGradient(full, ui.LinearGradient{Angle: 180, From: ui.RGBA(4, 8, 20, 0.85), To: ui.RGBA(3, 6, 17, 0.93)}, 0)
 	g.drawMotes(pt)
 	t := g.ambientTime()

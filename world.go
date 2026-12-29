@@ -209,8 +209,12 @@ type stageSummary struct {
 }
 
 type world struct {
-	rng       *rand.Rand
-	combatRng *rand.Rand
+	// Random streams separated by concern so cosmetic particle saturation or
+	// re-drawing never perturbs wave angles, boss summons, crits or draft cards.
+	rng       *rand.Rand // gameplay waves/summons/patterns
+	draftRng  *rand.Rand // rune draft / rerolls only
+	fxRng     *rand.Rand // visual particles only
+	combatRng *rand.Rand // damage/crit rolls
 	seed      uint64
 	loadout   loadout
 
@@ -239,8 +243,9 @@ type world struct {
 	// projDead is scratch storage for stepProjectiles, reused each frame.
 	projDead []bool
 
-	choices []upgradeKind
-	levels  [upgradeCount]int
+	choices  []upgradeKind
+	levels   [upgradeCount]int
+	draftCtx draftContext
 
 	runTime        float64
 	stageTime      float64
@@ -292,19 +297,28 @@ type world struct {
 func newWorld(seed uint64) *world {
 	l := defaultLoadout()
 	w := &world{
-		rng:     rand.New(rand.NewPCG(seed, seed^0xa0761d6478bd642f)),
 		seed:    seed,
 		loadout: l,
 		state:   stateTitle,
 		player:  freshPlayer(l.hero),
 		events:  make([]soundEvent, 0, 24),
 	}
-	w.resetCombatRng()
+	w.resetRNGStreams()
 	return w
 }
 
 func (w *world) resetCombatRng() {
 	w.combatRng = rand.New(rand.NewPCG(w.seed^0x9e3779b97f4a7c15, w.seed^0xd1b54a32d192ed03))
+}
+
+// resetRNGStreams seeds all independent random streams deterministically for
+// a brand-new run. RetryStage intentionally does NOT call this (it keeps the
+// ongoing stream state within a run), while NewRun/resetRun do.
+func (w *world) resetRNGStreams() {
+	w.rng = rand.New(rand.NewPCG(w.seed, w.seed^0xa0761d6478bd642f))
+	w.draftRng = rand.New(rand.NewPCG(w.seed^0x632be5ab, w.seed^0x85157af5))
+	w.fxRng = rand.New(rand.NewPCG(w.seed^0x2545f491, w.seed^0x9e3779b9))
+	w.resetCombatRng()
 }
 
 func (w *world) currentStage() *stageDef { return &stageDefs[w.stage] }
@@ -373,9 +387,10 @@ func (w *world) resetRun() {
 	w.lastSlowAmount = 0
 	w.stageSummaries = nil
 	w.paused = false
+	w.draftCtx = draftContextNone
 	w.nextEnemyID = 0
 	w.nextProjID = 0
-	w.resetCombatRng()
+	w.resetRNGStreams()
 }
 
 // grantStartingRunes applies the four loadout runes at level 1 and refreshes
@@ -578,7 +593,7 @@ func (w *world) startWave(index int) {
 // from all runes in the game. Starting runes enter a run at level 1, so the
 // first draft can either upgrade one of them to level 2 or grant a new rune.
 func (w *world) pickUpgrades() []upgradeKind {
-	perm := w.rng.Perm(int(upgradeCount))
+	perm := w.draftRng.Perm(int(upgradeCount))
 	out := make([]upgradeKind, 0, 3)
 	for _, i := range perm {
 		kind := upgradeKind(i)
@@ -597,6 +612,9 @@ func (w *world) ChooseUpgrade(choice int) {
 		return
 	}
 	kind := w.choices[choice]
+	if w.levels[kind] >= maxUpgradeLevel {
+		return
+	}
 	oldMax := w.player.maxHP
 	w.levels[kind]++
 	if kind == upHealth {
@@ -606,11 +624,22 @@ func (w *world) ChooseUpgrade(choice int) {
 		w.player.hp = min(newMax, w.player.hp+increase)
 	}
 	w.events = append(w.events, evChoose)
+	ctx := w.draftCtx
+	w.draftCtx = draftContextNone
+	if ctx == draftResumeBattle {
+		// Mid-wave bonus draft: return to the SAME live battle without
+		// advancing stage or clearing enemies/projectiles.
+		w.choices = nil
+		w.paused = false
+		w.state = stateBattle
+		return
+	}
 	w.advanceStage()
 }
 
 // advanceStage enters the intro for the next stage after an upgrade choice.
 func (w *world) advanceStage() {
+	w.draftCtx = draftContextNone
 	if w.stage+1 >= len(stageDefs) {
 		return
 	}
@@ -658,9 +687,11 @@ func (w *world) ContinueStageClear() {
 	}
 	w.choices = w.pickUpgrades()
 	if len(w.choices) == 0 {
+		w.draftCtx = draftContextNone
 		w.advanceStage()
 		return
 	}
+	w.draftCtx = draftAdvanceStage
 	w.paused = false
 	w.state = stateUpgrade
 }
