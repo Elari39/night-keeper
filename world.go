@@ -269,6 +269,7 @@ func freshPlayer(hero heroKind) player {
 
 type stageSummary struct {
 	stage int
+	route stageRoute
 	time  float64
 	kills int
 	qtes  int
@@ -289,10 +290,12 @@ type world struct {
 	statsValue combatStats
 	statsValid bool
 
-	state  gameState
-	paused bool
-	stage  int
-	wave   int
+	state     gameState
+	paused    bool
+	stage     int
+	wave      int
+	route     stageRoute
+	nextRoute stageRoute // tentative on clear, locked during the draft
 
 	waveBreak     float64
 	spawnQueue    []enemyKind
@@ -495,6 +498,7 @@ func (w *world) resetRun() {
 	w.choices = nil
 	w.stage = 0
 	w.wave = 0
+	w.route, w.nextRoute = routeNone, routeNone
 	w.runTime = 0
 	w.stageTime = 0
 	w.kills = 0
@@ -527,13 +531,18 @@ func (w *world) resetRun() {
 // first battle. Called only when a new run begins; leaving a run keeps the
 // cleared levels from resetRun.
 func (w *world) grantStartingRunes() {
-	for _, kind := range w.loadout.skills {
-		if kind >= 0 && kind < upgradeCount {
-			w.levels[kind] = 1
-		}
-	}
+	w.levels = w.loadout.startingLevels()
 	w.player.maxHP = w.stats().maxHP
 	w.player.hp = w.player.maxHP
+}
+
+func (l loadout) startingLevels() (levels [upgradeCount]int) {
+	for _, kind := range l.skills {
+		if kind >= 0 && kind < upgradeCount {
+			levels[kind] = 1
+		}
+	}
+	return levels
 }
 
 func (w *world) setupValid() bool { return w.loadout.valid() }
@@ -759,6 +768,7 @@ func (w *world) advanceStage() {
 	}
 	w.choices = nil
 	w.stage++
+	w.route, w.nextRoute = w.nextRoute, routeNone
 	w.clearBattlefield()
 	w.prepareStage(false)
 	w.paused = false
@@ -777,6 +787,7 @@ func (w *world) finishStage() {
 	}
 	w.stageSummaries = append(w.stageSummaries, stageSummary{
 		stage: w.stage,
+		route: w.route,
 		time:  w.stageTime,
 		kills: w.stageKills,
 		qtes:  w.stageQtes,
@@ -787,6 +798,9 @@ func (w *world) finishStage() {
 	w.player.hp = min(w.player.maxHP, w.player.hp+heal)
 	w.paused = false
 	w.state = stateStageClear
+	if w.canPickRoute() {
+		w.nextRoute = routeWarm
+	}
 	w.clearBattlefield()
 	w.events = append(w.events, evStageClear)
 }
@@ -802,6 +816,13 @@ func (w *world) ContinueStageClear() {
 		w.paused = false
 		w.events = append(w.events, evVictory)
 		return
+	}
+	// A hunt pays a token once, before the draft. It is separate from free
+	// rerolls and the lifetime cap on glow-elite drops, including under 无援.
+	if w.nextRoute == routeHunt {
+		w.rerollTokens++
+	} else {
+		w.nextRoute = routeWarm
 	}
 	w.choices = w.pickUpgrades()
 	if len(w.choices) == 0 {
@@ -983,6 +1004,7 @@ func (w *world) progress() {
 		return
 	}
 	if w.wave+1 < w.waveCount() {
+		w.onWaveBreak()
 		w.waveBreak = 1.0
 		clear(w.projectiles)
 		w.projectiles = w.projectiles[:0]
@@ -1151,19 +1173,7 @@ func (w *world) killEnemyWithOptions(e *enemy, noProc bool) {
 	if !noProc {
 		// Mechanic proc kills (noProc=true) never refund kill energy or trigger
 		// 回春 healing, preventing self-sustaining chain reactions.
-		if heal := w.stats().killHeal; heal > 0 {
-			// Aggregate 回春 healing into one periodic "+N" popup instead of one
-			// per kill, and never heal above maxHP silently.
-			missing := max(0, w.player.maxHP-w.player.hp)
-			actual := min(missing, heal)
-			if actual > 0 {
-				w.player.hp += actual
-				w.healPopupAcc += actual
-				if w.healPopupT <= 0 {
-					w.healPopupT = 0.5
-				}
-			}
-		}
+		w.healInBattle(w.stats().killHeal)
 		w.gainEnergy(energyPerKill)
 	}
 	w.events = append(w.events, evKill)
@@ -1214,6 +1224,19 @@ func (w *world) killEnemyWithOptions(e *enemy, noProc bool) {
 	}
 }
 
+// Aggregate actual healing from all live sources into a single "+N" popup.
+func (w *world) healInBattle(amount int) {
+	actual := min(w.player.maxHP-w.player.hp, amount)
+	if actual <= 0 || w.player.hp <= 0 {
+		return
+	}
+	w.player.hp += actual
+	w.healPopupAcc += actual
+	if w.healPopupT <= 0 {
+		w.healPopupT = 0.5
+	}
+}
+
 func (w *world) hurtPlayer(dmg int, src vec) bool {
 	p := &w.player
 	if w.state != stateBattle || p.hp <= 0 {
@@ -1222,7 +1245,13 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 	if p.invuln > 0 || p.dashInvuln > 0 || p.dashTimer > 0 {
 		return false
 	}
-	dmg = max(1, int(math.Round(float64(dmg)*w.stats().damageTakenMul)))
+	s := w.stats()
+	mul := s.damageTakenMul
+	if w.stageHits == 0 && s.resonances&tagSurvival != 0 {
+		mul *= 1 - resGuardReduction
+		w.addPopup(vec{p.pos.x, p.pos.y - 80}, "生存共鸣", popGold)
+	}
+	dmg = max(1, int(math.Round(float64(dmg)*mul)))
 	p.hp = max(0, p.hp-dmg)
 	w.stageHits++
 	w.runHits++

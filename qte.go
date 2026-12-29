@@ -297,6 +297,9 @@ func (w *world) triggerQTE() {
 	s := w.stats()
 	w.stageQtes++
 	w.runQtes++
+	if s.resonances&tagQTE != 0 {
+		w.mech.dodgeReady = true
+	}
 	w.qteFlash = max(w.qteFlash, 0.35)
 	w.lastSlowDur = s.slowDuration
 	w.lastSlowAmount = s.slowStrength

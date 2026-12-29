@@ -48,11 +48,16 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		seg(pt, x, float32(hpY+2), x, float32(hpY+hpH-2), 1, ui.RGBA(5, 9, 22, 0.42))
 	}
 	pt.Stroke(ur(hpX, hpY, hpW, hpH), ui.RGBA(255, 230, 190, 0.22), 6, 1)
+	drawResonanceHUD(pt, w)
 
 	// ---- Stage, wave and progress, top center ----------------------------
 	center := boxRect{x: 460, y: 14, w: 360, h: 86}
 	drawPanel(pt, center, 18, panelGlass, cGold, 0)
-	label(pt, 640, 20, ui.Span{Text: st.label + " · " + st.name, Size: 18, Weight: 700, Color: cCream, Font: fontSans})
+	stageText := st.label + " · " + st.name
+	if w.route != routeNone {
+		stageText += " · " + routeName(w.route)
+	}
+	label(pt, 640, 20, ui.Span{Text: stageText, Size: 18, Weight: 700, Color: cCream, Font: fontSans})
 	wd := st.waves[w.wave]
 	waveText := waveLabel(wd, w.wave) + " · 共" + ordinal(len(st.waves)) + "阵"
 	alive := 0

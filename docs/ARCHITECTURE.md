@@ -38,13 +38,16 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
   下一关 stateIntro ──▶ stateBattle
 ```
 
-- 非最终关在 `stateStageClear` 确认后进入 `stateUpgrade`；若全部灯印已满级（`pickUpgrades` 为空）则直接进入下一关 `stateIntro`。选印通过 `ChooseUpgrade(choice)` 完成，`advanceStage` 负责切到下一关。
+- 非最终关的 `finishStage` 默认将 `nextRoute` 设为暖灯道。过关页通过 `selectRoute` 预选，`ContinueStageClear` 确认后发放一次猎夜道重骰符并进入 `stateUpgrade`。正常选印或全满跳过时都由 `advanceStage` 将选择转入 `route`。重试保留当前路线，`stageSummary.route` 只记录已过关的路线。新开局清空全部路线字段，存档版本维持 v4。
+- 暖灯道仅在 `progress` 首次进入阵间休息时调用 `healInBattle`。猎夜道按 `stageDef.huntFoes` 追加两个带预警的精英，沿用原有精英属性、掉落与结算流程。两种路线都保留原始波次表，选择和额外精英的排程不消耗随机数。
 - `nightGame.Update` 在输入处理结束后检查状态变化。进入选印时清除旧焦点与提示，进入暂停时默认聚焦「继续夜行」。只有移动鼠标或点击时才按指针位置改变暂停行。标题、整备、入场、教程和 HUD 从 `ui_keymap.go` 读取战斗键位。
 - 设置面板是另一个横切模态覆层 `settingsOpen`（优先级高于 `recordsOpen`，逻辑在 `game_settings.go` / `ui_settings.go`，矩形集中在 `ui_layout.go`）。`profileSettings`（schema v2 引入，当前 profile 整体为 schema v4）只存可比值类型（含 `[7]int` 主键码，0 表示默认键位），由 `nightGame.liveSettings()/applyLiveSettings()` 与 `g.muted`/`g.ui.reduced` 互相同步；`ui_keymap.go` 负责把整数码映射回 `ui.Key` 并处理改键保留键与冲突互换。`world` 不感知改键，`game.go` 的 `readBattleInput` 把主键码翻译成 `stepInput` 后传给 `world.Step`。
 - 灯录 Hub 是 `nightGame` 之上的横切覆层 `recordsOpen`（绘制在状态页面与暂停层之上），不是 `world` 状态；可在标题通过 `L` / 点击「灯录」打开，也可在暂停中按 `L` 打开。`recordsReturnToPause` 记录来源，关闭（`Esc`/`L`/`Enter`/`Space` 或点击非交互空白处）后回到标题或原暂停界面（暂停中世界始终冻结）。Hub 内部有四个页签（`recordsTab` 0..3：印记成就/最近对局/灯器专精/夜行图鉴），页签切换、列表选择（`runSel`/`codexSel`）、图鉴子分类（`codexCat`）与 `targetRecordsTab`/`targetRunSelect`/`targetCodexCat`/`targetCodexSelect` 点击全部走 `dispatchTarget` 并受 `recordsInteractiveTarget` 保护——交互点击不会触发「点空白关闭」，新模态打开时 Hub 字段一并重置。整备界面另有一个互斥模态 `challengeOpen`（进阶 A0–A5 与每日/自定义种子挑战，`ui_challenge.go`，由左栏入口或 `V` 打开），它在 `game.go` 模态分发链与 `M`/`F` 全局开关、`sameSurface`、`targetAtLogical` 中均位于最前优先级；`openTalents`/`openChallenge` 互相清理其它模态开关。种子文本编辑是 `challengeOpen` 内的子焦点 `seedEditing`（不是独立模态），其开启期间 `Esc` 仅放弃本次编辑，`A–Z`/`0–9`/`Backspace` 进入种子缓冲而不触发整备快捷键。所有按钮点击统一经 `game_dispatch.go` 的 `dispatchTarget(uiTarget)` 执行并带状态守卫，`effectiveClickTarget` 只把允许快捷继续页面的画布内空白点击映射到既有主操作 target，消除手写 `Rect.contains` 第二套判断。
 - 暂停是 `world.paused` 标志而非独立状态，`stateBattle` 下才生效；重试（`RetryStage`）保留灯印并回满生命，但本关从第 1 阵重新出怪、清零本关计数器并增加 `retries` 与 `attempts`。
 
 ## 局内模拟（world）
+
+- `resonancesFor` 按已持有的不同灯印生成共鸣位掩码，结果随 `combatStats` 缓存。整备与开局共用 `startingLevels`，选印预览用等级数组副本求新增标签，抽卡方向仍取开局快照。主武次数、反击与移速强化由 `world.mech` 持有，切关或重试时清空。首次受击保护复用 `stageHits`。共鸣强制暴击复用现有主武判定，保留有暴击率时的随机抽取次数。
 
 - **配置**：`loadout` 选择英雄与灯器；默认开局四印为 `defaultLoadout()` 中的 `upEdge`（锋刃）、`upEnergy`（聚灯）、`upDash`（轻羽）、`upHealth`（铁骨），各 Lv.1，也可在整备改成任意四枚不同灯印。
 - **数值**：`stats()` 根据英雄、灯器与当前灯印等级计算 `combatStats`，并以 `statsCacheKey`（英雄、灯器、灯印等级定长数组与 `metaBonuses` 开局快照）缓存结果，键变化时自动重算，无需手动失效。

@@ -149,7 +149,7 @@ func TestRenderSnapshots(t *testing.T) {
 	ws.EnterSetup()
 	ws.loadout.hero = heroBailu
 	ws.loadout.weapon = weaponStaff
-	ws.loadout.skills = []upgradeKind{upEdge, upCrit, upMove, upSlow}
+	ws.loadout.skills = []upgradeKind{upEdge, upPierceCrit, upCrit, upSlow}
 	g.setupSlot = 1
 	g.steps = 80
 	saveGameFrame(t, g, "setup.png")
@@ -630,21 +630,22 @@ func TestRenderSnapshots(t *testing.T) {
 	pl.pos = vec{560, 516}
 	pl.prev = pl.pos
 	pl.hp = 64
-	pl.maxHP = 100
 	w.stageTime = 86.4
 	w.stageKills = 14
 	w.stageQtes = 3
 	w.stageHits = 2
 	w.kills = 25
 	w.runTime = 150.2
-	w.attempts = 1
-	w.levels[upEdge] = 1
-	w.levels[upDash] = 1
+	w.attempts = 2
+	w.route = routeWarm
+	w.levels[upCadence] = 1
+	pl.maxHP = w.stats().maxHP
 	w.finishStage()
 	if w.state != stateStageClear {
 		t.Fatalf("stage-clear snapshot state = %v", w.state)
 	}
 	g.steps = 220
+	w.selectRoute(routeHunt)
 	saveGameFrame(t, g, "stage_clear.png")
 
 	// Defeat.
@@ -654,10 +655,11 @@ func TestRenderSnapshots(t *testing.T) {
 	w.stage = 1
 	w.state = stateDefeat
 	w.wave = 1
-	w.levels[upEdge] = 1
+	w.route = routeHunt
+	w.levels[upEdge] = 2
 	w.kills = 19
 	w.runTime = 171.6
-	w.attempts = 2
+	w.attempts = 3
 	w.retries = 1
 	w.player.hp = 0
 	g.steps = 300
@@ -669,6 +671,9 @@ func TestRenderSnapshots(t *testing.T) {
 	w.NewRun()
 	w.stage = len(stageDefs) - 1
 	w.state = stateVictory
+	w.stageSummaries = []stageSummary{{}, {stage: 1, route: routeWarm}, {stage: 2, route: routeHunt}, {stage: 3, route: routeHunt}}
+	w.levels[upCadence] = 1
+	w.levels[upUltDamage] = 1
 	w.levels[upEdge] = 2
 	w.levels[upDash] = 1
 	w.kills = 89
@@ -754,7 +759,7 @@ func TestRenderSnapshots(t *testing.T) {
 	w.draftCtx = draftAdvanceStage
 	w.freeRerolls = 1
 	w.rerollTokens = 1
-	w.levels[upPierceCrit] = 1
+	w.nextRoute = routeHunt
 	w.levels[upThunderCharge] = 1
 	w.choices = []upgradeKind{upThunderCharge, upPierceCrit, upEmberField}
 	g.upgradeFocus = 1
@@ -765,11 +770,22 @@ func TestRenderSnapshots(t *testing.T) {
 
 	g = newNightGame(art, false, 42)
 	g.w.EnterSetup()
+	g.w.loadout.skills = []upgradeKind{upEdge, upPierceCrit, upCrit, upSlow}
 	g.dispatchTarget(uiTarget{kind: targetSetupRuneGridOpen})
 	g.dispatchTarget(uiTarget{kind: targetRuneGridNext})
 	g.ui.settle(g.w)
 	g.steps = 60
 	saveGameFrame(t, g, "rune_grid_page2.png")
+
+	g.runeGridOpen = false
+	g.w.StartRun()
+	g.w.stage, g.w.route = 2, routeHunt
+	g.w.levels[upThunderCharge], g.w.levels[upMove] = 1, 1
+	g.w.BeginBattle()
+	g.w.TogglePause()
+	g.pauseFocusVisible = true
+	g.ui.settle(g.w)
+	saveGameFrame(t, g, "pause_resonance.png")
 
 	// Batch 4A talents / cosmetics / presets modal review snapshot.
 	g = newNightGame(art, false, 42)

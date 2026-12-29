@@ -60,9 +60,6 @@ var waveElites = map[[2]int][]eliteGroup{
 
 func (w *world) scheduleWaveElites(waveIndex int) {
 	groups := waveElites[[2]int{w.stage, waveIndex}]
-	if len(groups) == 0 {
-		return
-	}
 	ang := w.spawnAngle + 1.7 // deterministic offset from wave angle; never touches w.rng
 	for _, g := range groups {
 		for i := 0; i < g.count; i++ {
@@ -72,6 +69,15 @@ func (w *world) scheduleWaveElites(waveIndex int) {
 				kind: g.kind, pos: pos, timer: 0.9, elite: g.mod,
 			})
 		}
+	}
+	// Keep authored spawns and boss arenas intact, including waves that had
+	// no elites. The additional circle uses the next deterministic position.
+	st := w.currentStage()
+	if w.route == routeHunt && w.stage > 0 && waveIndex >= 0 && waveIndex < len(st.huntFoes) && !st.waves[waveIndex].boss {
+		w.pending = append(w.pending, pendingSpawn{
+			kind: st.huntFoes[waveIndex], pos: w.arenaSpawnP(ang, 46), timer: 0.9,
+			elite: [2]uint8{eliteSwift, eliteFury}[waveIndex],
+		})
 	}
 }
 

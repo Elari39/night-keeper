@@ -400,7 +400,10 @@ func (g *nightGame) drawSetupRuneColumn(pt *ui.Painter, panel boxRect, t float64
 		}
 		textLeft(pt, 916, 520+float64(i)*22, ui.Span{Text: line, Size: 15, Weight: 500, Color: uiPaper, Font: fontSans}, false)
 	}
-	textLeft(pt, 916, 578, ui.Span{Text: "开局四印不重复 · 关间选印升至 3 级", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
+	active := setupResonances(w.loadout)
+	for i, line := range resonanceLines(runeTagsFor(kind), active, false) {
+		textLeftMid(pt, 916, 574+float64(i)*20, ui.Span{Text: line, Size: 13, Weight: 600, Color: cGoldSoft, Font: fontSans}, false)
+	}
 }
 
 func drawSetupArrowButton(pt *ui.Painter, r ui.Rect, dir int, accent ui.Color, hover, pressed float64) {

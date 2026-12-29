@@ -286,6 +286,7 @@ func (l loadout) hasSkill(kind upgradeKind) bool {
 // Hero passives and rune levels are combined here, never inside individual
 // attacks, so previews and combat cannot drift apart.
 type combatStats struct {
+	resonances        runeTag
 	maxHP             int
 	primaryDamageMul  float64
 	primaryCadenceMul float64
@@ -338,6 +339,7 @@ func (w *world) computeStats() combatStats {
 func computeStatsFor(hero heroKind, lvls [upgradeCount]int) combatStats {
 	h := heroDefs[hero]
 	s := combatStats{
+		resonances:        resonancesFor(lvls),
 		maxHP:             baseMaxHP + h.maxHPBonus,
 		primaryDamageMul:  h.primaryDmgMul,
 		primaryCadenceMul: h.primaryCadenceMul,

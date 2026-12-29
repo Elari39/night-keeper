@@ -73,12 +73,15 @@ func introPanelRect() boxRect      { return boxRect{x: 250, y: 56, w: 780, h: 60
 func introCTARect() boxRect        { return boxRect{x: 440, y: 554, w: 400, h: 62} }
 func stageClearPanelRect() boxRect { return boxRect{x: 230, y: 50, w: 820, h: 620} }
 func stageClearCTARect() boxRect   { return boxRect{x: 440, y: 566, w: 400, h: 62} }
-func defeatPanelRect() boxRect     { return boxRect{x: 230, y: 50, w: 820, h: 620} }
-func defeatRetryRect() boxRect     { return boxRect{x: 250, y: 540, w: 380, h: 60} }
-func defeatTitleRect() boxRect     { return boxRect{x: 650, y: 540, w: 380, h: 60} }
-func victoryPanelRect() boxRect    { return boxRect{x: 210, y: 34, w: 860, h: 652} }
-func victoryPrimaryRect() boxRect  { return boxRect{x: 300, y: 572, w: 410, h: 56} }
-func victoryTitleRect() boxRect    { return boxRect{x: 730, y: 572, w: 250, h: 56} }
+func stageRouteRect(route stageRoute) boxRect {
+	return boxRect{x: 267 + float64(route-routeWarm)*380, y: 456, w: 366, h: 88}
+}
+func defeatPanelRect() boxRect    { return boxRect{x: 230, y: 50, w: 820, h: 620} }
+func defeatRetryRect() boxRect    { return boxRect{x: 250, y: 540, w: 380, h: 60} }
+func defeatTitleRect() boxRect    { return boxRect{x: 650, y: 540, w: 380, h: 60} }
+func victoryPanelRect() boxRect   { return boxRect{x: 210, y: 34, w: 860, h: 652} }
+func victoryPrimaryRect() boxRect { return boxRect{x: 300, y: 572, w: 410, h: 56} }
+func victoryTitleRect() boxRect   { return boxRect{x: 730, y: 572, w: 250, h: 56} }
 
 func (g *nightGame) targetAtPointer() uiTarget {
 	if !g.hasPointer {
@@ -242,6 +245,13 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 			return uiTarget{kind: targetTutorialSkip}
 		}
 	case stateStageClear:
+		if w.canPickRoute() {
+			for _, route := range []stageRoute{routeWarm, routeHunt} {
+				if inRect(stageRouteRect(route)) {
+					return uiTarget{kind: targetStageRoute, index: int16(route)}
+				}
+			}
+		}
 		if inRect(stageClearCTARect()) {
 			return uiTarget{kind: targetStageClearCTA}
 		}

@@ -93,6 +93,11 @@ type runeMechState struct {
 
 	thunderStacks int
 
+	primaryCount int
+	critCount    int
+	dodgeReady   bool
+	hasteTime    float64
+
 	swingMul       float64
 	swingForceCrit bool
 	swingCuts      int
@@ -143,7 +148,7 @@ func (w *world) rollPrimaryDamage(base, mul float64, forceCrit bool) (int, bool)
 // firePrimary). 惊霆 and 绯月 empowerment are consumed; 青栀 stacks persist until
 // their 3s expiry timer runs out.
 func (w *world) consumePrimaryBuffs() (mul float64, forceCrit bool) {
-	mul = 1
+	mul, forceCrit = w.consumeResonanceAttack()
 	m := &w.mech
 	if m.thunderStacks > 0 {
 		mul *= 1 + 0.20*float64(m.thunderStacks)

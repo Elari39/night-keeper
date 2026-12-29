@@ -104,6 +104,7 @@ const (
 	targetSeedClear
 	targetChallengeApply
 	targetChallengeStart
+	targetStageRoute
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

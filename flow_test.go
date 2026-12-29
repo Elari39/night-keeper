@@ -437,7 +437,7 @@ func TestFourStageSettlementAndFinalSummary(t *testing.T) {
 	if w.state != stateStageClear || w.stage != 1 || len(w.stageSummaries) != 2 {
 		t.Fatalf("stage 2 clear: state=%v stage=%d summaries=%d", w.state, w.stage, len(w.stageSummaries))
 	}
-	wantSecond := stageSummary{stage: 1, time: 8.5, kills: 11, qtes: 3, hits: 2}
+	wantSecond := stageSummary{stage: 1, route: routeWarm, time: 8.5, kills: 11, qtes: 3, hits: 2}
 	if w.stageSummaries[1] != wantSecond {
 		t.Fatalf("stage 2 summary = %+v, want %+v", w.stageSummaries[1], wantSecond)
 	}
@@ -477,7 +477,7 @@ func TestFourStageSettlementAndFinalSummary(t *testing.T) {
 	if len(w.stageSummaries) != 3 {
 		t.Fatalf("stage 3 summaries = %d, want 3", len(w.stageSummaries))
 	}
-	wantThird := stageSummary{stage: 2, time: 9.5, kills: 3, qtes: 1, hits: 1}
+	wantThird := stageSummary{stage: 2, route: routeWarm, time: 9.5, kills: 3, qtes: 1, hits: 1}
 	if w.stageSummaries[2] != wantThird {
 		t.Fatalf("stage 3 summary = %+v, want %+v", w.stageSummaries[2], wantThird)
 	}
@@ -511,7 +511,7 @@ func TestFourStageSettlementAndFinalSummary(t *testing.T) {
 	if w.state != stateStageClear || len(w.stageSummaries) != 4 {
 		t.Fatalf("final stage 4 clear: state=%v summaries=%d", w.state, len(w.stageSummaries))
 	}
-	wantFinal := stageSummary{stage: 3, time: 10.2, kills: 5, qtes: 2, hits: 0}
+	wantFinal := stageSummary{stage: 3, route: routeWarm, time: 10.2, kills: 5, qtes: 2, hits: 0}
 	if w.stageSummaries[3] != wantFinal {
 		t.Fatalf("stage 4 summary = %+v, want %+v", w.stageSummaries[3], wantFinal)
 	}

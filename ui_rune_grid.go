@@ -172,7 +172,7 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 		g.drawRecordsPageButton(pt, runeGridPrevRect(), "‹", uiTarget{kind: targetRuneGridPrev})
 		g.drawRecordsPageButton(pt, runeGridNextRect(), "›", uiTarget{kind: targetRuneGridNext})
 		labelMid(pt, 640, 607, ui.Span{
-			Text: fmt.Sprintf("%d / %d", min(g.runeGridPage+1, pages), pages), Size: 14, Weight: 700, Color: cGold, Font: fontSans,
+			Text: fmt.Sprintf("%d / %d     ·     %s", min(g.runeGridPage+1, pages), pages, resonanceLabel(setupResonances(w.loadout))), Size: 14, Weight: 700, Color: cGold, Font: fontSans,
 		})
 	}
 

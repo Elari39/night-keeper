@@ -121,6 +121,8 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 		{"setup reduced", setupReducedRect()},
 		{"intro CTA", introCTARect()},
 		{"stage clear CTA", stageClearCTARect()},
+		{"warm route", stageRouteRect(routeWarm)},
+		{"hunt route", stageRouteRect(routeHunt)},
 		{"defeat retry", defeatRetryRect()},
 		{"defeat title", defeatTitleRect()},
 		{"victory primary", victoryPrimaryRect()},
@@ -139,6 +141,9 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 		{setupReducedRect(), setupCTARect()},
 		{defeatRetryRect(), defeatTitleRect()},
 		{victoryPrimaryRect(), victoryTitleRect()},
+		{stageRouteRect(routeWarm), stageRouteRect(routeHunt)},
+		{stageRouteRect(routeWarm), stageClearCTARect()},
+		{stageRouteRect(routeHunt), stageClearCTARect()},
 	} {
 		if overlap(pair[0], pair[1]) {
 			t.Errorf("mutually exclusive buttons overlap: %+v and %+v", pair[0], pair[1])
@@ -174,6 +179,11 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 
 	g.w.state = stateStageClear
 	inside("stage clear CTA", stageClearCTARect(), uiTarget{kind: targetStageClearCTA})
+	for _, route := range []stageRoute{routeWarm, routeHunt} {
+		inside("route", stageRouteRect(route), uiTarget{kind: targetStageRoute, index: int16(route)})
+	}
+	g.w.stage = len(stageDefs) - 1
+	inside("final stage has no routes", stageRouteRect(routeHunt), uiTarget{})
 
 	g.w.state = stateDefeat
 	inside("defeat retry", defeatRetryRect(), uiTarget{kind: targetDefeatRetry})
@@ -491,6 +501,12 @@ func TestLayoutTextAndChipBudgets(t *testing.T) {
 			}
 		}
 		for bit := range tagBitCount {
+			for _, text := range resonanceLines(1<<bit, 0, true) {
+				width, _ := pt.MeasureText(0, ui.Span{Text: text, Size: 13, Weight: 700, Font: fontSans})
+				if width > 296 {
+					t.Errorf("resonance card label %q too wide (%.1f)", text, width)
+				}
+			}
 			w.draftFocus = 1 << bit
 			width, _ := pt.MeasureText(0, ui.Span{Text: draftFocusLabel(w), Size: 15, Weight: 700, Font: fontSans})
 			if width > 316 {
@@ -554,9 +570,15 @@ func TestLayoutTextAndChipBudgets(t *testing.T) {
 			blockH := chipFlowBlockH(m)
 			return topY + math.Max(0, (botY-topY-blockH)/2) + blockH
 		}
-		scBottom := chipBottom(414, 510, 746)
-		if scBottom > 510 {
-			t.Errorf("stage clear full chips bottom = %.1f, want <= 510 (note top 524)", scBottom)
+		scBottom := chipBottom(308, 386, 746)
+		if bottom := chipBottom(200, 510, 264); bottom > 510 {
+			t.Errorf("pause full chips bottom = %.1f, want <= 510", bottom)
+		}
+		if bottom := chipBottom(444, 510, 696); bottom > 510 {
+			t.Errorf("intro full chips bottom = %.1f, want <= 510", bottom)
+		}
+		if scBottom > 386 {
+			t.Errorf("stage clear full chips bottom = %.1f, want <= 386", scBottom)
 		}
 		dBottom := chipBottom(352, 450, 704)
 		startY := math.Max(464, dBottom+10)
@@ -564,9 +586,9 @@ func TestLayoutTextAndChipBudgets(t *testing.T) {
 		if subY+20 >= defeatRetryRect().y {
 			t.Errorf("defeat max chips crowd retry button: sub bottom %.1f >= retry top %.1f", subY+20, defeatRetryRect().y)
 		}
-		vBottom := chipBottom(446, 548, 796)
-		if vBottom >= victoryPrimaryRect().y-16 {
-			t.Errorf("victory max chips bottom %.1f too close to button top %.1f", vBottom, victoryPrimaryRect().y)
+		vBottom := chipBottom(446, 520, 796)
+		if vBottom > 520 {
+			t.Errorf("victory max chips bottom %.1f, want <= 520", vBottom)
 		}
 	})
 }
@@ -714,16 +736,34 @@ func TestDraftScreensAtWindowSizes(t *testing.T) {
 	w.stageHits, w.stageQtes, w.stageKills, w.stageTime = 2, 5, 14, 48
 	w.finishStage()
 	capture("clear")
+	w.selectRoute(routeHunt)
+	capture("hunt")
 	w.ContinueStageClear()
-	w.choices = []upgradeKind{upAfterimage, upThunderCharge, upEmberField}
+	w.choices = []upgradeKind{upAfterimage, upThunderCharge, upPierceCrit}
 	g.upgradeFocus = 1
 	capture("draft")
+	w.levels[upEdge] = 1
+	capture("double")
+	w.levels[upEdge] = 0
+	w.ChooseUpgrade(2)
+	capture("hunt_intro")
+	w.BeginBattle()
+	w.levels[upHealth], w.levels[upArmor] = 1, 1
+	w.player.maxHP = w.stats().maxHP
+	g.tutorialActive = false
+	w.mech.dodgeReady = true
+	w.mech.hasteTime = 1
+	capture("hunt_hud")
+	w.TogglePause()
+	capture("hunt_pause")
+	w.TogglePause()
 	w.state = stateDefeat
 	w.player.hp = 0
 	capture("defeat")
 	w.state = stateVictory
 	w.player.hp = w.player.maxHP
 	w.stage = len(stageDefs) - 1
+	w.stageSummaries = []stageSummary{{}, {stage: 1, route: routeHunt}, {stage: 2, route: routeWarm}, {stage: 3, route: routeHunt}}
 	w.runHits, w.runQtes, w.kills, w.retries, w.runTime = 12, 18, 97, 1, 311
 	g.runBonusNote = formatRunBonusNote(dailyFirstWinShardBonus, 0)
 	capture("victory")

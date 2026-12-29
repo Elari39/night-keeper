@@ -51,7 +51,9 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		cx := float32(640)
 
 		textLeft(pt, 284, 80, ui.Span{Text: fmt.Sprintf("%s / 共%d关", st.label, len(stageDefs)), Size: 14, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
-		textRight(pt, 996, 80, ui.Span{Text: fmt.Sprintf("关卡 %d / %d", w.stage+1, len(stageDefs)), Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		if w.route != routeNone {
+			drawTagChip(pt, 900, 78, 96, 28, routeName(w.route), 15, cGold)
+		}
 		drawChapterMark(pt, cx, 98, "入 夜", 14, cGold.Alpha(0.88))
 		labelShadow(pt, cx, 124, ui.Span{Text: st.name, Size: 48, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif})
 		labelMid(pt, 640, 206, ui.Span{Text: st.tagline, Size: 16, Weight: 500, Color: uiPaperDim, Font: fontSans})
@@ -105,11 +107,13 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 			{"Esc / P", "暂停"},
 		}, 13, cGold)
 
-		label(pt, cx, 424, ui.Span{Text: "开局灯印（整备携行）", Size: 14, Weight: 700, Color: cGold, Font: fontSans})
-		drawRuneChipFlow(pt, 640, 450, 696, startingChipItems(w.loadout.skills), 14, 30, 6, "尚未配置开局灯印")
-		label(pt, cx, 496, ui.Span{
-			Text: "灯能蓄满可施绝技 · 完美闪避触发迟滞 · 暂停时按 F 减弱闪烁", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
-		})
+		labelMid(pt, 640, 426, ui.Span{Text: resonanceLabel(w.stats().resonances), Size: 15, Weight: 700, Color: cGold, Font: fontSans})
+		drawRuneChipFlowInBand(pt, 640, 444, 510, 696, leveledChipItems(w.levels), 14, 28, 6, "尚未配置开局灯印")
+		hint := "灯能蓄满可施绝技 · 完美闪避触发迟滞 · 暂停可查共鸣效果"
+		if w.route != routeNone {
+			hint = routeName(w.route) + "   ·   " + routeHint(w.route, st)
+		}
+		labelMid(pt, 640, 528, ui.Span{Text: hint, Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans})
 
 		cta := introCTARect()
 		hov, prs := g.ui.hoverOf(uiTarget{kind: targetIntroCTA})
@@ -124,6 +128,7 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(2, 5, 14, 0.74), 0)
 
 	slideY(pt, (1-g.ui.enter(0, 14))*10, func() {
+		drawPauseRunes(pt, w)
 		panel := boxRect{x: 356, y: 94, w: 568, h: 534}
 		glow(pt, 640, 336, 330, cGold, 0.05)
 		drawPanel(pt, panel, 24, panelRaised, cGold, 0)
@@ -227,6 +232,9 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 	rerollKey := "R"
 	if w.freeRerolls > 0 {
 		rerollLabel = fmt.Sprintf("重骰·免费×%d", w.freeRerolls)
+		if w.rerollTokens > 0 {
+			rerollLabel = fmt.Sprintf("免费×%d · 符×%d", w.freeRerolls, w.rerollTokens)
+		}
 	} else if w.rerollTokens > 0 {
 		rerollLabel = fmt.Sprintf("重骰·符×%d", w.rerollTokens)
 	}
@@ -324,11 +332,7 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 				}
 			}
 
-			if note := runeCardNote(kind); note != "" {
-				label(pt, float32(ccx), float32(card.y+300), ui.Span{
-					Text: note, Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans,
-				})
-			}
+			drawResonancePreview(pt, w, kind, ccx, card.y+309)
 
 			action := ur(card.x+20, card.y+334, card.w-40, 32)
 			pt.Fill(action, acc.Alpha(float32(0.09+0.15*eh)), 9)
@@ -345,9 +349,11 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 		nextLabel = "强化生效后将立即返回当前战斗"
 	} else if w.stage+1 >= len(stageDefs) {
 		nextLabel = "关卡已尽：择印后查阅本轮结算"
+	} else if w.nextRoute != routeNone {
+		nextLabel += "  ·  " + routeName(w.nextRoute)
 	}
 	label(pt, cx, 636, ui.Span{Text: nextLabel, Size: 17, Weight: 700, Color: cGoldSoft, Font: fontSans})
-	footText := "灯印保留至本轮结束；更高等级会即时影响下一场战斗"
+	footText := resonanceLabel(w.stats().resonances) + "   ·   同印升级不重复计数"
 	footColor := uiPaperFade
 	if g.noticeText != "" && g.steps < g.noticeUntil {
 		footText = g.noticeText
@@ -369,10 +375,8 @@ func (g *nightGame) drawStageClearLayer(pt *ui.Painter) {
 		pt.Fill(ur(310, 98, 660, 104), ui.RGBA(10, 17, 36, 0.30), 24)
 		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.46), 13)
 		cx := float32(640)
-		drawChapterMark(pt, cx, 76, st.label+" · 阵线已清", 15, cGold)
-		labelShadow(pt, cx, 104, ui.Span{Text: "灯火未熄", Size: 48, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif})
-		label(pt, cx, 188, ui.Span{Text: st.name + "  ·  " + st.tagline, Size: 16, Weight: 500, Color: uiPaperDim, Font: fontSans})
-		seg(pt, 272, 234, 1008, 234, 1, ui.RGBA(203, 213, 232, 0.16))
+		drawChapterMark(pt, cx, 76, st.label+" · "+st.name, 15, cGold)
+		labelShadow(pt, cx, 98, ui.Span{Text: "灯火未熄", Size: 44, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif})
 
 		sum := stageSummary{stage: w.stage, time: w.stageTime, kills: w.stageKills, qtes: w.stageQtes, hits: w.stageHits}
 		if n := len(w.stageSummaries); n > 0 && w.stageSummaries[n-1].stage == w.stage {
@@ -387,24 +391,27 @@ func (g *nightGame) drawStageClearLayer(pt *ui.Painter) {
 			{fmt.Sprintf("%d", sum.hits), "承伤次数"},
 		}
 		for i, tile := range tiles {
-			drawStatTile(pt, tileX+float64(i)*(tileW+gap), 248, tileW, tileH, tile[0], tile[1], cGold, 0.55)
+			drawStatTile(pt, tileX+float64(i)*(tileW+gap), 174, tileW, tileH, tile[0], tile[1], cGold, 0.55)
 		}
 
-		drawTagChip(pt, 267, 342, 150, 32, stageHealLabel(w), 14, uiJade)
-		textLeftMid(pt, 432, 358, ui.Span{
+		drawTagChip(pt, 267, 268, 150, 32, stageHealLabel(w), 14, uiJade)
+		textLeftMid(pt, 432, 284, ui.Span{
 			Text: fmt.Sprintf("当前灯命 %d / %d   ·   入场次数 %d", w.player.hp, w.player.maxHP, w.attempts), Size: 15, Weight: 500, Color: uiPaper, Font: fontSans,
 		}, false)
 
-		label(pt, cx, 390, ui.Span{Text: "灯印强化", Size: 14, Weight: 700, Color: cGold, Font: fontSans})
-		drawRuneChipFlowInBand(pt, 640, 414, 510, 746, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
-
-		note := "继续后可择一枚新灯印 · 灯印保留至本轮结束"
-		ctaText := "继续 · 择一枚灯印"
-		if w.stage+1 >= len(stageDefs) {
-			note = "最后一盏灯已点明 · 继续查看本轮完整灯录"
-			ctaText = "继续 · 查阅灯录"
+		if w.route != routeNone {
+			textRightMid(pt, 1012, 284, ui.Span{Text: routeName(w.route) + " · 已过关", Size: 15, Weight: 600, Color: cGoldSoft, Font: fontSans})
 		}
-		label(pt, cx, 524, ui.Span{Text: note, Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		drawRuneChipFlowInBand(pt, 640, 308, 386, 746, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
+		labelMid(pt, 640, 399, ui.Span{Text: resonanceLabel(w.stats().resonances), Size: 14, Weight: 700, Color: cGold, Font: fontSans})
+		seg(pt, 274, 418, 1006, 418, 1, ui.RGBA(203, 213, 232, 0.16))
+		ctaText := "继续 · 查阅灯录"
+		if w.canPickRoute() {
+			g.drawRouteChoices(pt)
+			ctaText = "确认路线 · 选印"
+		} else {
+			labelMid(pt, 640, 482, ui.Span{Text: "最后一盏灯已点明 · 继续查看本轮完整灯录", Size: 17, Weight: 600, Color: uiPaperDim, Font: fontSans})
+		}
 
 		cta := stageClearCTARect()
 		hov, prs := g.ui.hoverOf(uiTarget{kind: targetStageClearCTA})
@@ -426,7 +433,11 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 		cx := float32(640)
 		drawChapterMark(pt, cx, 76, "灯 火 熄 灭", 15, uiDanger)
 		labelShadow(pt, cx, 102, ui.Span{Text: "夜行暂止", Size: 50, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif})
-		label(pt, cx, 184, ui.Span{Text: fmt.Sprintf("止步于 %s  ·  %s", st.label, st.name), Size: 17, Weight: 600, Color: cGoldSoft, Font: fontSans})
+		location := fmt.Sprintf("止步于 %s  ·  %s", st.label, st.name)
+		if w.route != routeNone {
+			location += "  ·  " + routeName(w.route)
+		}
+		label(pt, cx, 184, ui.Span{Text: location, Size: 17, Weight: 600, Color: cGoldSoft, Font: fontSans})
 		seg(pt, 272, 224, 1008, 224, 1, ui.RGBA(236, 196, 196, 0.16))
 
 		const tileW, tileH, gap = 224.0, 78.0, 16.0
@@ -448,7 +459,7 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 		})
 		subY := max(496.0, startY+30)
 		label(pt, cx, float32(subY), ui.Span{
-			Text: "生命回满，保留现有灯印与强化，从本关第一阵重来", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
+			Text: "生命回满，保留灯印和路线，从本关第一阵重来", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
 		})
 
 		rt := defeatRetryRect()
@@ -513,7 +524,15 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 			Text: fmt.Sprintf("守夜人 %s   ·   灯器 %s   ·   重试 %d 次", heroDefs[w.loadout.hero].name, weaponDefs[w.loadout.weapon].name, w.retries),
 			Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans,
 		})
-		drawRuneChipFlowInBand(pt, 640, 446, 548, 796, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
+		drawRuneChipFlowInBand(pt, 640, 446, 520, 796, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
+		summary := "本轮未触发共鸣"
+		if active := w.stats().resonances; active != 0 {
+			summary = resonanceLabel(active)
+		}
+		if path := routeHistory(w.stageSummaries); path != "" {
+			summary = path + "     /     " + summary
+		}
+		labelMid(pt, 640, 540, ui.Span{Text: summary, Size: 14, Weight: 600, Color: uiLamp, Font: fontSans})
 
 		pr := victoryPrimaryRect()
 		ph, pp := g.ui.hoverOf(uiTarget{kind: targetVictoryPrimary})

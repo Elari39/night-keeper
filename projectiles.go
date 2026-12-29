@@ -175,6 +175,9 @@ func (w *world) stepProjectiles(dt float64) {
 				at := lerpVec(f.pos, e.pos, 0.5)
 				if f.gainEnergy {
 					w.gainEnergy(energyPerCut)
+					if f.primary {
+						w.refundDashOnCut()
+					}
 				}
 				w.events = append(w.events, evCut)
 				w.addSparks(at, vec{0.3, -1}, fxCyan, 5, 360, 0.8, 16)

@@ -18,6 +18,7 @@ type fightBot struct {
 	useDash    bool
 	hero       heroKind
 	weapon     weaponKind // zero value weaponBlade preserves legacy default
+	route      stageRoute // routeNone keeps the default choice
 }
 
 func (b *fightBot) choose(w *world) {
@@ -259,6 +260,8 @@ type botResult struct {
 	maxHP   int
 	time    float64
 	kills   int
+	hits    int
+	casts   int
 	levels  [upgradeCount]int
 	entered bool
 }
@@ -271,32 +274,46 @@ func (r botResult) String() string {
 }
 
 func runFightBot(seed uint64, b *fightBot) botResult {
-	w := newWorld(seed)
-	w.loadout.hero = b.hero
-	w.loadout.weapon = b.weapon
-	w.NewRun()
-	const maxSteps = 60 * 60 * 12
-	entered := false
-	for steps := 0; steps < maxSteps; steps++ {
-		switch w.state {
-		case stateIntro:
-			w.BeginBattle()
-			entered = true
-		case stateStageClear:
-			w.ContinueStageClear()
-		case stateUpgrade:
-			b.choose(w)
-		case stateBattle:
-			w.Step(b.input(w))
-		default:
-			return botResult{
-				state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp,
-				maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels,
-				entered: entered,
+	return runChallengeFightBot(seed, runModeNormal, 0, 0, 0, b)
+}
+
+// Compare both paths with the same inputs to the bot policy. It never retries
+// or spends rerolls, so the results measure survival, not human win rates.
+func TestFightBotRouteMatrix(t *testing.T) {
+	if testing.Short() {
+		t.Skip("full route matrix")
+	}
+	for _, a := range []int{0, 3} {
+		mode, level := normalizeRunModeForAscension(runModeNormal, a)
+		for _, path := range []stageRoute{routeWarm, routeHunt} {
+			var total, wins, hits, casts int
+			var elapsed float64
+			for hero := range heroKind(heroCount) {
+				for weapon := range weaponKind(weaponCount) {
+					for _, seed := range []uint64{11, 37} {
+						b := &fightBot{hero: hero, weapon: weapon, route: path, useBurst: true, useDash: true,
+							priority: []upgradeKind{upHealth, upEdge, upUltDamage, upDash}}
+						r := runChallengeFightBot(seed, mode, level, 0, 0, b)
+						if !r.entered || (!r.won() && r.state != stateDefeat) || !(r.time > 0) {
+							t.Fatalf("A%d route=%d hero=%d weapon=%d seed=%d stalled: %v", a, path, hero, weapon, seed, r)
+						}
+						total++
+						if r.won() {
+							wins++
+							elapsed += r.time
+						}
+						hits += r.hits
+						casts += r.casts
+						t.Logf("A%d %s %s %s seed=%d won=%t time=%.1f hits=%d casts=%d", a, routeName(path), heroDefs[hero].name, weaponDefs[weapon].name, seed, r.won(), r.time, r.hits, r.casts)
+					}
+				}
 			}
+			if wins == 0 {
+				t.Errorf("A%d route %d: no wins across any loadout", a, path)
+			}
+			t.Logf("ROUTES A%d %s wins=%d/%d avgWin=%.1fs avgHits=%.1f avgCasts=%.1f", a, routeName(path), wins, total, elapsed/float64(max(1, wins)), float64(hits)/float64(total), float64(casts)/float64(total))
 		}
 	}
-	return botResult{state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp, maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels, entered: entered}
 }
 
 // balanceTactic describes one deterministic Bot policy for balance regression.

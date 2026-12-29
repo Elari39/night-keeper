@@ -750,8 +750,7 @@ func TestChallengeModalUIKeysClicksSeedEditAndSetupLayout(t *testing.T) {
 	}
 }
 
-// runChallengeFightBot mirrors runFightBot on an explicitly configured Ascension
-// or seed-challenge world so Bot balance can be measured above A0.
+// runChallengeFightBot drives all modes through the same route and draft loop.
 func runChallengeFightBot(seed uint64, mode, ascension, posIdx, negIdx int, b *fightBot) botResult {
 	w := newWorld(seed)
 	w.loadout.hero = b.hero
@@ -761,22 +760,26 @@ func runChallengeFightBot(seed uint64, mode, ascension, posIdx, negIdx int, b *f
 	w.NewRun()
 	const maxSteps = 60 * 60 * 12
 	entered := false
+fight:
 	for steps := 0; steps < maxSteps; steps++ {
 		switch w.state {
 		case stateIntro:
 			w.BeginBattle()
 			entered = true
 		case stateStageClear:
+			if b.route != routeNone {
+				w.selectRoute(b.route)
+			}
 			w.ContinueStageClear()
 		case stateUpgrade:
 			b.choose(w)
 		case stateBattle:
 			w.Step(b.input(w))
 		default:
-			return botResult{state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp, maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels, entered: entered}
+			break fight
 		}
 	}
-	return botResult{state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp, maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels, entered: entered}
+	return botResult{state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp, maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels, entered: entered, hits: w.runHits, casts: w.ultCastSeq}
 }
 
 func TestChallengeBotAscensionAndAffixRunsReachTerminalOutcomes(t *testing.T) {

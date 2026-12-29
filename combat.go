@@ -95,6 +95,7 @@ func (w *world) stepPlayer(in stepInput, dt float64) {
 	p.dashInvuln = max(0, p.dashInvuln-dt)
 	p.hurtFlash = max(0, p.hurtFlash-dt)
 	p.dashCooldown = max(0, p.dashCooldown-dt)
+	w.mech.hasteTime = max(0, w.mech.hasteTime-dt)
 	if p.comboTimer > 0 {
 		p.comboTimer -= dt
 		if p.comboTimer <= 0 {
@@ -140,6 +141,9 @@ func (w *world) stepPlayer(in stepInput, dt float64) {
 		p.dashInvuln = s.qteWindow
 		p.dashTrailTimer = 0
 		p.dashSpent = false
+		if s.resonances&tagMobility != 0 {
+			w.mech.hasteTime = resHasteDuration
+		}
 		if w.loadout.hero == heroFeiyue {
 			w.mech.feiyueEmpowerT = feiyueEmpowerDuration
 		}
@@ -166,6 +170,9 @@ func (w *world) stepPlayer(in stepInput, dt float64) {
 	}
 
 	speed := playerSpeed * s.moveMul
+	if w.mech.hasteTime > 0 {
+		speed *= 1 + resHasteBonus
+	}
 	if p.attackTimer > 0 {
 		speed *= w.attackMoveFactor()
 	}
@@ -411,6 +418,9 @@ func (w *world) resolveSlash() {
 				cut = true
 				hitAny = true
 				w.gainEnergy(energyPerCut)
+				if w.mech.swingCuts == 0 {
+					w.refundDashOnCut()
+				}
 				w.recordBladeCut()
 				w.mech.swingCuts++
 				w.events = append(w.events, evCut)
@@ -579,6 +589,9 @@ func (w *world) tryUltimate(dir vec) {
 		w.shake = max(w.shake, 12)
 		w.beginHitstop(3)
 		w.events = append(w.events, evBurst)
+	}
+	if s.resonances&tagUlt != 0 {
+		w.healInBattle(resUltHeal)
 	}
 	// 温灯 leaves a burning lantern field on a successful ultimate cast.
 	if lv := levelIndex4(w.levels[upEmberField]); lv > 0 {

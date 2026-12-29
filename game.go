@@ -488,9 +488,14 @@ func (g *nightGame) Update(in *game.Input) {
 				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
 		case stateStageClear:
-			if confirm {
+			switch {
+			case w.canPickRoute() && (in.Pressed(ui.KeyLeft) || in.Pressed(ui.KeyA) || in.Pressed(ui.Key1)):
+				g.dispatchTarget(uiTarget{kind: targetStageRoute, index: int16(routeWarm)})
+			case w.canPickRoute() && (in.Pressed(ui.KeyRight) || in.Pressed(ui.KeyD) || in.Pressed(ui.Key2)):
+				g.dispatchTarget(uiTarget{kind: targetStageRoute, index: int16(routeHunt)})
+			case confirm:
 				g.dispatchTarget(uiTarget{kind: targetStageClearCTA})
-			} else if leftClick && g.hasPointer {
+			case leftClick && g.hasPointer:
 				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
 		case stateBattle:
