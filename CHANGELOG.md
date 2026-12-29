@@ -15,6 +15,8 @@
 
 ### Changed
 
+- **批次 2B-3 UI 统一分发与容器**：新增 `game_dispatch.go` 的 `dispatchTarget(uiTarget)` 统一执行全部按钮点击并带当前状态守卫，移除 `Update` 中胜利/失败/选印手写的 `Rect.contains` 双轨判断；`effectiveClickTarget` 集中表达各界面画布内空白点击的既有快捷继续规则（行为与原有测试契约完全一致，跨屏幽灵按压同步检查 `recordsOpen`）。灯录支持在暂停菜单按 `L` 打开（暂停页脚新增 `L 灯录` 提示），用 `recordsReturnToPause` 在关闭后正确回到原暂停界面且全程冻结世界；新增 `recordsPage` 成就分页（每页 8 枚 2×4，翻页按钮 `targetRecordsPrevPage/NextPage` 支持鼠标翻页不关闭、`←`/`→` 键盘翻页，超过 8 枚时自动显示）。整备灯器卡槽改为按页 6 卡定位（当前 6 件坐标与旧版完全一致），超过 6 件时自动启用顶部页码翻页按钮（`setupWeaponPage`），键盘 `Q/E` 自动跟随到选中武器所在页。新增 `game_dispatch_test.go` 覆盖暂停灯录返回/冻结/绘制、跨屏防串页与分页边界/矩形零重叠。
+
 - **批次 2B-2 派生预览、随机流隔离与泛化**：`upgradePreview` 从 `render.go` 手写 `math.Pow` 迁到纯逻辑 `preview.go`，改为调用与实战完全同源的 `computeStatsFor` 前后差值计算（修正 `upSlow` 未按真实上限/等级公式显示、`upQte` 预览口径不一致及忽略英雄被动的偏差）；`world` 随机流拆为玩法 `rng`、选印专用 `draftRng`、纯视觉粒子 `fxRng` 与伤害暴击 `combatRng`，新开局 `resetRNGStreams` 统一按种子重置——粒子满员提前返回或粒子参数改动不再改变选印结果或 Boss 召唤/环弹序列；`ChooseUpgrade` 引入 `draftContext`（`draftAdvanceStage` / `draftResumeBattle`），解耦硬编码跳关；`stageDefs` 与 `artSet.bg` 改动态切片（`bgForStage` 安全回退），`stageScaling` 超表时继续递增（不再跌回 100%），`ordinal`/`waveLabel` 支持第 4 阵及以上中文序数。新增 `preview_test.go` 覆盖 RNG 隔离、派生预览与 `draftResumeBattle`。
 
 - **批次 2B-1 配置表收敛**：新增 `specs.go` 纯逻辑 `enemySpec` 注册表（9 种敌人键名索引：基础生命/碰撞/射击伤害、半径/速度/冲锋、初始冷却、贴图尺寸、击杀粒子色、血条色调、出生圈半径、`isBoss`/`bossVariant`、`chargeThreat`、驻留、`lightKnock`、护盾与 `interruptMode`/`interruptRest`、分裂参数），收编 `addEnemy`、`enemyHoldsGround`、`separateEnemies`、打断、击退、击杀色与分裂、出生尺寸、血条/头顶数字/Boss 血条、QTE 列表和 Boss 命名；`enemyBitmap` 改为按种懒绑定缓存（`artSet.bitmapForKind`）；`weaponDef` 收编 `interval`/`windup`/`autoAim`/`moveFactor`/`ultName` 单表；`musicCueFor` 按 `waveDef.boss` 判定 Boss 音乐站（不再写死最后一关最后一波）。新增 `specs_test.go` 全量基线等价测试（曾抓获 `scaleDmg(0)` 变 1 的零值放大陷阱，已修为仅对正值缩放）。

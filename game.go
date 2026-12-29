@@ -49,6 +49,11 @@ type nightGame struct {
 	noticeUntil  float64
 	enemySprites [enemyKindCount]*ui.Bitmap
 
+	// Overlay origin & pagination state for scalable lists/containers.
+	recordsReturnToPause bool
+	recordsPage          int
+	setupWeaponPage      int
+
 	// Attempt-ledger cursors: how much of the CURRENT attempt's stageKills,
 	// stageQtes and stageTime has already been folded into lifetime totals.
 	segCommittedKills int
@@ -184,6 +189,7 @@ func (g *nightGame) cycleSetupWeapon(dir int) {
 	n := int(weaponCount)
 	before := g.w.loadout.weapon
 	g.w.loadout.weapon = weaponKind(((int(g.w.loadout.weapon)+dir)%n + n) % n)
+	g.setupWeaponPage = int(g.w.loadout.weapon) / weaponPageSize
 	if g.w.loadout.weapon != before {
 		g.snd.uiClick(g.muted)
 	}
@@ -226,6 +232,10 @@ func (g *nightGame) handleSetupTarget(target uiTarget) {
 				g.snd.uiClick(g.muted)
 			}
 		}
+	case targetSetupWeaponPrev:
+		g.turnWeaponPage(-1)
+	case targetSetupWeaponNext:
+		g.turnWeaponPage(1)
 	case targetSetupArrowLeft:
 		idx := int(target.index)
 		if idx >= 0 && idx < setupSlotCount {
@@ -284,6 +294,7 @@ func (g *nightGame) Update(in *game.Input) {
 	g.steps++
 	g.frozen = true
 	prevState, prevPaused := w.state, w.paused
+	prevRecordsOpen := g.recordsOpen
 	g.updatePointer(in)
 	if in.Pressed(ui.KeyM) {
 		g.muted = !g.muted
@@ -311,45 +322,45 @@ func (g *nightGame) Update(in *game.Input) {
 	// Reduced flashing is a view preference persisted to profileSettings;
 	// it can be toggled from title, setup or the pause layer (never mid-fight).
 	// Keyboard M and F are handled ONLY here, never again inside pause branch.
-	if focused && in.Pressed(ui.KeyF) &&
+	if focused && !g.recordsOpen && in.Pressed(ui.KeyF) &&
 		(w.state == stateTitle || w.state == stateSetup || (w.state == stateBattle && w.paused)) {
 		g.ui.reduced = !g.ui.reduced
 		g.snd.uiClick(g.muted)
 	}
 
-	switch w.state {
-	case stateTitle:
-		if g.recordsOpen {
-			if focused {
-				switch {
-				case in.Pressed(ui.KeyEscape), in.Pressed(ui.KeyL), confirm:
-					g.recordsOpen = false
-					g.snd.uiClick(g.muted)
-				case leftClick && g.hasPointer:
-					g.recordsOpen = false
-					g.snd.uiClick(g.muted)
+	if g.recordsOpen {
+		// Cross-cutting 灯录 overlay: opened from Title or from paused Battle.
+		// World stays frozen when from pause; closing returns to its origin.
+		if focused {
+			switch {
+			case in.Pressed(ui.KeyEscape), in.Pressed(ui.KeyL), confirm:
+				g.closeRecords()
+			case g.recordsPageCount() > 1 && in.Pressed(ui.KeyLeft):
+				g.turnRecordsPage(-1)
+			case g.recordsPageCount() > 1 && in.Pressed(ui.KeyRight):
+				g.turnRecordsPage(1)
+			case leftClick && g.hasPointer:
+				if clickedTarget.kind == targetRecordsPrevPage || clickedTarget.kind == targetRecordsNextPage {
+					g.dispatchTarget(clickedTarget)
+				} else {
+					g.closeRecords()
 				}
 			}
-		} else if focused {
+		}
+	} else if focused {
+		switch w.state {
+		case stateTitle:
 			switch {
-			case leftClick && clickedTarget.kind == targetTitleReduced:
-				g.ui.reduced = !g.ui.reduced
-				g.snd.uiClick(g.muted)
-			case leftClick && clickedTarget.kind == targetTitleRecords, in.Pressed(ui.KeyL):
-				g.recordsOpen = true
-				g.snd.uiClick(g.muted)
+			case in.Pressed(ui.KeyL):
+				g.openRecords(false)
 			case confirm:
 				w.EnterSetup()
 				g.aim = aimKeyboard
 				g.snd.uiConfirm(g.muted)
 			case leftClick && g.hasPointer:
-				w.EnterSetup()
-				g.aim = aimKeyboard
-				g.snd.uiConfirm(g.muted)
+				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
-		}
-	case stateSetup:
-		if focused {
+		case stateSetup:
 			switch {
 			case in.Pressed(ui.KeyEnter), in.Pressed(ui.KeySpace):
 				if w.StartRun() {
@@ -379,33 +390,33 @@ func (g *nightGame) Update(in *game.Input) {
 				g.cycleSetupSkill(g.setupSlot, -1)
 			case in.Pressed(ui.KeyS), in.Pressed(ui.KeyDown):
 				g.cycleSetupSkill(g.setupSlot, 1)
-			case leftClick:
-				g.handleSetupTarget(clickedTarget)
+			case leftClick && g.hasPointer:
+				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
-		}
-	case stateIntro:
-		if focused && (confirm || (leftClick && g.hasPointer)) {
-			g.beginBattle()
-			g.aim = aimKeyboard
-			g.snd.uiConfirm(g.muted)
-		}
-	case stateStageClear:
-		if focused && (confirm || (leftClick && g.hasPointer)) {
-			w.ContinueStageClear()
-			g.aim = aimKeyboard
-			g.snd.uiConfirm(g.muted)
-		}
-	case stateBattle:
-		if w.paused {
-			// Keep keyboard focus in sync with hovered pause row so Enter
-			// always executes the row the player is pointing at.
-			if t := g.ui.target.kind; t >= targetPauseContinue && t <= targetPauseReduced {
-				g.pauseFocus = int(t - targetPauseContinue)
+		case stateIntro:
+			if confirm {
+				g.dispatchTarget(uiTarget{kind: targetIntroCTA})
+			} else if leftClick && g.hasPointer {
+				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
-			if focused {
+		case stateStageClear:
+			if confirm {
+				g.dispatchTarget(uiTarget{kind: targetStageClearCTA})
+			} else if leftClick && g.hasPointer {
+				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
+			}
+		case stateBattle:
+			if w.paused {
+				// Keep keyboard focus in sync with hovered pause row so Enter
+				// always executes the row the player is pointing at.
+				if t := g.ui.target.kind; t >= targetPauseContinue && t <= targetPauseReduced {
+					g.pauseFocus = int(t - targetPauseContinue)
+				}
 				switch {
 				case in.Pressed(ui.KeyEscape), in.Pressed(ui.KeyP):
 					w.TogglePause()
+				case in.Pressed(ui.KeyL):
+					g.openRecords(true)
 				case in.Pressed(ui.KeyR):
 					g.retryStage()
 				case in.Pressed(ui.KeyT):
@@ -420,25 +431,21 @@ func (g *nightGame) Update(in *game.Input) {
 					g.snd.uiClick(g.muted)
 				case in.Pressed(ui.KeyEnter):
 					g.runPauseAction(g.pauseFocus, w)
-				case leftClick && g.hasPointer && clickedTarget.kind >= targetPauseContinue && clickedTarget.kind <= targetPauseReduced:
-					g.runPauseAction(int(clickedTarget.kind-targetPauseContinue), w)
+				case leftClick && g.hasPointer:
+					g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 				}
-			}
-		} else if focused {
-			if in.Pressed(ui.KeyEscape) || in.Pressed(ui.KeyP) {
-				w.TogglePause()
 			} else {
-				prevDashDeny, prevBurstDeny := w.dashDenyFX, w.burstDenyFX
-				g.frozen = !w.Step(g.readBattleInput(in))
-				if w.dashDenyFX > prevDashDeny || w.burstDenyFX > prevBurstDeny {
-					// Soft, already-throttled wooden tick for an input that
-					// expired unused (dash on cooldown / ult short of energy).
-					g.snd.uiClick(g.muted)
+				if in.Pressed(ui.KeyEscape) || in.Pressed(ui.KeyP) {
+					w.TogglePause()
+				} else {
+					prevDashDeny, prevBurstDeny := w.dashDenyFX, w.burstDenyFX
+					g.frozen = !w.Step(g.readBattleInput(in))
+					if w.dashDenyFX > prevDashDeny || w.burstDenyFX > prevBurstDeny {
+						g.snd.uiClick(g.muted)
+					}
 				}
 			}
-		}
-	case stateUpgrade:
-		if focused {
+		case stateUpgrade:
 			choice := -1
 			n := len(w.choices)
 			switch {
@@ -465,31 +472,18 @@ func (g *nightGame) Update(in *game.Input) {
 			case n > 0 && confirm && g.upgradeFocus >= 0 && g.upgradeFocus < n:
 				choice = g.upgradeFocus
 			case n > 0 && confirm:
-				// Deliberately keep upgradeFocus=-1 on entry so pressing Enter
-				// twice never auto-picks card 0; give clear feedback instead.
 				g.noticeText = "请先按 1–3 直接选印，或按 ←/→ 选牌后再按 Enter 确认"
 				g.noticeUntil = g.steps + 120
 				g.snd.uiClick(g.muted)
-			default:
-				if leftClick && g.hasPointer {
-					for i, r := range upgradeCardRects() {
-						if r.contains(g.pointer.x, g.pointer.y) {
-							choice = i
-							break
-						}
-					}
-				}
 			}
 			if choice >= 0 {
 				w.ChooseUpgrade(choice)
 				g.aim = aimKeyboard
+			} else if leftClick && g.hasPointer {
+				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
-		}
-	case stateVictory:
-		if focused {
+		case stateVictory:
 			switch {
-			case leftClick && g.hasPointer && (clickedTarget.kind == targetVictoryTitle || victoryTitleRect().contains(g.pointer.x, g.pointer.y)):
-				w.ToTitle()
 			case in.Pressed(ui.KeyT):
 				w.ToTitle()
 			case confirm:
@@ -497,13 +491,9 @@ func (g *nightGame) Update(in *game.Input) {
 				g.aim = aimKeyboard
 				g.snd.uiConfirm(g.muted)
 			case leftClick && g.hasPointer:
-				w.ReturnToSetup()
-				g.aim = aimKeyboard
-				g.snd.uiConfirm(g.muted)
+				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
-		}
-	case stateDefeat:
-		if focused {
+		case stateDefeat:
 			switch {
 			case in.Pressed(ui.KeyR), in.Pressed(ui.KeyEnter):
 				g.retryStage()
@@ -511,12 +501,7 @@ func (g *nightGame) Update(in *game.Input) {
 			case in.Pressed(ui.KeyT):
 				g.abandonRunToTitle()
 			case leftClick && g.hasPointer:
-				if clickedTarget.kind == targetDefeatTitle || defeatTitleRect().contains(g.pointer.x, g.pointer.y) {
-					g.abandonRunToTitle()
-				} else {
-					g.retryStage()
-					g.aim = aimKeyboard
-				}
+				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
 		}
 	}
@@ -527,7 +512,7 @@ func (g *nightGame) Update(in *game.Input) {
 	g.ui.target = g.targetAtPointer()
 	// Suppress press feedback for the element that happens to sit under the
 	// cursor on a newly opened screen (cross-screen ghost press).
-	sameSurface := w.state == prevState && w.paused == prevPaused
+	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen
 	clicked := clickedTarget.kind != targetNone && sameSurface
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)
 

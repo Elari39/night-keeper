@@ -61,16 +61,41 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 		drawStatTile(pt, x, y, 216, 66, values[i], captions[i], recordsTileAccents[i], 0)
 	}
 
-	// Badge section header and seven cards in two columns.
+	// Badge section header and paginated cards (8 per page -> 2x4 slots fit
+	// above the pager/footer band; 7 current badges render on one page).
 	textLeftMid(pt, 186, 282, ui.Span{Text: "夜行印记", Size: 18, Weight: 700, Color: uiPaper, Font: fontSans, LetterSpacing: 2}, false)
 	textRightMid(pt, 1094, 282, ui.Span{Text: fmt.Sprintf("已点亮 %d / %d", unlocked, len(achievementDefs)), Size: 14, Weight: 600, Color: cGold, Font: fontSans})
-	for i, def := range achievementDefs {
-		col, row := i%2, i/2
-		r := boxRect{x: 186 + float64(col)*460, y: 306 + float64(row)*70, w: 448, h: 62}
-		drawAchievementCard(pt, r, def, st, i)
+	start, end := pagedBounds(len(achievementDefs), g.recordsPage, recordsPageSize)
+	for slot, idx := 0, start; idx < end; slot, idx = slot+1, idx+1 {
+		drawAchievementCard(pt, achievementCardRect(slot), achievementDefs[idx], st, idx)
 	}
 
-	labelMid(pt, 640, 628, ui.Span{Text: "Enter / Esc / L 或点击任意处返回标题", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+	backWord := "标题"
+	if g.recordsReturnToPause {
+		backWord = "暂停"
+	}
+	if pages := g.recordsPageCount(); pages > 1 {
+		g.drawRecordsPageButton(pt, recordsPrevPageRect(), "‹", uiTarget{kind: targetRecordsPrevPage})
+		g.drawRecordsPageButton(pt, recordsNextPageRect(), "›", uiTarget{kind: targetRecordsNextPage})
+		curPage := min(pages, max(1, start/recordsPageSize+1))
+		labelMid(pt, 640, 602, ui.Span{
+			Text: fmt.Sprintf("%d / %d", curPage, pages), Size: 13, Weight: 700, Color: cGold, Font: fontSans,
+		})
+		labelMid(pt, 640, 644, ui.Span{
+			Text: "←/→ 翻页 · Esc / L / Enter 或点击其他处返回" + backWord, Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
+		})
+		return
+	}
+
+	labelMid(pt, 640, 628, ui.Span{Text: "Enter / Esc / L 或点击任意处返回" + backWord, Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+}
+
+func (g *nightGame) drawRecordsPageButton(pt *ui.Painter, r boxRect, glyph string, target uiTarget) {
+	hv, _ := g.ui.hoverOf(target)
+	drawPanel(pt, r, 8, panelHollow, cGold, hv)
+	labelMid(pt, r.x+r.w/2, r.y+r.h/2+1, ui.Span{
+		Text: glyph, Size: 18, Weight: 700, Color: cGold, Font: fontSans,
+	})
 }
 
 func drawAchievementCard(pt *ui.Painter, r boxRect, def achievementDef, st profileStats, index int) {

@@ -39,7 +39,7 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 ```
 
 - 非最终关在 `stateStageClear` 确认后进入 `stateUpgrade`；若全部灯印已满级（`pickUpgrades` 为空）则直接进入下一关 `stateIntro`。选印通过 `ChooseUpgrade(choice)` 完成，`advanceStage` 负责切到下一关。
-- 灯录（战绩、成就）是 `nightGame` 之上的覆层 `recordsOpen`，不是 `world` 状态；当前版本在标题状态通过 `L` / 点击「灯录」打开，由 `Esc` / `L` / `Enter` / `Space` 或点击关闭。
+- 灯录（战绩、成就）是 `nightGame` 之上的横切覆层 `recordsOpen`（绘制在状态页面与暂停层之上），不是 `world` 状态；可在标题通过 `L` / 点击「灯录」打开，也可在暂停中按 `L` 打开。`recordsReturnToPause` 记录来源，关闭（`Esc`/`L`/`Enter`/`Space` 或点击非翻页区）后回到标题或原暂停界面（暂停中世界始终冻结）。所有按钮点击统一经 `game_dispatch.go` 的 `dispatchTarget(uiTarget)` 执行并带状态守卫，`effectiveClickTarget` 只把允许快捷继续页面的画布内空白点击映射到既有主操作 target，消除手写 `Rect.contains` 第二套判断。
 - 暂停是 `world.paused` 标志而非独立状态，`stateBattle` 下才生效；重试（`RetryStage`）保留灯印并回满生命，但本关从第 1 阵重新出怪、清零本关计数器并增加 `retries` 与 `attempts`。
 
 ## 局内模拟（world）

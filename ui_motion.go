@@ -57,6 +57,11 @@ const (
 	// 灯录 overlay on the title screen.
 	targetTitleRecords
 	targetRecordsClose
+	// Appended targets (pagination and scalable containers).
+	targetRecordsPrevPage
+	targetRecordsNextPage
+	targetSetupWeaponPrev
+	targetSetupWeaponNext
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

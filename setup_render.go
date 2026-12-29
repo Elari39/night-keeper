@@ -43,11 +43,16 @@ func heroTabRects() [heroCount]ui.Rect {
 	return out
 }
 
+// weaponCardRects maps global weapon index i to its card slot on its page
+// (6 cards per page in 3×2). For weaponCount <= 6 this equals the exact legacy
+// positions; if a 7th+ weapon is added later, page navigation reveals them
+// without overflowing the detail box at y=390.
 func weaponCardRects() [weaponCount]ui.Rect {
 	var out [weaponCount]ui.Rect
 	for i := range out {
-		col := i % 3
-		row := i / 3
+		local := i % weaponPageSize
+		col := local % 3
+		row := local / 3
 		out[i] = ui.Rect{
 			X: 428 + float32(col)*146,
 			Y: 144 + float32(row)*122,
@@ -55,6 +60,10 @@ func weaponCardRects() [weaponCount]ui.Rect {
 		}
 	}
 	return out
+}
+
+func (g *nightGame) weaponOnPage(i int) bool {
+	return i >= 0 && i < int(weaponCount) && i/weaponPageSize == g.setupWeaponPage
 }
 
 func setupSlotRects() [setupSlotCount]ui.Rect {

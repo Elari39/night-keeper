@@ -152,8 +152,30 @@ func (g *nightGame) drawSetupWeaponColumn(pt *ui.Painter, panel boxRect, t float
 	textLeft(pt, 438, 108, ui.Span{Text: "02  /  灯器", Size: 15, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
 	textRightMid(pt, 852, 116, ui.Span{Text: "Q / E 切换", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
 
+	if wp := weaponPages(int(weaponCount)); wp > 1 {
+		pg := min(wp, max(1, g.setupWeaponPage+1))
+		for _, item := range []struct {
+			r     boxRect
+			t     uiTarget
+			glyph string
+		}{
+			{setupWeaponPrevRect(), uiTarget{kind: targetSetupWeaponPrev}, "‹"},
+			{setupWeaponNextRect(), uiTarget{kind: targetSetupWeaponNext}, "›"},
+		} {
+			hv, _ := g.ui.hoverOf(item.t)
+			drawPanel(pt, item.r, 7, panelRaised, cGold, effHoverFocus(hv, 0))
+			labelMid(pt, item.r.x+item.r.w/2, item.r.y+item.r.h/2+1, ui.Span{
+				Text: item.glyph, Size: 18, Weight: 700, Color: cGold, Font: fontSans,
+			})
+		}
+		labelMid(pt, 692, 119, ui.Span{Text: fmt.Sprintf("%d/%d", pg, wp), Size: 12, Weight: 700, Color: uiPaperDim, Font: fontSans})
+	}
+
 	cards := weaponCardRects()
 	for i, r := range cards {
+		if !g.weaponOnPage(i) {
+			continue
+		}
 		wk := weaponKind(i)
 		sel := wk == w.loadout.weapon
 		col := weaponAccent(wk)

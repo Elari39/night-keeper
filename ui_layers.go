@@ -168,7 +168,7 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 		})
 	}
 	label(pt, 640, 548, ui.Span{Text: "↑/↓ 或 W/S 选择 · Enter 执行当前项", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
-	bottomHint := "Esc/P 继续 · M 静音 · F 减弱闪烁"
+	bottomHint := "Esc/P 继续 · M 静音 · F 减闪 · L 灯录"
 	bottomColor := uiPaperFade
 	if hint := g.saveWarningHint(); hint != "" {
 		bottomHint = hint

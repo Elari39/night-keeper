@@ -218,11 +218,7 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	w := g.w
 	switch w.state {
 	case stateTitle:
-		if g.recordsOpen {
-			g.drawRecordsScreen(pt)
-		} else {
-			g.drawTitleScreen(pt)
-		}
+		g.drawTitleScreen(pt)
 	case stateSetup:
 		g.drawSetupScreen(pt)
 	case stateIntro:
@@ -249,6 +245,9 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	case stateDefeat:
 		g.drawScene(pt, 1)
 		g.drawDefeatLayer(pt)
+	}
+	if g.recordsOpen {
+		g.drawRecordsScreen(pt)
 	}
 }
 

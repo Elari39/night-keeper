@@ -1,0 +1,190 @@
+package main
+
+// game_dispatch.go centralises uiTarget activation, overlay-return bookkeeping
+// and bounded pagination so game.go's Update never maintains a parallel set of
+// hand-written Rect.contains branches beside targetAtLogical.
+
+const (
+	weaponPageSize  = 6
+	recordsPageSize = 8
+)
+
+func weaponPages(total int) int {
+	if total <= 0 {
+		return 1
+	}
+	return (total + weaponPageSize - 1) / weaponPageSize
+}
+
+func recordsPageCount(total int) int {
+	if total <= 0 {
+		return 0
+	}
+	return (total + recordsPageSize - 1) / recordsPageSize
+}
+
+// pagedBounds returns [start, end) indices for a clamped page of perPage items.
+func pagedBounds(total, page, perPage int) (int, int) {
+	if total <= 0 || perPage <= 0 {
+		return 0, 0
+	}
+	pages := (total + perPage - 1) / perPage
+	if page < 0 {
+		page = 0
+	}
+	if page >= pages {
+		page = pages - 1
+	}
+	start := page * perPage
+	end := min(total, start+perPage)
+	return start, end
+}
+
+func (g *nightGame) openRecords(fromPause bool) {
+	g.recordsOpen = true
+	g.recordsReturnToPause = fromPause
+	g.recordsPage = 0
+	g.snd.uiClick(g.muted)
+}
+
+func (g *nightGame) closeRecords() {
+	g.recordsOpen = false
+	g.recordsReturnToPause = false
+	g.snd.uiClick(g.muted)
+}
+
+func (g *nightGame) recordsPageCount() int {
+	return recordsPageCount(len(achievementDefs))
+}
+
+func (g *nightGame) turnRecordsPage(dir int) {
+	pages := recordsPageCount(len(achievementDefs))
+	if pages <= 1 {
+		return
+	}
+	g.recordsPage = ((g.recordsPage+dir)%pages + pages) % pages
+	g.snd.uiClick(g.muted)
+}
+
+func (g *nightGame) turnWeaponPage(dir int) {
+	pages := weaponPages(int(weaponCount))
+	if pages <= 1 {
+		return
+	}
+	g.setupWeaponPage = ((g.setupWeaponPage+dir)%pages + pages) % pages
+	g.snd.uiClick(g.muted)
+}
+
+// effectiveClickTarget maps a blank in-canvas click to the surface's established
+// quick-continue target (Title/Intro/StageClear/Victory/Defeat). Setup, Upgrade,
+// Pause and unpaused Battle keep blank clicks inert. Behaviour is identical to
+// the previous per-state branches, expressed in one place.
+func (g *nightGame) effectiveClickTarget(t uiTarget) uiTarget {
+	if g.recordsOpen || t.kind != targetNone {
+		return t
+	}
+	switch g.w.state {
+	case stateTitle:
+		return uiTarget{kind: targetTitleCTA}
+	case stateIntro:
+		return uiTarget{kind: targetIntroCTA}
+	case stateStageClear:
+		return uiTarget{kind: targetStageClearCTA}
+	case stateVictory:
+		return uiTarget{kind: targetVictoryPrimary}
+	case stateDefeat:
+		return uiTarget{kind: targetDefeatRetry}
+	}
+	return uiTarget{}
+}
+
+// dispatchTarget executes one clicked target (after targetAtLogical hit-testing).
+// Each branch guards the current world/overlay state so a click can never leak
+// across a screen transition. Keyboard shortcuts with distinct semantics stay
+// explicit in game.go's Update switch.
+func (g *nightGame) dispatchTarget(t uiTarget) {
+	w := g.w
+	switch t.kind {
+	case targetNone:
+		return
+	case targetTitleCTA:
+		if w.state == stateTitle && !g.recordsOpen {
+			w.EnterSetup()
+			g.aim = aimKeyboard
+			g.snd.uiConfirm(g.muted)
+		}
+	case targetTitleReduced:
+		if w.state == stateTitle && !g.recordsOpen {
+			g.ui.reduced = !g.ui.reduced
+			g.snd.uiClick(g.muted)
+		}
+	case targetTitleRecords:
+		if w.state == stateTitle && !g.recordsOpen {
+			g.openRecords(false)
+		}
+	case targetRecordsClose:
+		if g.recordsOpen {
+			g.closeRecords()
+		}
+	case targetRecordsPrevPage:
+		if g.recordsOpen {
+			g.turnRecordsPage(-1)
+		}
+	case targetRecordsNextPage:
+		if g.recordsOpen {
+			g.turnRecordsPage(1)
+		}
+	case targetSetupHero, targetSetupWeapon, targetSetupSlot, targetSetupArrowLeft,
+		targetSetupArrowRight, targetSetupCTA, targetSetupReduced:
+		g.handleSetupTarget(t)
+	case targetSetupWeaponPrev:
+		if w.state == stateSetup {
+			g.turnWeaponPage(-1)
+		}
+	case targetSetupWeaponNext:
+		if w.state == stateSetup {
+			g.turnWeaponPage(1)
+		}
+	case targetIntroCTA:
+		if w.state == stateIntro {
+			g.beginBattle()
+			g.aim = aimKeyboard
+			g.snd.uiConfirm(g.muted)
+		}
+	case targetStageClearCTA:
+		if w.state == stateStageClear {
+			w.ContinueStageClear()
+			g.aim = aimKeyboard
+			g.snd.uiConfirm(g.muted)
+		}
+	case targetPauseContinue, targetPauseRetry, targetPauseTitle, targetPauseMute, targetPauseReduced:
+		if w.state == stateBattle && w.paused {
+			g.runPauseAction(int(t.kind-targetPauseContinue), w)
+		}
+	case targetUpgradeCard:
+		idx := int(t.index)
+		if w.state == stateUpgrade && idx >= 0 && idx < len(w.choices) {
+			w.ChooseUpgrade(idx)
+			g.aim = aimKeyboard
+		}
+	case targetVictoryPrimary:
+		if w.state == stateVictory {
+			w.ReturnToSetup()
+			g.aim = aimKeyboard
+			g.snd.uiConfirm(g.muted)
+		}
+	case targetVictoryTitle:
+		if w.state == stateVictory {
+			w.ToTitle()
+		}
+	case targetDefeatRetry:
+		if w.state == stateDefeat {
+			g.retryStage()
+			g.aim = aimKeyboard
+		}
+	case targetDefeatTitle:
+		if w.state == stateDefeat {
+			g.abandonRunToTitle()
+		}
+	}
+}

@@ -87,17 +87,36 @@ func (g *nightGame) targetAtPointer() uiTarget {
 	return g.targetAtLogical(g.pointer.x, g.pointer.y)
 }
 
+func recordsPrevPageRect() boxRect { return boxRect{x: 472, y: 586, w: 72, h: 32} }
+func recordsNextPageRect() boxRect { return boxRect{x: 736, y: 586, w: 72, h: 32} }
+
+func achievementCardRect(slot int) boxRect {
+	col, row := slot%2, slot/2
+	return boxRect{x: 186 + float64(col)*460, y: 306 + float64(row)*70, w: 448, h: 62}
+}
+
+func setupWeaponPrevRect() boxRect { return boxRect{x: 636, y: 104, w: 34, h: 28} }
+func setupWeaponNextRect() boxRect { return boxRect{x: 714, y: 104, w: 34, h: 28} }
+
 func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 	inRect := func(r boxRect) bool { return r.contains(x, y) }
+	if g.recordsOpen {
+		if inRect(recordsCloseRect()) {
+			return uiTarget{kind: targetRecordsClose}
+		}
+		if g.recordsPageCount() > 1 {
+			if inRect(recordsPrevPageRect()) {
+				return uiTarget{kind: targetRecordsPrevPage}
+			}
+			if inRect(recordsNextPageRect()) {
+				return uiTarget{kind: targetRecordsNextPage}
+			}
+		}
+		return uiTarget{}
+	}
 	w := g.w
 	switch w.state {
 	case stateTitle:
-		if g.recordsOpen {
-			if inRect(recordsCloseRect()) {
-				return uiTarget{kind: targetRecordsClose}
-			}
-			return uiTarget{}
-		}
 		if inRect(titleReducedRect()) {
 			return uiTarget{kind: targetTitleReduced}
 		}
@@ -111,12 +130,23 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		if inRect(setupReducedRect()) {
 			return uiTarget{kind: targetSetupReduced}
 		}
+		if weaponPages(int(weaponCount)) > 1 {
+			if inRect(setupWeaponPrevRect()) {
+				return uiTarget{kind: targetSetupWeaponPrev}
+			}
+			if inRect(setupWeaponNextRect()) {
+				return uiTarget{kind: targetSetupWeaponNext}
+			}
+		}
 		for i, r := range heroTabRects() {
 			if r.Contains(float32(x), float32(y)) {
 				return uiTarget{kind: targetSetupHero, index: int16(i)}
 			}
 		}
 		for i, r := range weaponCardRects() {
+			if !g.weaponOnPage(i) {
+				continue
+			}
 			if r.Contains(float32(x), float32(y)) {
 				return uiTarget{kind: targetSetupWeapon, index: int16(i)}
 			}
