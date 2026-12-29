@@ -295,7 +295,9 @@ type world struct {
 	stage     int
 	wave      int
 	route     stageRoute
-	nextRoute stageRoute // tentative on clear, locked during the draft
+	nextRoute stageRoute     // tentative on clear, locked during the draft
+	offer     encounterOffer // tentative until the route is confirmed
+	encounter encounterKind  // locked for the draft and all attempts of its stage
 
 	waveBreak     float64
 	spawnQueue    []enemyKind
@@ -349,8 +351,9 @@ type world struct {
 	stageTime       float64
 	kills           int
 	stageKills      int
-	runQtes         int          // total perfect dodges across whole run (never reset on RetryStage)
-	runHits         int          // all accepted hits, including failed and restarted attempts
+	runQtes         int // total perfect dodges across whole run (never reset on RetryStage)
+	runHits         int // all accepted hits, including failed and restarted attempts
+	fatal           fatalHit
 	seenEnemyMask   uint64       // enemyKind bitmask encountered during this run
 	runMode         int          // 0 normal, 1 ascension, 2 daily, 3 custom (4B stores, 4C populates)
 	ascension       int          // active ascension level 0..5 (0 for normal/daily/custom)
@@ -479,6 +482,7 @@ func (w *world) clearBattlefield() {
 	// Transient rune/hero mechanic zones, timers, stacks and deferred shots
 	// never carry across stages, retries or wave transitions that clear the field.
 	w.mech = runeMechState{swingMul: 1}
+	w.fatal = fatalHit{}
 	w.resetLampTide()
 }
 
@@ -499,6 +503,7 @@ func (w *world) resetRun() {
 	w.stage = 0
 	w.wave = 0
 	w.route, w.nextRoute = routeNone, routeNone
+	w.offer, w.encounter = encounterOffer{}, encounterNone
 	w.runTime = 0
 	w.stageTime = 0
 	w.kills = 0
@@ -653,6 +658,9 @@ func (w *world) prepareStage(fullHeal bool) {
 	p.invuln = 0
 	p.hurtFlash = 0
 	p.energy = 0
+	if w.encounter == encounterFestival {
+		p.energy = festivalEnergy
+	}
 	if p.attackHitEnemies != nil {
 		clear(p.attackHitEnemies)
 	}
@@ -730,13 +738,9 @@ func (w *world) startWave(index int) {
 	w.showBanner(waveLabel(wd, index), 1.6)
 }
 
-func (w *world) ChooseUpgrade(choice int) {
-	if w.state != stateUpgrade || choice < 0 || choice >= len(w.choices) {
-		return
-	}
-	kind := w.choices[choice]
-	if w.levels[kind] >= maxUpgradeLevel {
-		return
+func (w *world) grantRune(kind upgradeKind) bool {
+	if kind < 0 || kind >= upgradeCount || w.levels[kind] >= maxUpgradeLevel {
+		return false
 	}
 	oldMax := w.player.maxHP
 	w.levels[kind]++
@@ -745,6 +749,13 @@ func (w *world) ChooseUpgrade(choice int) {
 		increase := newMax - oldMax
 		w.player.maxHP = newMax
 		w.player.hp = min(newMax, w.player.hp+increase)
+	}
+	return true
+}
+
+func (w *world) ChooseUpgrade(choice int) {
+	if w.state != stateUpgrade || choice < 0 || choice >= len(w.choices) || !w.grantRune(w.choices[choice]) {
+		return
 	}
 	w.events = append(w.events, evChoose)
 	ctx := w.draftCtx
@@ -800,6 +811,7 @@ func (w *world) finishStage() {
 	w.state = stateStageClear
 	if w.canPickRoute() {
 		w.nextRoute = routeWarm
+		w.offer = w.rollEncounter()
 	}
 	w.clearBattlefield()
 	w.events = append(w.events, evStageClear)
@@ -817,6 +829,7 @@ func (w *world) ContinueStageClear() {
 		w.events = append(w.events, evVictory)
 		return
 	}
+	w.commitEncounter()
 	// A hunt pays a token once, before the draft. It is separate from free
 	// rerolls and the lifetime cap on glow-elite drops, including under 无援.
 	if w.nextRoute == routeHunt {
@@ -1237,7 +1250,7 @@ func (w *world) healInBattle(amount int) {
 	}
 }
 
-func (w *world) hurtPlayer(dmg int, src vec) bool {
+func (w *world) hurtPlayerFrom(dmg int, src vec, source damageSource) bool {
 	p := &w.player
 	if w.state != stateBattle || p.hp <= 0 {
 		return false
@@ -1252,6 +1265,7 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 		w.addPopup(vec{p.pos.x, p.pos.y - 80}, "生存共鸣", popGold)
 	}
 	dmg = max(1, int(math.Round(float64(dmg)*mul)))
+	before := p.hp
 	p.hp = max(0, p.hp-dmg)
 	w.stageHits++
 	w.runHits++
@@ -1259,7 +1273,7 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 		// 白露月护: once per stage attempt survive lethal damage at 1 HP with
 		// 1.2s invulnerability and clear nearby enemy bullets (no energy refund).
 		// Only set bailuClearPending here; never shrink w.projectiles inside
-		// hurtPlayer because callers (stepProjectiles) hold indices into it.
+		// hurtPlayerFrom because callers (stepProjectiles) hold indices into it.
 		w.mech.bailuUsed = true
 		w.mech.bailuClearPending = true
 		p.hp = 1
@@ -1285,6 +1299,7 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 	w.addKick(away, 5.0)
 	w.events = append(w.events, evHurt)
 	if p.hp <= 0 {
+		w.fatal = fatalHit{source: source, damage: dmg, hpBefore: before, wave: w.wave}
 		w.state = stateDefeat
 		w.paused = false
 		p.attackTimer = 0

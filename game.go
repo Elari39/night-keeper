@@ -489,6 +489,8 @@ func (g *nightGame) Update(in *game.Input) {
 			}
 		case stateStageClear:
 			switch {
+			case w.canPickRoute() && in.Pressed(ui.KeyE):
+				g.dispatchTarget(uiTarget{kind: targetEncounter})
 			case w.canPickRoute() && (in.Pressed(ui.KeyLeft) || in.Pressed(ui.KeyA) || in.Pressed(ui.Key1)):
 				g.dispatchTarget(uiTarget{kind: targetStageRoute, index: int16(routeWarm)})
 			case w.canPickRoute() && (in.Pressed(ui.KeyRight) || in.Pressed(ui.KeyD) || in.Pressed(ui.Key2)):

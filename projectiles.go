@@ -27,6 +27,8 @@ type projectile struct {
 	life           float64
 	age            float64
 	friendly       bool
+	evolved        bool
+	source         damageSource
 	shape          projectileShape
 	pierce         int // extra enemy bodies pierced after the first hit (-1 = unlimited; crossbow 2 hits up to 3 enemies)
 	// cutBudget controls how many enemy bullets this friendly shot can erase:
@@ -123,6 +125,10 @@ func (w *world) stepProjectiles(dt float64) {
 				pr.outTimer -= dt
 				if pr.outTimer <= 0 {
 					pr.returning = true
+					if pr.evolved {
+						pr.radius *= 1 + returnBonus
+						pr.damage = int(math.Round(float64(pr.damage) * (1 + returnBonus)))
+					}
 					pr.hitEnemies = pr.hitEnemies[:0]
 					pr.life = max(pr.life, 1.1)
 				}
@@ -157,9 +163,8 @@ func (w *world) stepProjectiles(dt float64) {
 	}
 	dead := w.projDead
 
-	// 2. Friendly shots cancel enemy bullets on contact. Primary shots still
-	// trade 1-for-1; ultimates (gainEnergy=false) never refund energy, and a
-	// positive cutBudget (sun arrow) keeps piercing a bounded number of bullets.
+	// 2. Primary shots trade 1-for-1 unless evolved bolts have a cut budget.
+	// Ultimates (gainEnergy=false) never refund energy.
 	for i := range w.projectiles {
 		f := &w.projectiles[i]
 		if !f.friendly || dead[i] {
@@ -204,12 +209,12 @@ func (w *world) stepProjectiles(dt float64) {
 			continue
 		}
 		if pr.pos.sub(w.player.pos).len() < pr.radius+playerRadius {
-			if w.hurtPlayer(pr.damage, pr.pos) {
+			if w.hurtPlayerFrom(pr.damage, pr.pos, pr.source) {
 				dead[i] = true
 				w.addParticles(pr.pos, fxViolet, 4, 130, 3)
 			}
 		}
-		// 白露月护 can trigger inside hurtPlayer. Mark bullets in dead[] WITHOUT
+		// 白露月护 can trigger inside hurtPlayerFrom. Mark bullets in dead[] WITHOUT
 		// shrinking w.projectiles here so `pr` and `dead` indices stay valid.
 		if w.mech.bailuClearPending {
 			for j := range w.projectiles {

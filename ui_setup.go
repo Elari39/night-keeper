@@ -232,8 +232,9 @@ func (g *nightGame) drawSetupWeaponColumn(pt *ui.Painter, panel boxRect, t float
 	drawPanel(pt, detail, 14, panelHollow, acc, 0)
 	pt.Fill(ur(detail.x+1, detail.y+14, 3, detail.h-28), acc.Alpha(0.80), 2)
 	textLeft(pt, 446, 398, ui.Span{Text: selected.name, Size: 20, Weight: 800, Color: uiPaper, Font: fontSans}, false)
+	textRightMid(pt, 768, 410, ui.Span{Text: selected.tagline, Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
 	drawTagChip(pt, 786, 396, 52, 26, w.loadout.weapon.class().String(), 13, acc)
-	textLeft(pt, 446, 428, ui.Span{Text: selected.tagline, Size: 14, Weight: 600, Color: acc, Font: fontSans}, false)
+	textLeft(pt, 446, 428, ui.Span{Text: w.loadout.evolutionHint(), Size: 14, Weight: 700, Color: cGoldSoft, Font: fontSans}, false)
 	seg(pt, 446, 454, 838, 454, 1, ui.RGBA(198, 208, 228, 0.18))
 
 	drawTagChip(pt, 446, 462, 46, 24, "主武", 13, acc)
@@ -250,7 +251,9 @@ func (g *nightGame) drawSetupWeaponColumn(pt *ui.Painter, panel boxRect, t float
 		}
 		textLeft(pt, 504, 514+float64(i)*22, ui.Span{Text: line, Size: 15, Weight: 500, Color: uiPaper.Alpha(0.94), Font: fontSans}, false)
 	}
-	drawKeycapRow(pt, 642, 586, 392, [][2]string{
+	drawTagChip(pt, 446, 562, 46, 24, evolutionRecipes[w.loadout.weapon].name, 13, cGold)
+	textLeftMid(pt, 504, 574, ui.Span{Text: evolutionEffects[w.loadout.weapon], Size: 15, Weight: 600, Color: cGoldSoft, Font: fontSans}, false)
+	drawKeycapRow(pt, 642, 600, 392, [][2]string{
 		{g.attackHint(), "主武"},
 		{g.burstHint(), "绝技"},
 		{g.bindLabel(bindDash), "闪步"},

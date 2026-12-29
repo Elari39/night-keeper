@@ -24,14 +24,14 @@ func (w *world) upgradePreview(kind upgradeKind) string {
 	}
 	lv := levelIndex4(w.levels[kind])
 	nl := min(maxUpgradeLevel, lv+1)
-	return formatUpgradeDelta(w.loadout.hero, w.levels, w.metaBonuses, kind, lv, nl, lv == 0)
+	return formatUpgradeDelta(w.loadout.hero, w.levels, w.metaBonuses, w.encounter, kind, lv, nl, lv == 0)
 }
 
 // formatUpgradeDelta is the shared delta formatter used by both live draft
 // cards (w.upgradePreview) and the codex rune detail panel. For numeric runes it
 // explicitly derives stats at lv and nl from levels so callers can query any
 // level pair without relying on w.levels[kind].
-func formatUpgradeDelta(hero heroKind, levels [upgradeCount]int, meta metaBonuses, kind upgradeKind, lv, nl int, newGrant bool) string {
+func formatUpgradeDelta(hero heroKind, levels [upgradeCount]int, meta metaBonuses, encounter encounterKind, kind upgradeKind, lv, nl int, newGrant bool) string {
 	if kind < 0 || kind >= upgradeCount {
 		return ""
 	}
@@ -42,6 +42,8 @@ func formatUpgradeDelta(hero heroKind, levels [upgradeCount]int, meta metaBonuse
 		nextLvls[kind] = nl
 		cur := computeStatsWithMeta(hero, baseLvls, meta)
 		nxt := computeStatsWithMeta(hero, nextLvls, meta)
+		encounter.applyToStats(&cur)
+		encounter.applyToStats(&nxt)
 		switch kind {
 		case upHealth:
 			return fmt.Sprintf("生命上限 %d → %d", cur.maxHP, nxt.maxHP)
@@ -140,7 +142,7 @@ func codexRuneLevelLines(hero heroKind, kind upgradeKind) [3]string {
 	for lv := 1; lv <= maxUpgradeLevel; lv++ {
 		var lvls [upgradeCount]int
 		lvls[kind] = lv - 1
-		out[lv-1] = formatUpgradeDelta(hero, lvls, metaBonuses{}, kind, lv-1, lv, lv == 1)
+		out[lv-1] = formatUpgradeDelta(hero, lvls, metaBonuses{}, encounterNone, kind, lv-1, lv, lv == 1)
 	}
 	return out
 }

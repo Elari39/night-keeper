@@ -7,6 +7,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func hudWeaponSpan(w *world) ui.Span {
+	size := float32(16)
+	if w.evolved() {
+		size = 14
+	}
+	return ui.Span{Text: heroDefs[w.loadout.hero].name + " · " + w.weaponLabel(), Size: size, Weight: 700, Color: cGold, Font: fontSans}
+}
+
 // drawHUDModern is the battle readout. Three aligned top panels end at y=100,
 // clear of the arena top (y=125) and boss spawn circle. Event banners sit in
 // the quiet lower-center band above bottom capsules so they never cover the
@@ -29,7 +37,7 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	})
 	strokeCircle(pt, 66, 57, 28, 1.6, ha.Alpha(0.68))
 
-	textLeft(pt, 104, 20, ui.Span{Text: heroDefs[hero].name + " · " + weaponDefs[w.loadout.weapon].name, Size: 16, Weight: 700, Color: cGold, Font: fontSans}, false)
+	textLeft(pt, 104, 20, hudWeaponSpan(w), false)
 	textRight(pt, 366, 21, ui.Span{Text: fmt.Sprintf("灯命 %d/%d", pl.hp, pl.maxHP), Size: 15, Weight: 700, Color: cPaper(), Font: fontSans})
 
 	ratio := clamp01(g.ui.hpShown / float64(max(1, pl.maxHP)))

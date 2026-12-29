@@ -5,6 +5,19 @@ import (
 	"testing"
 )
 
+// Synthetic hits need no real caster. Production call sites always provide one.
+func (w *world) hurtPlayer(dmg int, src vec) bool {
+	return w.hurtPlayerFrom(dmg, src, damageSource{})
+}
+
+func (w *world) addProjectile(pos, vel vec, radius float64, damage int, life float64) {
+	w.addProjectileFrom(damageSource{}, pos, vel, radius, damage, life)
+}
+
+func (w *world) spawnHazard(pos vec, radius, fuse float64, damage int) {
+	w.spawnHazardFrom(damageSource{}, pos, radius, fuse, damage, 0)
+}
+
 // gainedEnergy reports the lantern charge a base gain produces after the
 // loadout multipliers have been applied by world.gainEnergy.
 func gainedEnergy(w *world, base int) int {

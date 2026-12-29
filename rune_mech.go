@@ -459,7 +459,7 @@ func (w *world) stepMech(dt float64) {
 
 // applyBailuClearCompact removes nearby enemy projectiles by compacting
 // w.projectiles. Only call where NO w.projectiles pointers are live (i.e. in
-// Step after stepEnemies / stepHazards, never inside stepProjectiles or hurtPlayer).
+// Step after stepEnemies / stepHazards, never inside stepProjectiles or hurtPlayerFrom).
 func (w *world) applyBailuClearCompact() {
 	if !w.mech.bailuClearPending {
 		return

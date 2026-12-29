@@ -225,7 +225,7 @@ func (w *world) completeBellChant(priest *enemy) {
 	for _, off := range [...]float64{-0.22, 0, 0.22} {
 		dir := vec{math.Cos(base + off), math.Sin(base + off)}
 		origin := priest.pos.add(dir.scale(priest.radius * 0.6))
-		w.addProjectile(origin, dir.scale(bellBoltSpeed), 9, priest.shotDamage, 4.5)
+		w.addProjectileFrom(priest.source(attackBellFan), origin, dir.scale(bellBoltSpeed), 9, priest.shotDamage, 4.5)
 	}
 	priest.action = actChase
 	priest.actionTimer = 0
@@ -258,7 +258,7 @@ func (w *world) stepCandlePuppet(e *enemy, dt float64) {
 		e.targetPos = e.pos
 		e.dir = vec{}
 		// Store sourceID = enemyID + 1 (0 reserved for unlinked hazards).
-		w.spawnHazardFrom(e.pos, candleBlastRadius, candleIgniteFuse, e.shotDamage, e.id+1)
+		w.spawnHazardFrom(e.source(attackIgnition), e.pos, candleBlastRadius, candleIgniteFuse, e.shotDamage, e.id+1)
 		w.emitPositionalEvent(evWarnCharge, e.pos)
 		return
 	}

@@ -600,7 +600,7 @@ func (w *world) stepImp(e *enemy, dt float64) {
 			// Lock the rune to the target captured when the windup began, so
 			// the telegraph circle and the actual hazard are identical.
 			target := e.targetPos
-			w.spawnHazard(target, 95, 0.9, e.shotDamage)
+			w.spawnHazardFrom(e.source(attackLightning), target, 95, 0.9, e.shotDamage, 0)
 			e.action = actChase
 			e.actionTimer = 0
 			e.cooldown = 2.6
@@ -876,14 +876,14 @@ func (w *world) enterBossPhaseTwo(e *enemy) {
 	w.addPopup(vec{e.pos.x, e.pos.y - e.radius - 34}, label, popViolet)
 }
 
-func (w *world) addProjectile(pos, vel vec, radius float64, damage int, life float64) {
+func (w *world) addProjectileFrom(source damageSource, pos, vel vec, radius float64, damage int, life float64) {
 	if w.runMods.enemyShotSpeedAdd != 0 {
 		vel = vel.scale(1 + w.runMods.enemyShotSpeedAdd)
 	}
 	w.nextProjID++
 	p := projectile{
 		id: w.nextProjID, pos: pos, prev: pos, vel: vel,
-		radius: radius, damage: damage, life: life,
+		radius: radius, damage: damage, life: life, source: source,
 	}
 	w.projectiles = append(w.projectiles, p)
 }
@@ -891,7 +891,7 @@ func (w *world) addProjectile(pos, vel vec, radius float64, damage int, life flo
 func (w *world) fireMothShot(e *enemy) {
 	dir := aimAt(e.pos, w.player.pos, vec{0, 1})
 	origin := e.pos.add(dir.scale(e.radius * 0.6))
-	w.addProjectile(origin, dir.scale(190), 10, e.shotDamage, 6.0)
+	w.addProjectileFrom(e.source(attackMothShot), origin, dir.scale(190), 10, e.shotDamage, 6.0)
 	w.addDirectedParticles(origin, dir, fxViolet, 3, 110, 0.5, 3)
 }
 
@@ -932,7 +932,7 @@ func (w *world) fireBossFan(e *enemy) {
 	}
 	origin := e.pos.add(dir.scale(e.radius * 0.65))
 	for i := 0; i < count; i++ {
-		w.addProjectile(origin, dirs[i].scale(175), 11, e.shotDamage, 6.0)
+		w.addProjectileFrom(e.source(attackBossFan), origin, dirs[i].scale(175), 11, e.shotDamage, 6.0)
 	}
 	w.addDirectedParticles(origin, dir, fxViolet, 6, 150, 0.8, 4)
 }
@@ -943,7 +943,7 @@ func (w *world) fireBossRing(e *enemy) {
 	for i := range count {
 		ang := offset + float64(i)*2*math.Pi/float64(count)
 		v := vec{math.Cos(ang), math.Sin(ang)}
-		w.addProjectile(e.pos.add(v.scale(e.radius*0.5)), v.scale(150), 11, 12, 6.0)
+		w.addProjectileFrom(e.source(attackRing), e.pos.add(v.scale(e.radius*0.5)), v.scale(150), 11, 12, 6.0)
 	}
 	e.ringCD = 8.0
 	w.addShockwave(e.pos, 150, 0.4, fxViolet)
@@ -957,7 +957,7 @@ func (w *world) enemyTouch(e *enemy) {
 		if !overlap || e.stun > 0 || e.cooldown > 0 {
 			return
 		}
-		if w.hurtPlayer(e.damage, e.pos) {
+		if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackTouch)) {
 			e.cooldown = 0.5
 			e.stun = max(e.stun, 0.18)
 			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
@@ -966,13 +966,13 @@ func (w *world) enemyTouch(e *enemy) {
 		}
 	case kindStone:
 		if overlap && e.action == actCharge && !e.chargeHit {
-			if w.hurtPlayer(e.chargeDamage, e.pos) {
+			if w.hurtPlayerFrom(e.chargeDamage, e.pos, e.source(attackCharge)) {
 				e.chargeHit = true
 			}
 		}
 	case kindCrow:
 		if overlap && e.action == actCharge && !e.chargeHit {
-			if w.hurtPlayer(e.damage, e.pos) {
+			if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackCharge)) {
 				e.chargeHit = true
 				e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
 				e.knockLeft = 70
@@ -981,7 +981,7 @@ func (w *world) enemyTouch(e *enemy) {
 		}
 	case kindWarden:
 		if e.action == actBash && !e.chargeHit && w.wardenBashHits(e, p.pos) {
-			if w.hurtPlayer(e.damage, e.pos) {
+			if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackBash)) {
 				e.chargeHit = true
 			}
 		}
@@ -989,7 +989,7 @@ func (w *world) enemyTouch(e *enemy) {
 		if !overlap || e.stun > 0 || e.touchCD > 0 || e.action == actWindup {
 			return
 		}
-		if w.hurtPlayer(e.damage, e.pos) {
+		if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackTouch)) {
 			e.touchCD = 0.8
 			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
 			e.knockLeft = 60
@@ -999,7 +999,7 @@ func (w *world) enemyTouch(e *enemy) {
 		if !overlap || e.stun > 0 || e.cooldown > 0 {
 			return
 		}
-		if w.hurtPlayer(e.damage, e.pos) {
+		if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackTouch)) {
 			e.cooldown = 0.7
 			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
 			e.knockLeft = 50
@@ -1011,7 +1011,7 @@ func (w *world) enemyTouch(e *enemy) {
 		if !overlap || e.stun > 0 || e.touchCD > 0 || e.action == actBellChant {
 			return
 		}
-		if w.hurtPlayer(e.damage, e.pos) {
+		if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackTouch)) {
 			e.touchCD = 1.0
 			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
 			e.knockLeft = 30
@@ -1024,7 +1024,7 @@ func (w *world) enemyTouch(e *enemy) {
 		if !overlap || e.stun > 0 || e.touchCD > 0 || e.action == actIgnite {
 			return
 		}
-		if w.hurtPlayer(e.damage, e.pos) {
+		if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackTouch)) {
 			e.touchCD = 0.9
 		}
 	case kindBoss, kindXuanming:
@@ -1033,14 +1033,14 @@ func (w *world) enemyTouch(e *enemy) {
 		}
 		if e.action == actCharge {
 			if overlap && !e.chargeHit {
-				if w.hurtPlayer(e.chargeDamage, e.pos) {
+				if w.hurtPlayerFrom(e.chargeDamage, e.pos, e.source(attackCharge)) {
 					e.chargeHit = true
 				}
 			}
 			return
 		}
 		if overlap && e.cooldown <= 0 {
-			if w.hurtPlayer(e.damage, e.pos) {
+			if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackTouch)) {
 				e.cooldown = 1.0
 			}
 		}

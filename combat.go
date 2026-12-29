@@ -13,6 +13,7 @@ type slashDef struct {
 	stun        float64
 	interrupt   bool
 	heavy       bool
+	bypassGuard bool
 }
 
 var slashDefs = [...]slashDef{
@@ -35,7 +36,19 @@ func (w *world) slashDefFor(step int) slashDef {
 
 func (w *world) scaledSlashDef(step int) slashDef {
 	def := w.slashDefFor(step)
-	cadence := w.stats().primaryCadenceMul
+	if w.evolved() {
+		switch {
+		case w.loadout.weapon == weaponBlade && step == len(slashDefs)-1:
+			def.halfArc = math.Pi
+		case w.loadout.weapon == weaponGreatsword && step == len(greatswordSlashDefs)-1:
+			def.reach += mountainReach
+			def.bypassGuard = true
+		}
+	}
+	s := w.stats()
+	def.reach *= s.primaryRangeMul
+	def.halfArc = math.Min(math.Pi, def.halfArc*(1+0.35*(s.primaryRangeMul-1)))
+	cadence := s.primaryCadenceMul
 	def.duration *= cadence
 	def.activeStart *= cadence
 	def.activeEnd *= cadence
@@ -284,7 +297,7 @@ func (w *world) firePrimary(dir vec) {
 	case weaponBow:
 		shotMul, forceCrit := w.consumePrimaryBuffs()
 		dmg, crit := w.rollPrimaryDamage(11, s.primaryDamageMul*shotMul, forceCrit)
-		w.addFriendlyProjectile(projectile{
+		w.addPrimaryShot(projectile{
 			pos: origin, vel: dir.scale(760), radius: 8 * scale,
 			damage: dmg, crit: crit, primary: true,
 			life: 0.82 * s.primaryRangeMul, shape: projArrow,
@@ -298,7 +311,7 @@ func (w *world) firePrimary(dir vec) {
 	case weaponCrossbow:
 		shotMul, forceCrit := w.consumePrimaryBuffs()
 		dmg, crit := w.rollPrimaryDamage(30, s.primaryDamageMul*shotMul, forceCrit)
-		w.addFriendlyProjectile(projectile{
+		w.addPrimaryShot(projectile{
 			pos: origin, vel: dir.scale(680), radius: 11 * scale,
 			damage: dmg, crit: crit, primary: true,
 			life: 1.0 * s.primaryRangeMul, shape: projBolt, pierce: 2,
@@ -310,7 +323,7 @@ func (w *world) firePrimary(dir vec) {
 	case weaponStaff:
 		shotMul, forceCrit := w.consumePrimaryBuffs()
 		dmg, crit := w.rollPrimaryDamage(18, s.primaryDamageMul*shotMul, forceCrit)
-		w.addFriendlyProjectile(projectile{
+		w.addPrimaryShot(projectile{
 			pos: origin, vel: dir.scale(360), radius: 18 * scale,
 			damage: dmg, crit: crit, primary: true,
 			life: 1.8 * s.primaryRangeMul, shape: projOrb,
@@ -332,7 +345,7 @@ func (w *world) firePrimary(dir vec) {
 		}
 		shotMul, forceCrit := w.consumePrimaryBuffs()
 		dmg, crit := w.rollPrimaryDamage(12, s.primaryDamageMul*shotMul, forceCrit)
-		w.addFriendlyProjectile(projectile{
+		w.addPrimaryShot(projectile{
 			pos: origin, vel: dir.scale(520), radius: 24 * scale,
 			damage: dmg, crit: crit, primary: true,
 			life: 2.2, shape: projChakram, pierce: -1,
@@ -348,16 +361,15 @@ func (w *world) resolveSlash() {
 	p := &w.player
 	s := w.stats()
 	def := w.currentSlashDef()
-	reach := def.reach * s.primaryRangeMul
-	halfArc := math.Min(math.Pi, def.halfArc*(1+0.35*(s.primaryRangeMul-1)))
-	cosHalf := math.Cos(halfArc)
+	reach := def.reach
+	cosHalf := math.Cos(def.halfArc)
 	swingMul := w.mech.swingMul
 	if swingMul <= 0 {
 		swingMul = 1
 	}
 	dmg, crit := w.rollPrimaryDamage(float64(def.damage), s.primaryDamageMul*swingMul, w.mech.swingForceCrit)
 	pierceLv := w.levels[upPierceCrit]
-	bypass := crit && pierceLv > 0
+	bypass := def.bypassGuard || (crit && pierceLv > 0)
 	knock := def.knock
 	stun := def.stun
 	if w.loadout.weapon == weaponGreatsword && p.attackStep == 1 {

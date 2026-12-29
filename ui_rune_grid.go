@@ -121,6 +121,7 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 
 	textLeft(pt, 166, 62, ui.Span{Text: "灯印总览 · 直选四印", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 3, Font: fontSerif}, true)
 	pages := runeGridPageCount()
+	textLeftMid(pt, 488, 83, ui.Span{Text: w.loadout.evolutionHint(), Size: 15, Weight: 700, Color: uiSpirit, Font: fontSans}, false)
 	textLeftMid(pt, 166, 124, ui.Span{
 		Text: fmt.Sprintf("点击卡片填入当前选中的第 %d 槽（已携带自动互换） · 共 %d 枚灯印分 %d 页", g.setupSlot+1, upgradeCount, pages),
 		Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,

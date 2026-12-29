@@ -1150,6 +1150,9 @@ func (g *nightGame) drawProjectiles(pt *ui.Painter, alpha float64) {
 			continue
 		}
 		ang := math.Atan2(pr.vel.y, pr.vel.x)
+		if pr.evolved {
+			strokeCircle(pt, at.x, at.y, pr.radius+3, 1.5, cGold.Alpha(0.74))
+		}
 		switch pr.shape {
 		case projArrow, projSunArrow:
 			col := cCyan

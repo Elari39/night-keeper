@@ -205,12 +205,14 @@ func (g *nightGame) drawWeaponCodexDetail(pt *ui.Painter, wk weaponKind) {
 		textLeftMid(pt, r.x+68, r.y+194+float64(i)*24, ui.Span{Text: lines1[i], Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
 	}
 
-	textLeftMid(pt, r.x+22, r.y+282, ui.Span{Text: wd.ultName, Size: 14, Weight: 800, Color: cGold, Font: fontSans}, false)
+	textLeftMid(pt, r.x+22, r.y+282, ui.Span{Text: "绝技", Size: 14, Weight: 800, Color: cGold, Font: fontSans}, false)
 	lines2 := wrapCJK(pt, wd.ultimate, 14, 500, r.w-96)
 	for i := 0; i < len(lines2) && i < 3; i++ {
-		textLeftMid(pt, r.x+88, r.y+282+float64(i)*24, ui.Span{Text: lines2[i], Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
+		textLeftMid(pt, r.x+68, r.y+282+float64(i)*24, ui.Span{Text: lines2[i], Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
 	}
-	textLeftMid(pt, r.x+22, r.y+362, ui.Span{Text: "职业专属灯爆/贯日/星环数值受「灯煌」「燎原」灯印加成。", Size: 12, Weight: 500, Color: uiPaperFade, Font: fontSans}, false)
+	recipe := evolutionRecipes[wk]
+	textLeftMid(pt, r.x+22, r.y+338, ui.Span{Text: "第二关起   ·   " + recipe.pair() + "   →   " + recipe.name, Size: 14, Weight: 700, Color: uiLamp, Font: fontSans}, false)
+	textLeftMid(pt, r.x+22, r.y+362, ui.Span{Text: evolutionEffects[wk], Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
 }
 
 func (g *nightGame) drawRuneCodexDetail(pt *ui.Painter, kind upgradeKind) {

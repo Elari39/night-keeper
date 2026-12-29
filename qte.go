@@ -8,16 +8,13 @@ type hazard struct {
 	fuse     float64
 	maxFuse  float64
 	damage   int
+	source   damageSource
 	sourceID int // 0 = unlinked ground rune; >0 = linked enemy id (e.g. 阴烛傀引燃)
 }
 
-func (w *world) spawnHazard(pos vec, radius, fuse float64, damage int) {
-	w.spawnHazardFrom(pos, radius, fuse, damage, 0)
-}
-
-func (w *world) spawnHazardFrom(pos vec, radius, fuse float64, damage int, sourceID int) {
+func (w *world) spawnHazardFrom(source damageSource, pos vec, radius, fuse float64, damage int, sourceID int) {
 	w.hazards = append(w.hazards, hazard{
-		pos: pos, radius: radius, fuse: fuse, maxFuse: fuse, damage: damage, sourceID: sourceID,
+		pos: pos, radius: radius, fuse: fuse, maxFuse: fuse, damage: damage, sourceID: sourceID, source: source,
 	})
 	w.addShockwave(pos, radius, fuse, fxViolet)
 }
@@ -55,6 +52,7 @@ func (w *world) shortenHazardsFromEnemy(enemyID int, fuse float64) {
 	want := enemyID + 1
 	for i := range w.hazards {
 		if w.hazards[i].sourceID == want {
+			w.hazards[i].source.attack = attackMartyr
 			w.hazards[i].fuse = min(w.hazards[i].fuse, fuse)
 			w.hazards[i].maxFuse = min(w.hazards[i].maxFuse, fuse)
 		}
@@ -77,7 +75,7 @@ func (w *world) stepHazards(dt float64) {
 		w.emitPositionalEvent(evWarnBlast, h.pos)
 		w.shake = max(w.shake, 8)
 		if h.pos.sub(w.player.pos).len() <= h.radius+playerRadius {
-			w.hurtPlayer(h.damage, h.pos)
+			w.hurtPlayerFrom(h.damage, h.pos, h.source)
 		}
 		if w.state != stateBattle {
 			clear(w.hazards[n:])

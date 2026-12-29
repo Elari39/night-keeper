@@ -73,6 +73,7 @@ func introPanelRect() boxRect      { return boxRect{x: 250, y: 56, w: 780, h: 60
 func introCTARect() boxRect        { return boxRect{x: 440, y: 554, w: 400, h: 62} }
 func stageClearPanelRect() boxRect { return boxRect{x: 230, y: 50, w: 820, h: 620} }
 func stageClearCTARect() boxRect   { return boxRect{x: 440, y: 566, w: 400, h: 62} }
+func encounterRect() boxRect       { return boxRect{x: 267, y: 313, w: 746, h: 79} }
 func stageRouteRect(route stageRoute) boxRect {
 	return boxRect{x: 267 + float64(route-routeWarm)*380, y: 456, w: 366, h: 88}
 }
@@ -246,6 +247,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		}
 	case stateStageClear:
 		if w.canPickRoute() {
+			if w.offer.kind != encounterNone && inRect(encounterRect()) {
+				return uiTarget{kind: targetEncounter}
+			}
 			for _, route := range []stageRoute{routeWarm, routeHunt} {
 				if inRect(stageRouteRect(route)) {
 					return uiTarget{kind: targetStageRoute, index: int16(route)}

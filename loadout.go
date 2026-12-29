@@ -309,17 +309,18 @@ type combatStats struct {
 // fixed-size value so comparing keys needs no allocation and stale entries can
 // never be served after a test or gameplay code edits w.levels directly.
 type statsCacheKey struct {
-	levels [upgradeCount]int
-	hero   heroKind
-	weapon weaponKind
-	meta   metaBonuses // run-start meta snapshot (value-comparable)
+	levels    [upgradeCount]int
+	hero      heroKind
+	weapon    weaponKind
+	meta      metaBonuses // run-start meta snapshot (value-comparable)
+	encounter encounterKind
 }
 
 // stats returns the cached derived numbers, recomputing only when the hero,
 // weapon or any rune level changed. It is called from every hit resolution and
 // each simulation step, so avoiding the repeated math.Pow work matters.
 func (w *world) stats() combatStats {
-	key := statsCacheKey{levels: w.levels, hero: w.loadout.hero, weapon: w.loadout.weapon, meta: w.metaBonuses}
+	key := statsCacheKey{levels: w.levels, hero: w.loadout.hero, weapon: w.loadout.weapon, meta: w.metaBonuses, encounter: w.encounter}
 	if w.statsValid && w.statsKey == key {
 		return w.statsValue
 	}
@@ -331,7 +332,9 @@ func (w *world) stats() combatStats {
 
 // computeStats is the uncached derivation behind stats().
 func (w *world) computeStats() combatStats {
-	return computeStatsWithMeta(w.loadout.hero, w.levels, w.metaBonuses)
+	s := computeStatsWithMeta(w.loadout.hero, w.levels, w.metaBonuses)
+	w.encounter.applyToStats(&s)
+	return s
 }
 
 // computeStatsFor derives combatStats purely from hero + rune levels so both

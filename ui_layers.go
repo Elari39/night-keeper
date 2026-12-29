@@ -82,7 +82,6 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		textLeft(pt, 292, 280, ui.Span{Text: objective, Size: 22, Weight: 700, Color: uiPaper, Font: fontSerif}, false)
 
 		hero := heroDefs[w.loadout.hero]
-		weapon := weaponDefs[w.loadout.weapon]
 		ha := heroAccent(w.loadout.hero)
 		wa := weaponAccent(w.loadout.weapon)
 		leftChip := boxRect{x: 292, y: 318, w: 344, h: 34}
@@ -96,8 +95,11 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		pt.Stroke(ur(rightChip.x, rightChip.y, rightChip.w, rightChip.h), wa.Alpha(0.32), 10, 1)
 		drawWeaponGlyph(pt, rightChip.x+22, rightChip.y+17, 24, w.loadout.weapon, wa)
 		textLeftMid(pt, rightChip.x+44, rightChip.y+17, ui.Span{
-			Text: "灯器  " + weapon.name + " · " + w.loadout.weapon.class().String(), Size: 14, Weight: 600, Color: uiPaper, Font: fontSans,
+			Text: "灯器  " + w.weaponLabel() + " · " + w.loadout.weapon.class().String(), Size: 14, Weight: 600, Color: uiPaper, Font: fontSans,
 		}, false)
+		if effect := w.activeEncounterText(); effect != "" {
+			textRightMid(pt, 988, 293, ui.Span{Text: effect, Size: 14, Weight: 700, Color: uiSpirit, Font: fontSans})
+		}
 
 		drawKeycapRow(pt, 640, 376, 696, [][2]string{
 			{g.movementKeys() + " / 方向键", "移动"},
@@ -136,7 +138,11 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 		cx := float32(640)
 		drawChapterMark(pt, cx, 114, "夜 行 暂 歇", 14, cGold.Alpha(0.85))
 		labelShadow(pt, cx, 138, ui.Span{Text: "暂 停", Size: 44, Weight: 800, Color: uiPaper, LetterSpacing: 8, Font: fontSerif})
-		label(pt, cx, 202, ui.Span{Text: "夜还长，先歇一口气。", Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		pauseHint := w.activeEncounterText()
+		if pauseHint == "" {
+			pauseHint = "夜还长，先歇一口气。"
+		}
+		label(pt, cx, 202, ui.Span{Text: pauseHint, Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
 		label(pt, cx, 228, ui.Span{
 			Text: fmt.Sprintf("%s · %s · 本关 %s · 灯命 %d/%d", st.label, st.name, formatTime(w.stageTime), w.player.hp, w.player.maxHP),
 			Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
@@ -337,8 +343,12 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 			action := ur(card.x+20, card.y+334, card.w-40, 32)
 			pt.Fill(action, acc.Alpha(float32(0.09+0.15*eh)), 9)
 			pt.Stroke(action, acc.Alpha(float32(0.28+0.42*eh)), 9, 1.2)
+			actionLabel, actionColor := "选择此印  →", acc
+			if evolution := w.draftEvolutionLabel(kind); evolution != "" {
+				actionLabel, actionColor = evolution, uiLamp
+			}
 			labelMid(pt, ccx, card.y+350, ui.Span{
-				Text: "选择此印  →", Size: 16, Weight: 700, Color: acc.Alpha(float32(0.88 + 0.12*eh)), Font: fontSans,
+				Text: actionLabel, Size: 16, Weight: 700, Color: actionColor.Alpha(float32(0.88 + 0.12*eh)), Font: fontSans,
 			})
 		})
 	}
@@ -353,6 +363,13 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 		nextLabel += "  ·  " + routeName(w.nextRoute)
 	}
 	label(pt, cx, 636, ui.Span{Text: nextLabel, Size: 17, Weight: 700, Color: cGoldSoft, Font: fontSans})
+	recipe := evolutionRecipes[w.loadout.weapon]
+	evolution := recipe.pair() + " → " + recipe.name
+	if recipe.ready(&w.levels) {
+		evolution = "已凑齐 · " + recipe.name
+	}
+	labelMid(pt, 241, 153, ui.Span{Text: evolution, Size: 15, Weight: 700, Color: uiLamp, Font: fontSans})
+	labelMid(pt, 241, 177, ui.Span{Text: evolutionEffects[w.loadout.weapon], Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
 	footText := resonanceLabel(w.stats().resonances) + "   ·   同印升级不重复计数"
 	footColor := uiPaperFade
 	if g.noticeText != "" && g.steps < g.noticeUntil {
@@ -402,13 +419,20 @@ func (g *nightGame) drawStageClearLayer(pt *ui.Painter) {
 		if w.route != routeNone {
 			textRightMid(pt, 1012, 284, ui.Span{Text: routeName(w.route) + " · 已过关", Size: 15, Weight: 600, Color: cGoldSoft, Font: fontSans})
 		}
-		drawRuneChipFlowInBand(pt, 640, 308, 386, 746, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
-		labelMid(pt, 640, 399, ui.Span{Text: resonanceLabel(w.stats().resonances), Size: 14, Weight: 700, Color: cGold, Font: fontSans})
+		if w.canPickRoute() && w.offer.kind != encounterNone {
+			g.drawEncounter(pt)
+		} else {
+			drawRuneChipFlowInBand(pt, 640, 308, 386, 746, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
+		}
+		labelMid(pt, 640, 405, ui.Span{Text: fitText(pt, w.clearBuildLabel(), 14, 700, 742), Size: 14, Weight: 700, Color: cGold, Font: fontSans})
 		seg(pt, 274, 418, 1006, 418, 1, ui.RGBA(203, 213, 232, 0.16))
 		ctaText := "继续 · 查阅灯录"
 		if w.canPickRoute() {
 			g.drawRouteChoices(pt)
 			ctaText = "确认路线 · 选印"
+			if w.offer.accepted {
+				ctaText = "确认奇遇与路线"
+			}
 		} else {
 			labelMid(pt, 640, 482, ui.Span{Text: "最后一盏灯已点明 · 继续查看本轮完整灯录", Size: 17, Weight: 600, Color: uiPaperDim, Font: fontSans})
 		}
@@ -451,15 +475,10 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 			drawStatTile(pt, tileX+float64(i)*(tileW+gap), 236, tileW, tileH, tile[0], tile[1], uiDanger, 0.45)
 		}
 
-		label(pt, cx, 328, ui.Span{Text: "灯印强化", Size: 14, Weight: 700, Color: cGold, Font: fontSans})
-		chipsBottom := drawRuneChipFlowInBand(pt, 640, 352, 450, 704, leveledChipItems(w.levels), 14, 28, 6, "尚未获得关间灯印强化")
-		startY := max(464.0, chipsBottom+10)
-		label(pt, cx, float32(startY), ui.Span{
-			Text: "开局灯印  " + joinStartingNames(w.loadout.skills), Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
-		})
-		subY := max(496.0, startY+30)
-		label(pt, cx, float32(subY), ui.Span{
-			Text: "生命回满，保留灯印和路线，从本关第一阵重来", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
+		drawFatalHit(pt, w.fatal)
+		drawRuneChipFlowInBand(pt, 640, 414, 492, 704, leveledChipItems(w.levels), 14, 28, 6, "尚未获得关间灯印强化")
+		label(pt, cx, 498, ui.Span{
+			Text: "开局灯印  " + joinStartingNames(w.loadout.skills) + "     /     重试回满灯命，保留灯印、路线与奇遇效果", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
 		})
 
 		rt := defeatRetryRect()
@@ -521,7 +540,7 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 			drawStatTile(pt, tileX+float64(i)*(tileW+gap), 332, tileW, tileH, tile[0], tile[1], cGold, 0.75)
 		}
 		label(pt, cx, 416, ui.Span{
-			Text: fmt.Sprintf("守夜人 %s   ·   灯器 %s   ·   重试 %d 次", heroDefs[w.loadout.hero].name, weaponDefs[w.loadout.weapon].name, w.retries),
+			Text: fmt.Sprintf("守夜人 %s   ·   灯器 %s   ·   重试 %d 次", heroDefs[w.loadout.hero].name, w.weaponLabel(), w.retries),
 			Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans,
 		})
 		drawRuneChipFlowInBand(pt, 640, 446, 520, 796, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")

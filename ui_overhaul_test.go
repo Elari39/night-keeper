@@ -121,6 +121,7 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 		{"setup reduced", setupReducedRect()},
 		{"intro CTA", introCTARect()},
 		{"stage clear CTA", stageClearCTARect()},
+		{"encounter", encounterRect()},
 		{"warm route", stageRouteRect(routeWarm)},
 		{"hunt route", stageRouteRect(routeHunt)},
 		{"defeat retry", defeatRetryRect()},
@@ -142,6 +143,9 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 		{defeatRetryRect(), defeatTitleRect()},
 		{victoryPrimaryRect(), victoryTitleRect()},
 		{stageRouteRect(routeWarm), stageRouteRect(routeHunt)},
+		{encounterRect(), stageRouteRect(routeWarm)},
+		{encounterRect(), stageRouteRect(routeHunt)},
+		{encounterRect(), stageClearCTARect()},
 		{stageRouteRect(routeWarm), stageClearCTARect()},
 		{stageRouteRect(routeHunt), stageClearCTARect()},
 	} {
@@ -178,12 +182,15 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 	inside("intro CTA", introCTARect(), uiTarget{kind: targetIntroCTA})
 
 	g.w.state = stateStageClear
+	g.w.offer = g.w.rollEncounter()
+	inside("encounter", encounterRect(), uiTarget{kind: targetEncounter})
 	inside("stage clear CTA", stageClearCTARect(), uiTarget{kind: targetStageClearCTA})
 	for _, route := range []stageRoute{routeWarm, routeHunt} {
 		inside("route", stageRouteRect(route), uiTarget{kind: targetStageRoute, index: int16(route)})
 	}
 	g.w.stage = len(stageDefs) - 1
 	inside("final stage has no routes", stageRouteRect(routeHunt), uiTarget{})
+	inside("final stage has no encounter", encounterRect(), uiTarget{})
 
 	g.w.state = stateDefeat
 	inside("defeat retry", defeatRetryRect(), uiTarget{kind: targetDefeatRetry})
@@ -580,15 +587,52 @@ func TestLayoutTextAndChipBudgets(t *testing.T) {
 		if scBottom > 386 {
 			t.Errorf("stage clear full chips bottom = %.1f, want <= 386", scBottom)
 		}
-		dBottom := chipBottom(352, 450, 704)
-		startY := math.Max(464, dBottom+10)
-		subY := math.Max(496, startY+30)
-		if subY+20 >= defeatRetryRect().y {
-			t.Errorf("defeat max chips crowd retry button: sub bottom %.1f >= retry top %.1f", subY+20, defeatRetryRect().y)
+		if bottom := chipBottom(414, 492, 704); bottom > 492 {
+			t.Errorf("defeat max chips crowd retry text: bottom %.1f", bottom)
 		}
 		vBottom := chipBottom(446, 520, 796)
 		if vBottom > 520 {
 			t.Errorf("victory max chips bottom %.1f, want <= 520", vBottom)
+		}
+	})
+}
+
+func TestEncounterEvolutionAndRecapTextBudgets(t *testing.T) {
+	w := newWorld(82)
+	w.NewRun()
+	w.stage = 1
+	measureOnPainter(t, func(pt *ui.Painter) {
+		check := func(s string, size float32, maxWidth float32) {
+			t.Helper()
+			width, _ := pt.MeasureText(0, ui.Span{Text: s, Size: size, Weight: 700, Font: fontSans})
+			if s == "" || width > maxWidth {
+				t.Errorf("text %q width %.1f, budget %.1f", s, width, maxWidth)
+			}
+		}
+		for k := encounterFestival; k < encounterCount; k++ {
+			w.offer = encounterOffer{kind: k, rune: upHealth}
+			w.encounter = k
+			check(w.offerText(), 15, 560)
+			check(encounterStories[k], 14, 390)
+			if effect := w.activeEncounterText(); effect != "" {
+				check(effect, 14, 360)
+			}
+		}
+		for k := weaponKind(0); k < weaponCount; k++ {
+			r := evolutionRecipes[k]
+			w.loadout.weapon = k
+			w.loadout.skills = []upgradeKind{r.first, r.second, upHealth, upUltDamage}
+			w.levels = w.loadout.startingLevels()
+			check(w.loadout.evolutionHint(), 14, 392)
+			check(evolutionEffects[k], 13, 270)
+			check(evolutionEffects[k], 15, 328)
+			header := hudWeaponSpan(w)
+			check(header.Text, header.Size, 152)
+			check("灯命 228/228", 15, 102)
+		}
+		for _, a := range attackAdvice {
+			check(a.tip, 15, 640)
+			check("巨力鸣铃祭司 · "+a.name, 18, 284)
 		}
 	})
 }

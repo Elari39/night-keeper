@@ -11,14 +11,16 @@ import (
 // projectiles and charges, and fires a full lantern burst when something is in
 // range. It does not see the future and does not use the mouse adapter.
 type fightBot struct {
-	strafeSign float64
-	flipCD     int
-	priority   []upgradeKind
-	useBurst   bool
-	useDash    bool
-	hero       heroKind
-	weapon     weaponKind // zero value weaponBlade preserves legacy default
-	route      stageRoute // routeNone keeps the default choice
+	strafeSign     float64
+	flipCD         int
+	priority       []upgradeKind
+	useBurst       bool
+	useDash        bool
+	hero           heroKind
+	weapon         weaponKind // zero value weaponBlade preserves legacy default
+	route          stageRoute // routeNone keeps the default choice
+	skills         []upgradeKind
+	takeEncounters bool
 }
 
 func (b *fightBot) choose(w *world) {
@@ -253,17 +255,19 @@ func (b *fightBot) input(w *world) stepInput {
 }
 
 type botResult struct {
-	state   gameState
-	stage   int
-	wave    int
-	hp      int
-	maxHP   int
-	time    float64
-	kills   int
-	hits    int
-	casts   int
-	levels  [upgradeCount]int
-	entered bool
+	state      gameState
+	stage      int
+	wave       int
+	hp         int
+	maxHP      int
+	time       float64
+	kills      int
+	hits       int
+	casts      int
+	levels     [upgradeCount]int
+	entered    bool
+	evolved    bool
+	encounters int
 }
 
 func (r botResult) won() bool { return r.state == stateVictory }
@@ -312,6 +316,46 @@ func TestFightBotRouteMatrix(t *testing.T) {
 				t.Errorf("A%d route %d: no wins across any loadout", a, path)
 			}
 			t.Logf("ROUTES A%d %s wins=%d/%d avgWin=%.1fs avgHits=%.1f avgCasts=%.1f", a, routeName(path), wins, total, elapsed/float64(max(1, wins)), float64(hits)/float64(total), float64(casts)/float64(total))
+		}
+	}
+}
+
+// Exercise the opt-in paths separately so the route matrix keeps its baseline.
+func TestFightBotEvolutionMatrix(t *testing.T) {
+	if testing.Short() {
+		t.Skip("full evolution and encounter matrix")
+	}
+	for _, a := range []int{0, 3} {
+		mode, level := normalizeRunModeForAscension(runModeNormal, a)
+		for _, path := range []stageRoute{routeWarm, routeHunt} {
+			var wins, total, evolved, deals int
+			var elapsed float64
+			for hero := range heroKind(heroCount) {
+				for weapon := range weaponKind(weaponCount) {
+					recipe := evolutionRecipes[weapon]
+					b := &fightBot{hero: hero, weapon: weapon, route: path, useBurst: true, useDash: true, takeEncounters: true,
+						skills:   []upgradeKind{recipe.first, recipe.second, upHealth, upUltDamage},
+						priority: []upgradeKind{upHealth, upEdge, upUltDamage, upDash}}
+					seed := uint64(119 + int(hero)*int(weaponCount) + int(weapon))
+					r := runChallengeFightBot(seed, mode, level, 0, 0, b)
+					if !r.entered || (!r.won() && r.state != stateDefeat) || (r.stage > 0 && !r.evolved) || r.encounters > r.stage {
+						t.Fatalf("A%d %s %s %s stalled or skipped evolution: %v", a, routeName(path), heroDefs[hero].name, recipe.name, r)
+					}
+					total++
+					if r.evolved {
+						evolved++
+					}
+					deals += r.encounters
+					if r.won() {
+						wins++
+						elapsed += r.time
+					}
+				}
+			}
+			if wins == 0 || deals == 0 {
+				t.Fatalf("A%d %s: no wins or no encounters", a, routeName(path))
+			}
+			t.Logf("EVOLUTION A%d %s wins=%d/%d avgWin=%.1fs evolved=%d encounters=%d", a, routeName(path), wins, total, elapsed/float64(wins), evolved, deals)
 		}
 	}
 }

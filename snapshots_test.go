@@ -48,6 +48,13 @@ func saveGameFrame(t *testing.T, g *nightGame, name string) {
 		t.Fatalf("snapshot %s size = %v, want %dx%d", name, img.Bounds(), int(canvasW), int(canvasH))
 	}
 	writeFramePNG(t, img, name)
+	if os.Getenv("NIGHTKEEPER_SNAPSHOT_DIR") != "" {
+		switch name {
+		case "setup_default.png", "setup.png", "rune_grid_page2.png", "stage_clear.png", "upgrade_lv3_reroll.png",
+			"evolved_intro.png", "evolved_battle.png", "evolved_heavy.png", "pause_resonance.png", "defeat.png", "defeat_max_chips.png", "victory.png", "codex_weapon_detail.png":
+			writeFramePNG(t, renderGameFrameAt(t, g, 960, 540), "small_"+name)
+		}
+	}
 }
 
 func writeFramePNG(t *testing.T, img *image.RGBA, name string) {
@@ -646,6 +653,7 @@ func TestRenderSnapshots(t *testing.T) {
 	}
 	g.steps = 220
 	w.selectRoute(routeHunt)
+	w.toggleEncounter()
 	saveGameFrame(t, g, "stage_clear.png")
 
 	// Defeat.
@@ -653,7 +661,7 @@ func TestRenderSnapshots(t *testing.T) {
 	w = g.w
 	w.NewRun()
 	w.stage = 1
-	w.state = stateDefeat
+	w.state = stateBattle
 	w.wave = 1
 	w.route = routeHunt
 	w.levels[upEdge] = 2
@@ -661,7 +669,8 @@ func TestRenderSnapshots(t *testing.T) {
 	w.runTime = 171.6
 	w.attempts = 3
 	w.retries = 1
-	w.player.hp = 0
+	w.player.hp = 9
+	w.hurtPlayerFrom(18, w.player.pos, damageSource{enemy: uint8(kindImp), elite: eliteFury, attack: attackLightning})
 	g.steps = 300
 	saveGameFrame(t, g, "defeat.png")
 
@@ -728,10 +737,12 @@ func TestRenderSnapshots(t *testing.T) {
 	w = g.w
 	w.NewRun()
 	w.stage = 2
-	w.state = stateDefeat
+	w.state = stateBattle
 	for i := range w.levels {
 		w.levels[i] = (i % 2) + 1
 	}
+	w.player.hp = 2
+	w.hurtPlayerFrom(32, w.player.pos, damageSource{enemy: uint8(kindCandlePuppet), elite: eliteSwift, attack: attackMartyr})
 	w.kills = 88
 	w.runTime = 405.3
 	saveGameFrame(t, g, "defeat_max_chips.png")
@@ -761,7 +772,7 @@ func TestRenderSnapshots(t *testing.T) {
 	w.rerollTokens = 1
 	w.nextRoute = routeHunt
 	w.levels[upThunderCharge] = 1
-	w.choices = []upgradeKind{upThunderCharge, upPierceCrit, upEmberField}
+	w.choices = []upgradeKind{upThunderCharge, upPierceCrit, upRange}
 	g.upgradeFocus = 1
 	g.ui.settle(g.w)
 	g.upgradeFocus = 1
@@ -780,12 +791,44 @@ func TestRenderSnapshots(t *testing.T) {
 	g.runeGridOpen = false
 	g.w.StartRun()
 	g.w.stage, g.w.route = 2, routeHunt
+	g.w.encounter, g.w.levels[upRange] = encounterPact, 1
 	g.w.levels[upThunderCharge], g.w.levels[upMove] = 1, 1
 	g.w.BeginBattle()
 	g.w.TogglePause()
 	g.pauseFocusVisible = true
 	g.ui.settle(g.w)
 	saveGameFrame(t, g, "pause_resonance.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.loadout.weapon = weaponStaff
+	w.NewRun()
+	w.levels[upUltSize], w.levels[upRange] = 1, 1
+	w.stage, w.route, w.encounter = 1, routeWarm, encounterFestival
+	g.ui.settle(w)
+	saveGameFrame(t, g, "evolved_intro.png")
+	w.BeginBattle()
+	w.addEnemy(kindStone, vec{640, 248})
+	w.firePrimary(vec{0, -1})
+	for range 18 {
+		w.Step(stepInput{})
+	}
+	g.ui.settle(w)
+	saveGameFrame(t, g, "evolved_battle.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.loadout.hero, w.loadout.weapon = heroBailu, weaponGreatsword
+	w.loadout.skills = []upgradeKind{upArmor, upEdge, upHealth, upRange}
+	w.NewRun()
+	w.stage, w.route = 1, routeHunt
+	w.BeginBattle()
+	w.player.comboIndex = 1
+	w.startAttack(vec{0, -1})
+	w.player.attackElapsed = 0.28
+	w.player.attackTimer -= w.player.attackElapsed
+	g.ui.settle(w)
+	saveGameFrame(t, g, "evolved_heavy.png")
 
 	// Batch 4A talents / cosmetics / presets modal review snapshot.
 	g = newNightGame(art, false, 42)
@@ -842,6 +885,11 @@ func TestRenderSnapshots(t *testing.T) {
 		g.selectCodexIndex(int(kindBellPriest))
 		g.ui.settle(g.w)
 		saveGameFrame(t, g, "codex_enemy_detail.png")
+
+		g.codexCat = 1
+		g.selectCodexIndex(int(weaponBlade))
+		g.ui.settle(g.w)
+		saveGameFrame(t, g, "codex_weapon_detail.png")
 
 		g.codexCat = 2
 		g.selectCodexIndex(int(upStarSplash))
@@ -903,7 +951,7 @@ func TestRenderSnapshots(t *testing.T) {
 	mustSetBellShield(w, s2, 4.1)
 
 	pupID := w.addEnemy(kindCandlePuppet, vec{840, 430})
-	w.spawnHazardFrom(vec{840, 430}, candleBlastRadius, 0.52, 18, pupID+1)
+	w.spawnHazardFrom(enemyByID(w, pupID).source(attackIgnition), vec{840, 430}, candleBlastRadius, 0.52, 18, pupID+1)
 	pupE := enemyByID(w, pupID)
 	pupE.action = actIgnite
 	pupE.actionTimer = 0.52

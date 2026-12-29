@@ -31,7 +31,7 @@ func (w *world) fireXuanmingRingWave(e *enemy, offset float64) {
 	for i := 0; i < xuanmingSpiralCount; i++ {
 		ang := offset + float64(i)*2*math.Pi/float64(xuanmingSpiralCount)
 		v := vec{math.Cos(ang), math.Sin(ang)}
-		w.addProjectile(e.pos.add(v.scale(e.radius*0.5)), v.scale(xuanmingRingSpeed), 11, e.shotDamage, 6.0)
+		w.addProjectileFrom(e.source(attackSpiral), e.pos.add(v.scale(e.radius*0.5)), v.scale(xuanmingRingSpeed), 11, e.shotDamage, 6.0)
 	}
 	w.addShockwave(e.pos, 150, 0.36, fxViolet)
 }
@@ -83,7 +83,7 @@ func (w *world) stepBossXuanming(e *enemy, dt float64) {
 			e.chargeHit = false
 			e.dir = vec{}
 			// Brief unlinked landing ember rune with visible ground warning.
-			w.spawnHazard(e.pos, 80, 0.55, 14)
+			w.spawnHazardFrom(e.source(attackEmbers), e.pos, 80, 0.55, 14, 0)
 		}
 		return
 	case actRest:

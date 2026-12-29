@@ -755,11 +755,15 @@ func runChallengeFightBot(seed uint64, mode, ascension, posIdx, negIdx int, b *f
 	w := newWorld(seed)
 	w.loadout.hero = b.hero
 	w.loadout.weapon = b.weapon
+	if b.skills != nil {
+		w.loadout.skills = b.skills
+	}
 	w.runMode, w.ascension = mode, ascension
 	w.affixPos, w.affixNeg = posIdx, negIdx
 	w.NewRun()
 	const maxSteps = 60 * 60 * 12
 	entered := false
+	encounters := 0
 fight:
 	for steps := 0; steps < maxSteps; steps++ {
 		switch w.state {
@@ -770,6 +774,9 @@ fight:
 			if b.route != routeNone {
 				w.selectRoute(b.route)
 			}
+			if b.takeEncounters && w.toggleEncounter() {
+				encounters++
+			}
 			w.ContinueStageClear()
 		case stateUpgrade:
 			b.choose(w)
@@ -779,7 +786,7 @@ fight:
 			break fight
 		}
 	}
-	return botResult{state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp, maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels, entered: entered, hits: w.runHits, casts: w.ultCastSeq}
+	return botResult{state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp, maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels, entered: entered, hits: w.runHits, casts: w.ultCastSeq, evolved: w.evolved(), encounters: encounters}
 }
 
 func TestChallengeBotAscensionAndAffixRunsReachTerminalOutcomes(t *testing.T) {

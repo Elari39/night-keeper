@@ -112,8 +112,13 @@ func drawPauseRunes(pt *ui.Painter, w *world) {
 		textRightMid(pt, 304, y, ui.Span{Text: status, Size: 13, Weight: 600, Color: acc, Font: fontSans})
 		textLeftMid(pt, 76, y+23, ui.Span{Text: resonanceEffects[i], Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
 	}
-	labelMid(pt, 1098, 148, ui.Span{Text: "本轮灯印", Size: 22, Weight: 800, Color: uiSpirit, Font: fontSerif})
-	labelMid(pt, 1098, 180, ui.Span{Text: "双标签分别计入对应流派", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans})
+	recipe := evolutionRecipes[w.loadout.weapon]
+	heading, detail := "本轮灯印", "第二关起  "+recipe.pair()+" → "+recipe.name
+	if w.evolved() {
+		heading, detail = w.weaponLabel(), evolutionEffects[w.loadout.weapon]
+	}
+	labelMid(pt, 1098, 148, ui.Span{Text: heading, Size: 22, Weight: 800, Color: uiSpirit, Font: fontSerif})
+	labelMid(pt, 1098, 180, ui.Span{Text: detail, Size: 13, Weight: 600, Color: uiPaperDim, Font: fontSans})
 	items := leveledChipItems(w.levels)
 	if len(items) > 7 {
 		drawRuneChipFlowInBand(pt, 1098, 200, 510, 264, items, 14, 28, 6, "")

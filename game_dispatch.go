@@ -199,6 +199,10 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 			g.aim = aimKeyboard
 			g.snd.uiConfirm(g.muted)
 		}
+	case targetEncounter:
+		if w.toggleEncounter() {
+			g.snd.uiClick(g.muted)
+		}
 	case targetStageRoute:
 		if (t.index == int16(routeWarm) || t.index == int16(routeHunt)) && w.selectRoute(stageRoute(t.index)) {
 			g.snd.uiClick(g.muted)
