@@ -24,7 +24,9 @@ func (g *nightGame) attachProfile(s *profileStore) {
 	g.segCommittedTime = 0
 	g.runDefeats = 0
 	g.segCommittedElite = 0
+	g.segCommittedEnemyMask = 0
 	g.stageShardsMask = 0
+	g.runHistoryRecorded = false
 	if s == nil {
 		return
 	}
@@ -87,6 +89,7 @@ func (g *nightGame) resetSegmentBaseline() {
 	g.segCommittedQtes = 0
 	g.segCommittedTime = 0
 	g.segCommittedElite = 0
+	g.segCommittedEnemyMask = 0
 }
 
 // currentSegmentDelta returns the part of the live attempt counters that has
@@ -94,11 +97,12 @@ func (g *nightGame) resetSegmentBaseline() {
 // (never cumulative w.kills / w.runTime), so a stage retry can never double-count.
 func (g *nightGame) currentSegmentDelta() runSegment {
 	return runSegment{
-		Seconds: max(0, g.w.stageTime-g.segCommittedTime),
-		Kills:   max(0, g.w.stageKills-g.segCommittedKills),
-		Qtes:    max(0, g.w.stageQtes-g.segCommittedQtes),
-		Stage:   g.w.stage + 1,
-		Elites:  max(0, g.w.stageEliteKills-g.segCommittedElite),
+		Seconds:   max(0, g.w.stageTime-g.segCommittedTime),
+		Kills:     max(0, g.w.stageKills-g.segCommittedKills),
+		Qtes:      max(0, g.w.stageQtes-g.segCommittedQtes),
+		Stage:     g.w.stage + 1,
+		Elites:    max(0, g.w.stageEliteKills-g.segCommittedElite),
+		EnemyMask: g.w.seenEnemyMask &^ g.segCommittedEnemyMask,
 	}
 }
 
@@ -107,6 +111,7 @@ func (g *nightGame) markSegmentCommitted() {
 	g.segCommittedQtes = g.w.stageQtes
 	g.segCommittedTime = g.w.stageTime
 	g.segCommittedElite = g.w.stageEliteKills
+	g.segCommittedEnemyMask = g.w.seenEnemyMask
 }
 
 // commitCurrentSegment folds uncommitted live-attempt kills/qtes/time into the
@@ -120,7 +125,7 @@ func (g *nightGame) commitCurrentSegment(extraDefeat bool) []achievementDef {
 	if extraDefeat {
 		d.Defeats = 1
 	}
-	if d.Kills == 0 && d.Qtes == 0 && d.Elites == 0 && d.Seconds <= 0 && d.Defeats == 0 && d.Stage <= g.prof.statsSnapshot().BestStage {
+	if d.Kills == 0 && d.Qtes == 0 && d.Elites == 0 && d.EnemyMask == 0 && d.Seconds <= 0 && d.Defeats == 0 && d.Stage <= g.prof.statsSnapshot().BestStage {
 		return nil
 	}
 	defs := g.prof.recordRunProgress(d)
@@ -166,6 +171,7 @@ func (g *nightGame) recordRunTransitions(prev gameState) {
 		}
 		g.runDefeats = 0
 		g.stageShardsMask = 0
+		g.runHistoryRecorded = false
 		g.resetSegmentBaseline()
 		g.startTutorialIfNeeded()
 	case w.state == stateStageClear && prev != stateStageClear:
@@ -224,7 +230,12 @@ func (g *nightGame) onRunEnded(victory bool) {
 	}
 	w := g.w
 	tail := g.currentSegmentDelta()
+	if !g.runHistoryRecorded {
+		g.runHistoryRecorded = true
+		g.prof.recordRunSummary(g.buildCurrentRunRecord(victory))
+	}
 	g.announceAchievements(g.prof.recordRunEnd(runOutcome{
+		EnemyMask:    w.seenEnemyMask,
 		Victory:      victory,
 		Stage:        w.stage + 1,
 		Seconds:      tail.Seconds,

@@ -136,6 +136,16 @@ type profileMeta struct {
 	Presets          [4]profileLoadout `json:"presets"`
 	PresetFilled     [4]bool           `json:"presetFilled"`
 	UnlockAll        bool              `json:"unlockAll"`
+
+	// Schema v4 additions (records hub, codex, and pre-provisioned 4C fields):
+	RecentRuns        []runRecord      `json:"recentRuns"`
+	Mastery           [24]masteryEntry `json:"mastery"` // indexed by hero*weaponCount + weapon
+	EnemyCodexMask    uint64           `json:"enemyCodexMask"`
+	DailyFirstWinDate string           `json:"dailyFirstWinDate"` // yyyy-mm-dd, "" = none
+	AscensionUnlocked int              `json:"ascensionUnlocked"`
+	AscensionBestTime [6]float64       `json:"ascensionBestTime"` // index by ascension 0..5
+	AscensionWins     [6]int           `json:"ascensionWins"`
+	LastAscension     int              `json:"lastAscension"`
 }
 
 func defaultProfileMeta() profileMeta {
@@ -152,6 +162,7 @@ func defaultProfileMeta() profileMeta {
 }
 
 func cloneMetaProfile(m profileMeta) profileMeta {
+	m = cloneRecordsMeta(m)
 	m.LitAchievements = slices.Clone(m.LitAchievements)
 	for i := 0; i < len(m.Presets); i++ {
 		m.Presets[i].Skills = append([]int(nil), m.Presets[i].Skills...)
@@ -163,7 +174,8 @@ func metaProfileEqual(a, b profileMeta) bool {
 	if a.Shards != b.Shards || a.TalentLevels != b.TalentLevels ||
 		a.CosmeticUnlocked != b.CosmeticUnlocked || a.CosmeticSelected != b.CosmeticSelected ||
 		a.PresetFilled != b.PresetFilled || a.UnlockAll != b.UnlockAll ||
-		!slices.Equal(a.LitAchievements, b.LitAchievements) {
+		!slices.Equal(a.LitAchievements, b.LitAchievements) ||
+		!recordsMetaEqual(a, b) {
 		return false
 	}
 	for i := 0; i < len(a.Presets); i++ {
@@ -203,7 +215,7 @@ func validProfileMeta(m profileMeta) bool {
 		}
 		seen[id] = true
 	}
-	return true
+	return validRecordsMeta(m)
 }
 
 func knownAchievementID(id string) bool {
@@ -291,6 +303,8 @@ func migrateProfileToCurrent(p profile) (profile, bool) {
 			p = migrateProfileV1ToV2(p)
 		case 2:
 			p = migrateProfileV2ToV3(p)
+		case 3:
+			p = migrateProfileV3ToV4(p)
 		default:
 			return p, false
 		}

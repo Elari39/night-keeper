@@ -23,15 +23,6 @@ func combatWorld(stage int) *world {
 	return w
 }
 
-func enemyByID(w *world, id int) *enemy {
-	for i := range w.enemies {
-		if w.enemies[i].id == id {
-			return &w.enemies[i]
-		}
-	}
-	return nil
-}
-
 func TestSlashComboDamageArcAndEnergy(t *testing.T) {
 	runCombo := func(t *testing.T, w *world) {
 		t.Helper()

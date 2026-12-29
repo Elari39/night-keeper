@@ -155,18 +155,7 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		return g.targetAtRuneGrid(x, y)
 	}
 	if g.recordsOpen {
-		if inRect(recordsCloseRect()) {
-			return uiTarget{kind: targetRecordsClose}
-		}
-		if g.recordsPageCount() > 1 {
-			if inRect(recordsPrevPageRect()) {
-				return uiTarget{kind: targetRecordsPrevPage}
-			}
-			if inRect(recordsNextPageRect()) {
-				return uiTarget{kind: targetRecordsNextPage}
-			}
-		}
-		return uiTarget{}
+		return g.targetAtRecordsLogical(x, y)
 	}
 	w := g.w
 	switch w.state {
@@ -309,3 +298,61 @@ func talentPresetLoadRect(i int) boxRect {
 	return boxRect{x: 1064, y: 195 + float64(i)*88, w: 76, h: 40}
 }
 func talentUnlockAllRect() boxRect { return boxRect{x: 788, y: 542, w: 362, h: 62} }
+
+// Batch 4B 灯录 Hub and codex layout rectangles.
+const recordsTabCount = 4
+
+func recordsTabRect(i int) boxRect {
+	return boxRect{x: 186 + float64(i)*166, y: 106, w: 154, h: 32}
+}
+func recordsCodexCatRect(i int) boxRect {
+	return boxRect{x: 186 + float64(i)*118, y: 146, w: 108, h: 28}
+}
+func codexListRowRect(slot int) boxRect {
+	return boxRect{x: 186, y: 182 + float64(slot)*66, w: 344, h: 56}
+}
+func codexDetailRect() boxRect { return boxRect{x: 546, y: 182, w: 548, h: 386} }
+
+func (g *nightGame) targetAtRecordsLogical(x, y float64) uiTarget {
+	inRect := func(r boxRect) bool { return r.contains(x, y) }
+	if inRect(recordsCloseRect()) {
+		return uiTarget{kind: targetRecordsClose}
+	}
+	for i := 0; i < recordsTabCount; i++ {
+		if inRect(recordsTabRect(i)) {
+			return uiTarget{kind: targetRecordsTab, index: int16(i)}
+		}
+	}
+	if g.recordsTab == recordsTabCodex {
+		for i := 0; i < 3; i++ {
+			if inRect(recordsCodexCatRect(i)) {
+				return uiTarget{kind: targetCodexCat, index: int16(i)}
+			}
+		}
+	}
+	if g.recordsPageCount() > 1 {
+		if inRect(recordsPrevPageRect()) {
+			return uiTarget{kind: targetRecordsPrevPage}
+		}
+		if inRect(recordsNextPageRect()) {
+			return uiTarget{kind: targetRecordsNextPage}
+		}
+	}
+	switch g.recordsTab {
+	case recordsTabRecent:
+		start, end := pagedBounds(g.recordsRecentCount(), g.recordsPage, runListPageSize)
+		for slot := 0; slot < end-start; slot++ {
+			if inRect(codexListRowRect(slot)) {
+				return uiTarget{kind: targetRunSelect, index: int16(start + slot)}
+			}
+		}
+	case recordsTabCodex:
+		start, end := pagedBounds(g.codexItemCount(), g.recordsPage, codexPageSize)
+		for slot := 0; slot < end-start; slot++ {
+			if inRect(codexListRowRect(slot)) {
+				return uiTarget{kind: targetCodexSelect, index: int16(start + slot)}
+			}
+		}
+	}
+	return uiTarget{}
+}

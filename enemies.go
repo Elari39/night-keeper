@@ -162,6 +162,9 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 		kind = kindMist
 	}
 	spec := enemySpecFor(kind)
+	if validEnemyKind(kind) {
+		w.seenEnemyMask |= 1 << uint(kind)
+	}
 	hpPercent, dmgPercent := stageScaling(w.stage)
 	pos = w.clampArenaP(pos)
 	id := w.nextEnemyID
@@ -1016,4 +1019,16 @@ func (w *world) enemyTouch(e *enemy) {
 			}
 		}
 	}
+}
+
+// enemyByID finds a live enemy pointer by stable id in the current slice.
+// Lives in production code because elite spawning and mechanics resolve ids
+// after slice compaction; callers must re-fetch after any addEnemy/Step.
+func enemyByID(w *world, id int) *enemy {
+	for i := range w.enemies {
+		if w.enemies[i].id == id {
+			return &w.enemies[i]
+		}
+	}
+	return nil
 }

@@ -88,6 +88,11 @@ const (
 	targetPresetSave
 	targetPresetLoad
 	targetToggleUnlockAll
+	// Batch 4B records Hub tab/list/codex interactive targets.
+	targetRecordsTab
+	targetRunSelect
+	targetCodexCat
+	targetCodexSelect
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

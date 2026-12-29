@@ -16,7 +16,7 @@ import (
 // profileVersion is the on-disk schema version. A file written by a newer
 // build is treated as unreadable and quarantined instead of being overwritten
 // silently with defaults.
-const profileVersion = 3
+const profileVersion = 4
 
 // swiftVictorySeconds is the target time for the "疾风守夜" achievement.
 const swiftVictorySeconds = 8 * 60
@@ -637,12 +637,13 @@ func (s *profileStore) recordRunStart() {
 // just cleared, died, manually restarted or abandoned). Committing segments by
 // delta rather than passing cumulative run totals prevents retry inflation.
 type runSegment struct {
-	Seconds float64
-	Kills   int
-	Qtes    int
-	Stage   int // 1-based deepest stage represented by this segment (0 = don't touch BestStage)
-	Defeats int // real stateDefeat entries represented by this segment (0 or 1)
-	Elites  int // elite kills in this segment (+Stats.EliteKills and +lamp shards, schema v3)
+	Seconds   float64
+	Kills     int
+	Qtes      int
+	EnemyMask uint64
+	Stage     int // 1-based deepest stage represented by this segment (0 = don't touch BestStage)
+	Defeats   int // real stateDefeat entries represented by this segment (0 or 1)
+	Elites    int // elite kills in this segment (+Stats.EliteKills and +lamp shards, schema v3)
 }
 
 func (s *profileStore) recordRunProgress(seg runSegment) []achievementDef {
@@ -667,6 +668,9 @@ func (s *profileStore) recordRunProgress(seg runSegment) []achievementDef {
 		if seg.Elites > 0 {
 			st.EliteKills += seg.Elites
 			p.Meta.Shards = addShardsClamped(p.Meta.Shards, seg.Elites*eliteShardReward)
+		}
+		if seg.EnemyMask != 0 {
+			p.Meta.EnemyCodexMask |= seg.EnemyMask
 		}
 		unlocked = syncLitAchievements(p)
 	})
@@ -697,6 +701,7 @@ func (s *profileStore) recordStageClear(stageIndex int, flawless bool) []achieve
 // tracking pass the whole run, which also works). ClearSeconds is the sum of
 // successful stage summary times for BestTime (falls back to Seconds).
 type runOutcome struct {
+	EnemyMask    uint64
 	Victory      bool
 	Stage        int
 	Seconds      float64
@@ -715,6 +720,9 @@ func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
 	var unlocked []achievementDef
 	s.mutate(func(p *profile) {
 		st := &p.Stats
+		if o.EnemyMask != 0 {
+			p.Meta.EnemyCodexMask |= o.EnemyMask
+		}
 		if reached := o.Stage; reached > st.BestStage {
 			st.BestStage = min(reached, len(stageDefs))
 		}

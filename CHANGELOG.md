@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Added（批次 4B：灯录四页签 Hub、最近对局、24 组专精与夜行图鉴，schema v4）
+
+### Fixed（构建修复）
+
+- **非测试构建断裂修复**：`enemyByID` 此前定义在 `combat_test.go`，但 3B-1 的生产代码 `enemies_b3.go`（`addEliteEnemy`）已调用它，导致自 3B-1 起 `go build` 失败而 `go test` 因同包合并编译测试文件一直通过。本次把 `enemyByID` 移入生产文件 `enemies.go`，恢复 `go build` 可用，并将 `go build` 纳入后续每批门禁。
+
+- **Schema v4 与无损迁移链**：`profileVersion = 4`，`profileMeta` 增加 `RecentRuns`、`Mastery [24]masteryEntry`、`EnemyCodexMask` 以及**一次性预置给后续 4C 批次的** `DailyFirstWinDate`、`AscensionUnlocked`、`AscensionBestTime [6]float64`、`AscensionWins [6]int`、`LastAscension`（因此 4C 不再需要升 schema）。新增 `records_meta.go` 集中实现 `validRecordsMeta`（边界/NaN/Inf 全量校验）、`cloneRecordsMeta`、`recordsMetaEqual` 与 `migrateProfileV3ToV4`，并入 `migrateProfileToCurrent` 循环迁移链 `v1→v2→v3→v4`；`meta_test.go` 版本断言改为引用 `profileVersion` 与未来版本动态 `profileVersion + 1`。
+- **最近对局（最多 20 局，一轮一条）**：`nightGame` 在 `stateDefeat` 边沿累加本轮 `runDefeats`（`world` 侧 `kills`/`runQtes`/`runTime` 仅在新局 `resetRun` 清零，跨尝试累计），在胜利或放弃时通过 `runHistoryRecorded` 守卫**只写一条** `runRecord`（包含本轮真实失败次数 `Defeats`、击杀、QTE、成功关用时和 `ClearSeconds` 与战斗总用时 `TotalSeconds`、模式与种子标签）。`runSegment` 同步新增 `EnemyMask` 字段，遭遇妖物掩码随片段增量幂等 OR 入 `Meta.EnemyCodexMask`（游标 `segCommittedEnemyMask`），失败/重试/放弃均不重复也不丢失。
+- **24 组灯器专精**：`Mastery` 按 `hero*6+weapon` 索引终身统计 `Runs/Wins`，仅胜利时更新最佳时间：普通模式 `runModeNormal` 只更新 `BestClearSeconds`，进阶模式 `runModeAscension` 只更新 `BestAscensionClear`/`BestAscensionLevel`（普通最佳不被进阶或挑战污染，更慢的高阶进阶也不覆盖更快纪录），每日/自定义种子挑战只计场次与胜场。非法 `runRecord`（英雄/武器越界、NaN 时间、非有限秒数）直接拒绝且零写盘。
+- **灯录四页签 Hub UI 与夜行图鉴**：`ui_records.go` 重写为 Hub 外壳（`1–4` 直选页签、`Q/E` 循环、`←/→` 翻页），拆出 `ui_records_hub.go`（成就/最近对局/灯器专精三页与选择分页状态机）与 `ui_codex.go`（妖物 12 种/灯器 6 件/灯印 24 枚三分类）。图鉴妖物未遭遇时显示暗色剪影与解锁提示，遭遇后展示完整数值、应对文案与精英/首领备注；灯印详情展示 Lv.1–3 三级预览，提取共享 `formatUpgradeDelta` 使图鉴预览与实战选印卡同源逐字相等。点击页签/分类/列表行/翻页按钮通过 `recordsInteractiveTarget` 分发而不关闭 Hub，保留 `Esc`/`L`/`Enter`/`Space` 与非交互空白点击返回来源（标题或暂停）契约。新增 `records_hub_test.go` 5 组测试与 5 张目检快照，全量非短测、`go vet`、`-short -race` 与字体 `--check`（862 字符 0 缺失）全绿。
+
 ### Added（批次 4A：封顶天赋、灯屑经济、成就持久化点亮与预设）
 
 - **Schema v3 与迁移链**：`profileVersion = 3`，新增 `profile.Meta`（灯屑、5 天赋等级数组、持久化点亮成就 ID 列表、灯焰外观解锁/选用、4 槽预设与填充标记、`UnlockAll` 开关）及 `Stats.EliteKills`/`Stats.MaxTalentLevel`（保持 `Stats` 可 `==` 比较）；`cloneProfile` 深拷 `LitAchievements` 与各预设 `Skills`，`profilesEqual` 比较 `Meta` 全字段，`validProfileMeta` 全量校验边界。`migrateProfileV1ToV2` 版本号修正为显式写 `2`，`loadProfile` 改为 `migrateProfileToCurrent` 循环链 `v1→v2→v3` 与 `v2→v3`（迁移回填已点亮成就、不回补历史灯屑、写回一次 v3）；未来更高版本文件继续 `writeProtected` 绝不覆盖原盘字节。

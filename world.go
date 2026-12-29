@@ -346,6 +346,11 @@ type world struct {
 	stageTime       float64
 	kills           int
 	stageKills      int
+	runQtes         int    // total perfect dodges across whole run (never reset on RetryStage)
+	seenEnemyMask   uint64 // enemyKind bitmask encountered during this run
+	runMode         int    // 0 normal, 1 ascension, 2 daily, 3 custom (4B stores, 4C populates)
+	ascension       int    // active ascension level 0..5 (0 for normal/daily/custom)
+	seedLabel       string // human-readable challenge seed code ("" on plain runs)
 	stageEliteKills int
 	stageQtes       int
 	stageHits       int
@@ -485,6 +490,8 @@ func (w *world) resetRun() {
 	w.runTime = 0
 	w.stageTime = 0
 	w.kills = 0
+	w.runQtes = 0
+	w.seenEnemyMask = 0
 	w.stageKills = 0
 	w.stageEliteKills = 0
 	w.stageQtes = 0

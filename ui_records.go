@@ -7,14 +7,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// recordsTileAccents color the eight lifetime-stat tiles on the 灯录 screen.
+// recordsTileAccents color the eight lifetime-stat chips on the 灯录 screen.
 var recordsTileAccents = [8]ui.Color{cGold, uiJade, uiSpirit, uiLamp, uiGoldSoft, uiSpirit, uiJade, cGold}
 
-// recordsAchievementAccents color-code the seven badges by theme.
+// recordsAchievementAccents color-code badges by theme (indexed modulo length).
 var recordsAchievementAccents = [7]ui.Color{cGold, uiJade, uiLamp, uiSpirit, uiGoldSoft, uiSpirit, uiGoldSoft}
 
-// drawRecordsScreen paints the 灯录 (records) overlay opened from the title
-// screen: headline counters, the lifetime ledger and seven derived badges.
+// drawRecordsScreen paints the 灯录 Hub overlay shell (header, 4 tabs, active tab
+// body, pagination and footer). Closing contract stays in game.go: Esc / L /
+// Enter / Space or clicking a non-interactive area returns to origin.
 func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 	var st profileStats
 	if g.prof != nil {
@@ -24,50 +25,48 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 	glow(pt, 640, 24, 420, uiLamp, 0.10)
 	drawPanel(pt, recordsPanelRect(), 18, panelRaised, cGold, 0)
 
-	// Header with title, subtitle, unlock tally and return button.
-	subtitle := "守夜人的战绩与印记 · 随每次守夜自动记录"
+	subtitle := "守夜人的战绩、印记、专精与图鉴 · 自动随每次守夜记录"
 	subColor := uiPaperDim
 	if hint := g.saveWarningHint(); hint != "" {
 		subtitle = hint
 		subColor = uiDanger
 	}
-	textLeft(pt, 186, 58, ui.Span{Text: "灯录", Size: 38, Weight: 800, Color: uiPaper, Font: fontSerif, LetterSpacing: 6}, true)
-	textLeftMid(pt, 314, 86, ui.Span{Text: subtitle, Size: 15, Weight: 500, Color: subColor, Font: fontSans}, false)
+	textLeft(pt, 186, 56, ui.Span{Text: "灯录", Size: 36, Weight: 800, Color: uiPaper, Font: fontSerif, LetterSpacing: 6}, true)
+	textLeftMid(pt, 300, 88, ui.Span{Text: subtitle, Size: 14, Weight: 500, Color: subColor, Font: fontSans}, false)
 	unlocked := g.litCountView(st)
-	textRightMid(pt, 922, 78, ui.Span{Text: fmt.Sprintf("印记 %d / %d", unlocked, len(achievementDefs)), Size: 16, Weight: 700, Color: cGold, Font: fontSans})
+	textRightMid(pt, 922, 78, ui.Span{Text: fmt.Sprintf("印记 %d / %d", unlocked, len(achievementDefs)), Size: 15, Weight: 700, Color: cGold, Font: fontSans})
 	closeHover, closePressed := g.ui.hoverOf(uiTarget{kind: targetRecordsClose})
 	drawSecondaryButton(pt, recordsCloseRect(), "返回", "Esc", closeHover, closePressed, 0, cGold)
 
-	// Lifetime ledger: two rows of four stat tiles.
-	stageValue := "—"
-	if st.BestStage > 0 {
-		stageValue = fmt.Sprintf("%d/%d", st.BestStage, len(stageDefs))
-	}
-	values := [8]string{
-		fmt.Sprintf("%d", st.Runs),
-		fmt.Sprintf("%d", st.Wins),
-		stageValue,
-		formatProfileTime(st.BestTime),
-		fmt.Sprintf("%d", st.TotalKills),
-		fmt.Sprintf("%d", st.TotalQtes),
-		fmt.Sprintf("%d", st.NoHitStages),
-		formatProfileTime(st.TotalSeconds),
-	}
-	captions := [8]string{"守夜次数", "通关次数", "最深抵达", "最快通关", "累计击杀", "完美闪避", "无伤关卡", "累计守夜"}
-	for i := 0; i < 8; i++ {
-		col, row := i%4, i/4
-		x := 186 + float64(col)*228
-		y := 122 + float64(row)*76
-		drawStatTile(pt, x, y, 216, 66, values[i], captions[i], recordsTileAccents[i], 0)
+	// 4-tab bar (mouse or 1-4 / Q-E).
+	names := [recordsTabCount]string{"印记成就", "最近对局", "灯器专精", "夜行图鉴"}
+	for i := 0; i < recordsTabCount; i++ {
+		r := recordsTabRect(i)
+		t := uiTarget{kind: targetRecordsTab, index: int16(i)}
+		hv, _ := g.ui.hoverOf(t)
+		active := g.recordsTab == i
+		if active {
+			drawPanel(pt, r, 9, panelRaised, cGold, 0.8)
+			pt.Fill(ur(r.x+10, r.y+r.h-4, r.w-20, 3), cGold.Alpha(0.9), 1.5)
+		} else {
+			drawPanel(pt, r, 9, panelHollow, uiPaperFade, effHoverFocus(hv, 0))
+		}
+		col := uiPaperDim
+		if active {
+			col = cGold
+		}
+		labelMid(pt, r.x+r.w/2, r.y+r.h/2+0.5, ui.Span{Text: names[i], Size: 15, Weight: 700, Color: col, Font: fontSans})
 	}
 
-	// Badge section header and paginated cards (8 per page -> 2x4 slots fit
-	// above the pager/footer band; 7 current badges render on one page).
-	textLeftMid(pt, 186, 282, ui.Span{Text: "夜行印记", Size: 18, Weight: 700, Color: uiPaper, Font: fontSans, LetterSpacing: 2}, false)
-	textRightMid(pt, 1094, 282, ui.Span{Text: fmt.Sprintf("已点亮 %d / %d", unlocked, len(achievementDefs)), Size: 14, Weight: 600, Color: cGold, Font: fontSans})
-	start, end := pagedBounds(len(achievementDefs), g.recordsPage, recordsPageSize)
-	for slot, idx := 0, start; idx < end; slot, idx = slot+1, idx+1 {
-		drawAchievementCardState(pt, achievementCardRect(slot), achievementDefs[idx], st, idx, g.achievementLitView(achievementDefs[idx], st))
+	switch g.recordsTab {
+	case recordsTabAchievements:
+		g.drawRecordsAchievementsTab(pt, st, unlocked)
+	case recordsTabRecent:
+		g.drawRecordsRecentTab(pt)
+	case recordsTabMastery:
+		g.drawRecordsMasteryTab(pt)
+	case recordsTabCodex:
+		g.drawCodexTab(pt)
 	}
 
 	backWord := "标题"
@@ -77,17 +76,17 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 	if pages := g.recordsPageCount(); pages > 1 {
 		g.drawRecordsPageButton(pt, recordsPrevPageRect(), "‹", uiTarget{kind: targetRecordsPrevPage})
 		g.drawRecordsPageButton(pt, recordsNextPageRect(), "›", uiTarget{kind: targetRecordsNextPage})
-		curPage := min(pages, max(1, start/recordsPageSize+1))
 		labelMid(pt, 640, 602, ui.Span{
-			Text: fmt.Sprintf("%d / %d", curPage, pages), Size: 13, Weight: 700, Color: cGold, Font: fontSans,
+			Text: fmt.Sprintf("%d / %d", min(pages, max(1, g.recordsPage+1)), pages), Size: 13, Weight: 700, Color: cGold, Font: fontSans,
 		})
-		labelMid(pt, 640, 644, ui.Span{
-			Text: "←/→ 翻页 · Esc / L / Enter 或点击其他处返回" + backWord, Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
+		labelMid(pt, 640, 642, ui.Span{
+			Text: fitText(pt, "1–4 页签 · ←/→ 翻页 · Esc / L / Enter 或点击空白处返回"+backWord, 12, 500, 760), Size: 12, Weight: 500, Color: uiPaperFade, Font: fontSans,
 		})
 		return
 	}
-
-	labelMid(pt, 640, 628, ui.Span{Text: "Enter / Esc / L 或点击任意处返回" + backWord, Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+	labelMid(pt, 640, 628, ui.Span{
+		Text: fitText(pt, "1–4 或 Q/E 切换页签 · Esc / L / Enter / Space 或点击空白处返回"+backWord, 12, 500, 780), Size: 12, Weight: 500, Color: uiPaperFade, Font: fontSans,
+	})
 }
 
 func (g *nightGame) drawRecordsPageButton(pt *ui.Painter, r boxRect, glyph string, target uiTarget) {
@@ -142,7 +141,7 @@ func drawAchievementCardState(pt *ui.Painter, r boxRect, def achievementDef, st 
 		descCol = uiPaperDim
 	}
 	textLeftMid(pt, r.x+66, r.y+20, ui.Span{Text: def.Name, Size: 18, Weight: 700, Color: nameCol, Font: fontSans, LetterSpacing: 1}, false)
-	textLeftMid(pt, r.x+66, r.y+43, ui.Span{Text: def.Desc, Size: 13, Weight: 500, Color: descCol, Font: fontSans}, false)
+	textLeftMid(pt, r.x+66, r.y+43, ui.Span{Text: fitText(pt, def.Desc, 13, 500, r.w-170), Size: 13, Weight: 500, Color: descCol, Font: fontSans}, false)
 
 	if done {
 		drawTagChip(pt, r.x+r.w-84, r.y+16, 66, 30, "已达成", 13, accent)

@@ -83,7 +83,7 @@ func TestMetaBonusesCacheKeyAndRunStartSnapshotSemantics(t *testing.T) {
 	}
 }
 
-func TestProfileV2ToV3AndV1ToV3GoldenFileMigrations(t *testing.T) {
+func TestProfileV2V1ToCurrentGoldenFileMigrations(t *testing.T) {
 	// Build a genuine v2 payload (omit meta / eliteKills / maxTalentLevel keys).
 	v2 := defaultProfile()
 	v2.Version = 2
@@ -121,7 +121,7 @@ func TestProfileV2ToV3AndV1ToV3GoldenFileMigrations(t *testing.T) {
 		t.Fatalf("v2 load expected clean migration, got %+v", ld)
 	}
 	p := ld.Profile
-	if p.Version != 3 || p.Settings.Muted != true || p.Settings.MasterVolume != 0.6 || p.Settings.Binds != v2.Settings.Binds {
+	if p.Version != profileVersion || p.Settings.Muted != true || p.Settings.MasterVolume != 0.6 || p.Settings.Binds != v2.Settings.Binds {
 		t.Fatalf("v2 settings lost in v2->v3 migration: %+v", p.Settings)
 	}
 	if p.Stats.Runs != 12 || p.Stats.Wins != 3 || p.Stats.TotalKills != 300 || p.Stats.MaxedRune != true ||
@@ -145,7 +145,7 @@ func TestProfileV2ToV3AndV1ToV3GoldenFileMigrations(t *testing.T) {
 		t.Fatalf("persisted v3 differs from migrated memory: err=%v", s.lastError())
 	}
 	ld2 := loadProfile(path)
-	if ld2.Migrated || ld2.Profile.Version != 3 {
+	if ld2.Migrated || ld2.Profile.Version != profileVersion {
 		t.Fatalf("second load should already be v3 without re-migrating: %+v", ld2)
 	}
 
@@ -155,14 +155,14 @@ func TestProfileV2ToV3AndV1ToV3GoldenFileMigrations(t *testing.T) {
 	_ = os.WriteFile(p1path, []byte(v1json), 0o644)
 	s1 := newProfileStore(p1path)
 	p1 := s1.snapshot()
-	if p1.Version != 3 || !p1.Settings.Muted || !p1.Settings.ReducedFlash || !p1.Settings.ReducedMotion ||
+	if p1.Version != profileVersion || !p1.Settings.Muted || !p1.Settings.ReducedFlash || !p1.Settings.ReducedMotion ||
 		p1.Stats.TotalKills != 5 || !validProfile(p1) {
 		t.Fatalf("v1->v2->v3 chain migration broken: %+v", p1)
 	}
 
 	// Future schema (v4) stays write-protected: original bytes never overwritten.
 	futurePath := filepath.Join(dir, "future.json")
-	futureBytes := []byte(`{"version":4,"futureData":"keep me"}` + "\n")
+	futureBytes, _ := json.Marshal(map[string]any{"version": profileVersion + 1, "futureData": "keep me"})
 	_ = os.WriteFile(futurePath, futureBytes, 0o644)
 	sf := newProfileStore(futurePath)
 	sf.addShards(50)

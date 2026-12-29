@@ -296,6 +296,7 @@ func (w *world) triggerQTE() {
 	p := &w.player
 	s := w.stats()
 	w.stageQtes++
+	w.runQtes++
 	w.qteFlash = max(w.qteFlash, 0.35)
 	w.lastSlowDur = s.slowDuration
 	w.lastSlowAmount = s.slowStrength

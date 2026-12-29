@@ -723,6 +723,53 @@ func TestRenderSnapshots(t *testing.T) {
 	g.steps = 90
 	saveGameFrame(t, g, "talents_overlay.png")
 
+	// Batch 4B 灯录 Hub tabs and codex review snapshots (seeded temp store).
+	g = newNightGame(art, false, 42)
+	{
+		st := newProfileStore(t.TempDir() + "/hub_snap.json")
+		st.mutate(func(p *profile) {
+			p.Stats.Runs, p.Stats.Wins, p.Stats.BestStage = 18, 7, 4
+			p.Stats.BestTime, p.Stats.TotalKills, p.Stats.TotalQtes = 232, 1420, 186
+			p.Stats.NoHitStages, p.Stats.TotalSeconds, p.Stats.EliteKills = 12, 3820, 64
+			p.Meta.Shards = 66
+			p.Meta.LitAchievements = []string{"first-victory", "no-hit", "hundred-kills", "qte-adept", "rune-master"}
+			p.Meta.EnemyCodexMask = (1 << kindMist) | (1 << kindStone) | (1 << kindBellPriest) | (1 << kindCandlePuppet)
+			p.Meta.Mastery[0] = masteryEntry{Runs: 9, Wins: 4, BestClearSeconds: 238, BestAscensionClear: 260, BestAscensionLevel: 2}
+			p.Meta.Mastery[7] = masteryEntry{Runs: 5, Wins: 2, BestClearSeconds: 249}
+			for i := 0; i < 6; i++ {
+				p.Meta.RecentRuns = append(p.Meta.RecentRuns, runRecord{
+					Hero: i % 4, Weapon: (i * 2) % 6, StageReached: 4 - (i % 2), Victory: i%2 == 0,
+					Defeats: i % 3, Kills: 40 + i*9, Qtes: 4 + i, ClearSeconds: 180 + float64(i*13), TotalSeconds: 210 + float64(i*20),
+					Mode: runModeNormal,
+				})
+			}
+		})
+		g.attachProfile(st)
+		g.ui.settle(g.w)
+		g.openRecords(false)
+		g.ui.settle(g.w)
+		saveGameFrame(t, g, "records_hub_achievements.png")
+
+		g.setRecordsTab(recordsTabRecent)
+		g.ui.settle(g.w)
+		saveGameFrame(t, g, "records_hub_recent.png")
+
+		g.setRecordsTab(recordsTabMastery)
+		g.ui.settle(g.w)
+		saveGameFrame(t, g, "records_hub_mastery.png")
+
+		g.setRecordsTab(recordsTabCodex)
+		g.codexCat = 0
+		g.selectCodexIndex(int(kindBellPriest))
+		g.ui.settle(g.w)
+		saveGameFrame(t, g, "codex_enemy_detail.png")
+
+		g.codexCat = 2
+		g.selectCodexIndex(int(upStarSplash))
+		g.ui.settle(g.w)
+		saveGameFrame(t, g, "codex_rune_detail.png")
+	}
+
 	g = newNightGame(art, false, 42)
 	w = g.w
 	w.NewRun()

@@ -39,8 +39,8 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 ```
 
 - 非最终关在 `stateStageClear` 确认后进入 `stateUpgrade`；若全部灯印已满级（`pickUpgrades` 为空）则直接进入下一关 `stateIntro`。选印通过 `ChooseUpgrade(choice)` 完成，`advanceStage` 负责切到下一关。
-- 设置面板是另一个横切模态覆层 `settingsOpen`（优先级高于 `recordsOpen`，逻辑在 `game_settings.go` / `ui_settings.go`，矩形集中在 `ui_layout.go`）。`profileSettings`（schema v2 引入，当前 profile 整体为 schema v3）只存可比值类型（含 `[7]int` 主键码，0 表示默认键位），由 `nightGame.liveSettings()/applyLiveSettings()` 与 `g.muted`/`g.ui.reduced` 互相同步；`ui_keymap.go` 负责把整数码映射回 `ui.Key` 并处理改键保留键与冲突互换。`world` 不感知改键，`game.go` 的 `readBattleInput` 把主键码翻译成 `stepInput` 后传给 `world.Step`。
-- 灯录（战绩、成就）是 `nightGame` 之上的横切覆层 `recordsOpen`（绘制在状态页面与暂停层之上），不是 `world` 状态；可在标题通过 `L` / 点击「灯录」打开，也可在暂停中按 `L` 打开。`recordsReturnToPause` 记录来源，关闭（`Esc`/`L`/`Enter`/`Space` 或点击非翻页区）后回到标题或原暂停界面（暂停中世界始终冻结）。所有按钮点击统一经 `game_dispatch.go` 的 `dispatchTarget(uiTarget)` 执行并带状态守卫，`effectiveClickTarget` 只把允许快捷继续页面的画布内空白点击映射到既有主操作 target，消除手写 `Rect.contains` 第二套判断。
+- 设置面板是另一个横切模态覆层 `settingsOpen`（优先级高于 `recordsOpen`，逻辑在 `game_settings.go` / `ui_settings.go`，矩形集中在 `ui_layout.go`）。`profileSettings`（schema v2 引入，当前 profile 整体为 schema v4）只存可比值类型（含 `[7]int` 主键码，0 表示默认键位），由 `nightGame.liveSettings()/applyLiveSettings()` 与 `g.muted`/`g.ui.reduced` 互相同步；`ui_keymap.go` 负责把整数码映射回 `ui.Key` 并处理改键保留键与冲突互换。`world` 不感知改键，`game.go` 的 `readBattleInput` 把主键码翻译成 `stepInput` 后传给 `world.Step`。
+- 灯录 Hub 是 `nightGame` 之上的横切覆层 `recordsOpen`（绘制在状态页面与暂停层之上），不是 `world` 状态；可在标题通过 `L` / 点击「灯录」打开，也可在暂停中按 `L` 打开。`recordsReturnToPause` 记录来源，关闭（`Esc`/`L`/`Enter`/`Space` 或点击非交互空白处）后回到标题或原暂停界面（暂停中世界始终冻结）。Hub 内部有四个页签（`recordsTab` 0..3：印记成就/最近对局/灯器专精/夜行图鉴），页签切换、列表选择（`runSel`/`codexSel`）、图鉴子分类（`codexCat`）与 `targetRecordsTab`/`targetRunSelect`/`targetCodexCat`/`targetCodexSelect` 点击全部走 `dispatchTarget` 并受 `recordsInteractiveTarget` 保护——交互点击不会触发「点空白关闭」，新模态打开时 Hub 字段一并重置。所有按钮点击统一经 `game_dispatch.go` 的 `dispatchTarget(uiTarget)` 执行并带状态守卫，`effectiveClickTarget` 只把允许快捷继续页面的画布内空白点击映射到既有主操作 target，消除手写 `Rect.contains` 第二套判断。
 - 暂停是 `world.paused` 标志而非独立状态，`stateBattle` 下才生效；重试（`RetryStage`）保留灯印并回满生命，但本关从第 1 阵重新出怪、清零本关计数器并增加 `retries` 与 `attempts`。
 
 ## 局内模拟（world）
@@ -56,10 +56,11 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 ## 存档与灯录（profile）
 
 - `profile.go` 是纯逻辑且不依赖 Mygo：`profile` 结构包含 `Version`、`Settings`（静音、减弱闪烁）、`Loadout`/`HasLoadout`、`Stats`（生涯统计、最佳纪录、`MaxedRune` 与 `Defeats` 等持久化标量）。
-- 写入通过 `writeProfileAtomic`（同目录临时文件 + `Sync` + 原子改名）。`profileStore` 以 `persisted`（上次成功落盘快照）和 `dirty` 追踪落盘状态，`mutate` 在同一把锁内完成复制、修改与提交；写盘失败会保留 `dirty` 并在后续相同值提交或每 2 秒定时 `retrySave` 时重试，同时把错误提示显示在灯录/暂停页。非 `ENOENT` 读取失败、隔离改名失败以及文件 `Version` 高于当前版本都会设置 `writeProtected`：会话内仍可游玩，但绝不覆盖磁盘原文件（未来版本也不会被改名隔离）。当前版本的损坏/非法文件通过 `os.Rename` 移到带时间戳的 `profile.json.corrupt-YYYYMMDD-HHMMSS` 备份（不删除历史备份），再按默认值开始；预留低版本显式迁移分支。
+- 写入通过 `writeProfileAtomic`（同目录临时文件 + `Sync` + 原子改名）。`profileStore` 以 `persisted`（上次成功落盘快照）和 `dirty` 追踪落盘状态，`mutate` 在同一把锁内完成复制、修改与提交；写盘失败会保留 `dirty` 并在后续相同值提交或每 2 秒定时 `retrySave` 时重试，同时把错误提示显示在灯录/暂停页。非 `ENOENT` 读取失败、隔离改名失败以及文件 `Version` 高于当前版本都会设置 `writeProtected`：会话内仍可游玩，但绝不覆盖磁盘原文件（未来版本也不会被改名隔离）。当前版本的损坏/非法文件通过 `os.Rename` 移到带时间戳的 `profile.json.corrupt-YYYYMMDD-HHMMSS` 备份（不删除历史备份），再按默认值开始；`migrateProfileToCurrent` 循环执行显式低版本迁移链 `v1→v2→v3→v4`（v1→v2 设置扩展、v2→v3 `Meta` 天赋与点亮成就、v3→v4 灯录 Hub 字段与预置进阶/每日字段），迁移后原子写回当前版本。
 - 入账状态迁移见上节「结算数据」：守夜次数只在入场时计一次，重试不计新守夜，累计产出按片段增量只记一次。
-- 成就由 `achievementDefs` 中的 `Current(profileStats)` 进度函数与目标值即时派生，不单独存成就列表（`MaxedRune` 本身是 Stats 的持久化字段）。
-- `ui_records.go` 绘制灯录覆层（8 个统计磁贴与成就卡片），输入与开关由 `game.go` / `profile_game.go` 处理；标题/灯录读取生涯统计用零分配 `statsSnapshot()`。
+- 成就进度由 `achievementDefs` 中的 `Current(profileStats)` 派生，但点亮状态持久化在 `Meta.LitAchievements`：`mutate`/`mutateIf` 末尾统一调用幂等的 `syncLitAchievements`（并同步发放一次性首亮灯屑奖励），保证点亮后永不灭灯、首亮奖励只发一次。`mutateIf` 在回调返回 `false` 时直接丢弃克隆体，失败操作零磁盘写。
+- **灯录 Hub 数据层**（`records_meta.go`，全部纯逻辑且字段可 `==` 比较）：`Meta.RecentRuns` 最多前插保留 20 条 `runRecord`（包含 `Defeats` 本轮真实失败次数、`Abandoned`、`Mode` 0..3 与 `SeedText`）；`nightGame.runHistoryRecorded` 确保每轮只在终局（胜利或放弃）写一条摘要，过程中进 `stateDefeat` 只累计 `g.runDefeats` 不写历史。`Meta.Mastery [24]masteryEntry` 以 `hero*6+weapon` 编码索引，终身累计 `Runs/Wins` 不受 20 条列表上限影响，最佳时间仅在胜利时更新且严格区分 `runModeNormal`（更新 `BestClearSeconds`）与 `runModeAscension`（更新 `BestAscensionClear` 与 `BestAscensionLevel`），每日/自定义挑战只累计场次与胜场。`Meta.EnemyCodexMask` 与 `runSegment.EnemyMask` 走片段 OR 幂等入账（游标 `segCommittedEnemyMask`），世界侧在 `addEnemy` 置位 `seenEnemyMask`。
+- **渲染与共享预览**：`ui_records.go` 绘制 Hub 外壳，`ui_records_hub.go` 绘制成就/最近对局/专精三页，`ui_codex.go` 绘制图鉴（列表与详情复用 `enemyBitmap`、`drawWeaponGlyph`、`drawRuneGlyph`，零额外 AI 美术开销）。图鉴灯印 Lv.1–3 预览与选印卡共用 `preview.go` 的 `formatUpgradeDelta(hero, levels, meta, ...)`；`codexRuneLevelLines` 在干净基线 `metaBonuses{}` 下计算并与 `upgradePreview` 逐字相等（有单测锁定）。
 
 ## 渲染与界面
 

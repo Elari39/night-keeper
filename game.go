@@ -81,13 +81,19 @@ type nightGame struct {
 
 	// Attempt-ledger cursors: how much of the CURRENT attempt's stageKills,
 	// stageQtes and stageTime has already been folded into lifetime totals.
-	segCommittedKills int
-	segCommittedQtes  int
-	segCommittedTime  float64
-	segCommittedElite int
-	stageShardsMask   uint8
-	runDefeats        int // real stateDefeat entries in the current run
-	lastSaveRetryStep float64
+	segCommittedKills     int
+	segCommittedQtes      int
+	segCommittedTime      float64
+	segCommittedElite     int
+	segCommittedEnemyMask uint64
+	stageShardsMask       uint8
+	runHistoryRecorded    bool
+	recordsTab            int
+	runSel                int
+	codexCat              int
+	codexSel              int
+	runDefeats            int // real stateDefeat entries in the current run
+	lastSaveRetryStep     float64
 }
 
 func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
@@ -374,18 +380,39 @@ func (g *nightGame) Update(in *game.Input) {
 		// Modal settings (or rebind capture): intercepts keys before game hotkeys.
 		g.updateSettingsInput(in, focused, leftClick, clickedTarget)
 	} else if g.recordsOpen {
-		// Cross-cutting 灯录 overlay: opened from Title or from paused Battle.
-		// World stays frozen when from pause; closing returns to its origin.
+		// Cross-cutting 灯录 Hub overlay (成就 / 最近对局 / 专精 / 图鉴).
+		// Preserves legacy contracts: Esc / L / Enter / Space closes to origin;
+		// clicking non-interactive areas closes the overlay.
 		if focused {
 			switch {
 			case in.Pressed(ui.KeyEscape), in.Pressed(ui.KeyL), confirm:
 				g.closeRecords()
+			case in.Pressed(ui.Key1):
+				g.setRecordsTab(0)
+			case in.Pressed(ui.Key2):
+				g.setRecordsTab(1)
+			case in.Pressed(ui.Key3):
+				g.setRecordsTab(2)
+			case in.Pressed(ui.Key4):
+				g.setRecordsTab(3)
+			case in.Pressed(ui.KeyQ):
+				g.cycleRecordsTab(-1)
+			case in.Pressed(ui.KeyE):
+				g.cycleRecordsTab(1)
+			case g.recordsTab == recordsTabCodex && in.Pressed(ui.KeyA):
+				g.cycleCodexCategory(-1)
+			case g.recordsTab == recordsTabCodex && in.Pressed(ui.KeyD):
+				g.cycleCodexCategory(1)
+			case (g.recordsTab == recordsTabRecent || g.recordsTab == recordsTabCodex) && (in.Pressed(ui.KeyUp) || in.Pressed(ui.KeyW)):
+				g.moveRecordsListSelection(-1)
+			case (g.recordsTab == recordsTabRecent || g.recordsTab == recordsTabCodex) && (in.Pressed(ui.KeyDown) || in.Pressed(ui.KeyS)):
+				g.moveRecordsListSelection(1)
 			case g.recordsPageCount() > 1 && in.Pressed(ui.KeyLeft):
 				g.turnRecordsPage(-1)
 			case g.recordsPageCount() > 1 && in.Pressed(ui.KeyRight):
 				g.turnRecordsPage(1)
 			case leftClick && g.hasPointer:
-				if clickedTarget.kind == targetRecordsPrevPage || clickedTarget.kind == targetRecordsNextPage {
+				if g.recordsInteractiveTarget(clickedTarget) {
 					g.dispatchTarget(clickedTarget)
 				} else {
 					g.closeRecords()

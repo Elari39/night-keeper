@@ -42,28 +42,21 @@ func pagedBounds(total, page, perPage int) (int, int) {
 
 func (g *nightGame) openRecords(fromPause bool) {
 	g.runeGridOpen = false
+	g.talentsOpen = false
+	g.settingsOpen = false
 	g.recordsOpen = true
 	g.recordsReturnToPause = fromPause
+	g.recordsTab = 0
 	g.recordsPage = 0
+	g.runSel = 0
+	g.codexCat = 0
+	g.codexSel = 0
 	g.snd.uiClick(g.muted)
 }
 
 func (g *nightGame) closeRecords() {
 	g.recordsOpen = false
 	g.recordsReturnToPause = false
-	g.snd.uiClick(g.muted)
-}
-
-func (g *nightGame) recordsPageCount() int {
-	return recordsPageCount(len(achievementDefs))
-}
-
-func (g *nightGame) turnRecordsPage(dir int) {
-	pages := recordsPageCount(len(achievementDefs))
-	if pages <= 1 {
-		return
-	}
-	g.recordsPage = ((g.recordsPage+dir)%pages + pages) % pages
 	g.snd.uiClick(g.muted)
 }
 
@@ -134,6 +127,24 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 	case targetRecordsNextPage:
 		if g.recordsOpen {
 			g.turnRecordsPage(1)
+		}
+	case targetRecordsTab:
+		if g.recordsOpen {
+			g.setRecordsTab(int(t.index))
+		}
+	case targetRunSelect:
+		if g.recordsOpen && g.recordsTab == recordsTabRecent {
+			g.selectRunIndex(int(t.index))
+			g.snd.uiClick(g.muted)
+		}
+	case targetCodexCat:
+		if g.recordsOpen && g.recordsTab == recordsTabCodex {
+			g.setCodexCategory(int(t.index))
+		}
+	case targetCodexSelect:
+		if g.recordsOpen && g.recordsTab == recordsTabCodex {
+			g.selectCodexIndex(int(t.index))
+			g.snd.uiClick(g.muted)
 		}
 	case targetSetupHero, targetSetupWeapon, targetSetupSlot, targetSetupArrowLeft,
 		targetSetupArrowRight, targetSetupCTA, targetSetupReduced:
