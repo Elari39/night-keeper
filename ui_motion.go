@@ -4,11 +4,12 @@ package main
 // update drives it, keeping animation timing deterministic and independent of
 // gameplay RNG, damage, waves or hit detection.
 type uiMotion struct {
-	ready      bool
-	reduced    bool
-	mode       gameState
-	pausedMode bool
-	age        int // fixed steps since the current screen or pause layer opened
+	ready         bool
+	reduced       bool // ReducedFlash (also freezes ambient micro-shimmer)
+	motionReduced bool // ReducedMotion (stops entrance/motion animations)
+	mode          gameState
+	pausedMode    bool
+	age           int // fixed steps since the current screen or pause layer opened
 
 	target    uiTarget
 	hover     uiTarget
@@ -62,6 +63,14 @@ const (
 	targetRecordsNextPage
 	targetSetupWeaponPrev
 	targetSetupWeaponNext
+	// Settings overlay controls.
+	targetSettingsOpen
+	targetSettingsClose
+	targetSettingsReset
+	targetSettingsRow
+	targetSettingsMinus
+	targetSettingsPlus
+	targetSettingsBind
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {
@@ -164,7 +173,7 @@ func (m *uiMotion) advance(w *world, nowPaused bool, clicked bool) {
 // enter is an ease-out entrance curve in [0,1]. Unready draws (direct
 // snapshot rendering) and reduced-motion mode both show the settled layout.
 func (m *uiMotion) enter(delay, duration int) float64 {
-	if !m.ready || m.reduced || duration <= 0 {
+	if !m.ready || m.reduced || m.motionReduced || duration <= 0 {
 		return 1
 	}
 	return easeOutCubic(float64(m.age-delay) / float64(duration))

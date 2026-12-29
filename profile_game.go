@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -26,8 +27,7 @@ func (g *nightGame) attachProfile(s *profileStore) {
 		return
 	}
 	p := s.snapshot()
-	g.muted = p.Settings.Muted
-	g.ui.reduced = p.Settings.ReducedFlash
+	g.applyLiveSettings(p.Settings)
 	if p.HasLoadout && validProfileLoadout(p.Loadout) {
 		g.w.loadout = p.Loadout.toLoadout()
 	}
@@ -41,7 +41,22 @@ func (g *nightGame) syncProfile() {
 	if g.prof == nil {
 		return
 	}
-	wantSettings := profileSettings{Muted: g.muted, ReducedFlash: g.ui.reduced}
+	if g.queryFullscreen != nil {
+		g.fullscreen = g.queryFullscreen()
+	}
+	// Persist settled non-fullscreen window content size at most once per second
+	// when it actually moved (never resizes the window back -> no feedback loop).
+	if !g.fullscreen && g.viewContentW >= 960 && g.viewContentH >= 540 &&
+		g.steps-g.lastWindowSaveStep >= 60 {
+		wInt := int(math.Round(g.viewContentW))
+		hInt := int(math.Round(g.viewContentH))
+		if absInt(wInt-g.prefs.WindowW) >= 4 || absInt(hInt-g.prefs.WindowH) >= 4 {
+			g.prefs.WindowW = wInt
+			g.prefs.WindowH = hInt
+			g.lastWindowSaveStep = g.steps
+		}
+	}
+	wantSettings := g.liveSettings()
 	if wantSettings != g.prof.settings() {
 		g.prof.setSettings(wantSettings)
 	}
@@ -52,6 +67,13 @@ func (g *nightGame) syncProfile() {
 		g.lastSaveRetryStep = g.steps
 		_ = g.prof.retrySave()
 	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func (g *nightGame) resetSegmentBaseline() {

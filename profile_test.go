@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +22,7 @@ func TestProfileMissingFileYieldsDefaults(t *testing.T) {
 		t.Fatalf("missing file should yield clean defaults, got %+v", res.Profile)
 	}
 	s := newProfileStore(path)
-	if p := s.snapshot(); p.Stats != (profileStats{}) || p.Settings != (profileSettings{}) {
+	if p := s.snapshot(); p.Stats != (profileStats{}) || p.Settings != defaultProfileSettings() {
 		t.Fatalf("new store snapshot = %+v", p)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -270,6 +271,83 @@ func TestProfileRoundTripAndAtomicReplace(t *testing.T) {
 	}
 	if third.snapshot().Stats.Wins != 1 {
 		t.Fatalf("stats lost on loadout overwrite: %+v", third.snapshot().Stats)
+	}
+}
+
+func TestProfileV1ToV2MigrationPreservesAndPersists(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		muted, reduced bool
+	}{
+		{"reduced user", true, true},
+		{"default user", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "profile.json")
+			v1 := `{"version":1,"settings":{"muted":` + boolStr(tc.muted) + `,"reducedFlash":` + boolStr(tc.reduced) + `},"hasLoadout":true,"loadout":{"hero":2,"weapon":4,"skills":[3,2,10,13]},"stats":{"runs":4,"wins":1,"totalKills":88}}` + "\n"
+			if err := os.WriteFile(path, []byte(v1), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := newProfileStore(path)
+			p := s.snapshot()
+			if p.Version != 2 || p.Settings.Muted != tc.muted || p.Settings.ReducedFlash != tc.reduced {
+				t.Fatalf("v1 preferences lost in migration: %+v", p.Settings)
+			}
+			if p.Settings.ReducedMotion != tc.reduced || p.Settings.MasterVolume != 1 || p.Settings.BGMVolume != 1 ||
+				p.Settings.SFXVolume != 1 || p.Settings.ShakeScale != 1 || p.Settings.WindowW != 1280 || p.Settings.WindowH != 720 {
+				t.Fatalf("v2 defaults wrong after migration: %+v", p.Settings)
+			}
+			if p.Stats.Runs != 4 || p.Stats.Wins != 1 || p.Stats.TotalKills != 88 ||
+				p.Loadout.Hero != 2 || p.Loadout.Weapon != 4 {
+				t.Fatalf("v1 stats/loadout lost: %+v", p)
+			}
+			if !p.HasLoadout || s.lastError() != nil {
+				t.Fatalf("migration store error: err=%v hasLoadout=%v", s.lastError(), p.HasLoadout)
+			}
+			// File on disk is now schema v2 (rewritten once at load).
+			again := newProfileStore(path)
+			if !profilesEqual(again.snapshot(), p) {
+				t.Fatalf("persisted v2 differs from migrated memory:\n got %+v\nwant %+v", again.snapshot(), p)
+			}
+		})
+	}
+}
+
+func boolStr(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+func TestProfileInvalidSettingsRejected(t *testing.T) {
+	s := newProfileStore("")
+	bad := defaultProfile()
+	bad.Settings.MasterVolume = -0.1
+	if err := s.commit(bad); err == nil {
+		t.Fatal("negative volume accepted")
+	}
+	bad = defaultProfile()
+	bad.Settings.BGMVolume = 1.5
+	if err := s.commit(bad); err == nil {
+		t.Fatal("volume > 1 accepted")
+	}
+	bad = defaultProfile()
+	bad.Settings.ShakeScale = math.NaN()
+	if err := s.commit(bad); err == nil {
+		t.Fatal("NaN shakeScale accepted")
+	}
+	bad = defaultProfile()
+	bad.Settings.Binds[0] = 70000
+	if err := s.commit(bad); err == nil {
+		t.Fatal("out-of-range key code accepted")
+	}
+	// Zero volume (muted slider) and zero shake ARE valid explicit settings.
+	okP := defaultProfile()
+	okP.Settings.MasterVolume = 0
+	okP.Settings.ShakeScale = 0
+	if err := s.commit(okP); err != nil {
+		t.Fatalf("zero volume/shake should be valid: %v", err)
 	}
 }
 

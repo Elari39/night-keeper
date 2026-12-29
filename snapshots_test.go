@@ -751,4 +751,28 @@ func TestRenderSnapshots(t *testing.T) {
 	impE.targetPos = vec{560, 430}
 	g.steps = 124
 	saveGameFrame(t, g, "imp_landing_telegraph.png")
+
+	// Settings overlay (Batch 2C-1): two-column controls and keybind row, plus
+	// the key-capture prompt state.
+	g = newNightGame(art, false, 42)
+	g.w.state = stateTitle
+	g.settingsOpen = true
+	g.settingsReturnToPause = false
+	g.prefs.ReducedMotion = true
+	g.prefs.ShakeScale = 0.5
+	g.ui.reduced = false
+	g.ui.settle(g.w)
+	g.ui.reduced = false
+	g.steps = 120
+	saveGameFrame(t, g, "settings_overlay.png")
+
+	g = newNightGame(art, false, 42)
+	g.w.state = stateBattle
+	g.w.paused = true
+	g.settingsOpen = true
+	g.settingsReturnToPause = true
+	g.bindCapture = bindDash
+	g.ui.settle(g.w)
+	g.steps = 130
+	saveGameFrame(t, g, "settings_rebind_capture.png")
 }

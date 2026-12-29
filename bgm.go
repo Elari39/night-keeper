@@ -136,6 +136,20 @@ type musicEngine struct {
 	volInit     bool
 	lastGain    float64
 	lastWarGain float64
+	volScale    float64 // master * BGM user volume (0..1), defaults to 1 until set
+	volScaleSet bool
+}
+
+func (m *musicEngine) setVolumeScale(v float64) {
+	m.volScale = max(0, min(1, v))
+	m.volScaleSet = true
+}
+
+func (m *musicEngine) effectiveVolumeScale() float64 {
+	if m == nil || !m.volScaleSet {
+		return 1
+	}
+	return m.volScale
 }
 
 func newMusicEngine() *musicEngine {
@@ -205,7 +219,7 @@ func (m *musicEngine) apply(cue musicCue, muted bool) {
 		return
 	}
 	m.poll()
-	gain := cue.gain
+	gain := cue.gain * m.effectiveVolumeScale()
 	if muted {
 		gain = 0
 	}

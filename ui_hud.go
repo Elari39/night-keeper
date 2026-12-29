@@ -141,9 +141,15 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	// ---- Quiet bottom legend capsules; center stays open for the keeper ----
 	hint := boxRect{x: 24, y: 680, w: 552, h: 32}
 	drawPanel(pt, hint, 16, panelGlass, cGold, 0)
+	legendSize := float32(13)
+	if g.prefs.LargeText {
+		legendSize = 15
+	}
+	legendText := g.bindLabel(bindAttack) + "/左键 主武  " + g.bindLabel(bindDash) + " 闪步  " +
+		g.bindLabel(bindBurst) + "/右键 绝技  Esc/P 暂停"
 	labelMid(pt, hint.x+hint.w/2, hint.y+hint.h/2, ui.Span{
-		Text: "J/左键 主武   Space 闪步·完美闪避   K/右键 绝技   Esc/P 暂停",
-		Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans,
+		Text: fitText(pt, legendText, legendSize, 500, hint.w-22),
+		Size: legendSize, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	})
 
 	dash := boxRect{x: 1016, y: 680, w: 240, h: 32}

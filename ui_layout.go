@@ -98,8 +98,37 @@ func achievementCardRect(slot int) boxRect {
 func setupWeaponPrevRect() boxRect { return boxRect{x: 636, y: 104, w: 34, h: 28} }
 func setupWeaponNextRect() boxRect { return boxRect{x: 714, y: 104, w: 34, h: 28} }
 
+func titleSettingsRect() boxRect { return boxRect{x: 1024, y: 80, w: 204, h: 40} }
+func pauseSettingsRect() boxRect { return boxRect{x: 780, y: 108, w: 120, h: 32} }
+func settingsPanelRect() boxRect { return boxRect{x: 160, y: 38, w: 960, h: 644} }
+func settingsCloseRect() boxRect { return boxRect{x: 920, y: 54, w: 160, h: 42} }
+func settingsResetRect() boxRect { return boxRect{x: 210, y: 594, w: 200, h: 46} }
+
+func settingsRowRect(row int) boxRect {
+	col := row / 5
+	sub := row % 5
+	return boxRect{x: 210 + float64(col)*446, y: 140 + float64(sub)*60, w: 412, h: 50}
+}
+
+func settingsRowMinusRect(row int) boxRect {
+	r := settingsRowRect(row)
+	return boxRect{x: r.x + r.w - 106, y: r.y + 8, w: 34, h: 34}
+}
+
+func settingsRowPlusRect(row int) boxRect {
+	r := settingsRowRect(row)
+	return boxRect{x: r.x + r.w - 44, y: r.y + 8, w: 34, h: 34}
+}
+
+func settingsBindRect(action int) boxRect {
+	return boxRect{x: 210 + float64(action)*122, y: 512, w: 110, h: 46}
+}
+
 func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 	inRect := func(r boxRect) bool { return r.contains(x, y) }
+	if g.settingsOpen {
+		return g.targetAtSettings(x, y)
+	}
 	if g.recordsOpen {
 		if inRect(recordsCloseRect()) {
 			return uiTarget{kind: targetRecordsClose}
@@ -125,6 +154,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		}
 		if inRect(titleCTARect()) {
 			return uiTarget{kind: targetTitleCTA}
+		}
+		if inRect(titleSettingsRect()) {
+			return uiTarget{kind: targetSettingsOpen}
 		}
 	case stateSetup:
 		if inRect(setupReducedRect()) {
@@ -172,6 +204,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		}
 	case stateBattle:
 		if w.paused {
+			if inRect(pauseSettingsRect()) {
+				return uiTarget{kind: targetSettingsOpen}
+			}
 			for i, r := range pauseRows() {
 				if inRect(r) {
 					return pauseRowTarget(i)

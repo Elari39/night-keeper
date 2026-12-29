@@ -2,6 +2,7 @@ package main
 
 import (
 	"io/fs"
+	"runtime"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -33,11 +34,18 @@ func init() {
 // from any goroutine; sync.Once's fast path makes repeated calls negligible.
 func ensureUIFonts() {
 	fontsOnce.Do(func() {
+		sansFallback, serifFallback := "Noto Sans CJK SC", "Noto Serif CJK SC"
+		switch runtime.GOOS {
+		case "windows":
+			sansFallback, serifFallback = "Microsoft YaHei", "SimSun"
+		case "darwin":
+			sansFallback, serifFallback = "PingFang SC", "Songti SC"
+		}
 		if !registerEmbeddedFont("assets/fonts/nk-sans.ttf", "NK Sans") {
-			fontSans = "Microsoft YaHei"
+			fontSans = sansFallback
 		}
 		if !registerEmbeddedFont("assets/fonts/nk-serif.ttf", "NK Serif") {
-			fontSerif = "SimSun"
+			fontSerif = serifFallback
 		}
 	})
 }

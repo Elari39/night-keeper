@@ -54,6 +54,18 @@ type nightGame struct {
 	recordsPage          int
 	setupWeaponPage      int
 
+	// Settings overlay, v2 preferences, fullscreen hooks and window size cache.
+	settingsOpen          bool
+	settingsReturnToPause bool
+	bindCapture           int
+	prefs                 profileSettings
+	fullscreen            bool
+	onToggleFullscreen    func()
+	queryFullscreen       func() bool
+	viewContentW          float64
+	viewContentH          float64
+	lastWindowSaveStep    float64
+
 	// Attempt-ledger cursors: how much of the CURRENT attempt's stageKills,
 	// stageQtes and stageTime has already been folded into lifetime totals.
 	segCommittedKills int
@@ -72,6 +84,8 @@ func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
 		aim:          aimKeyboard,
 		frozen:       true,
 		upgradeFocus: -1,
+		prefs:        defaultProfileSettings(),
+		bindCapture:  -1,
 	}
 	if withSound {
 		g.snd = newSounds()
@@ -106,6 +120,7 @@ func (g *nightGame) view(c *ui.Context) {
 
 func (g *nightGame) updatePointer(in *game.Input) {
 	vw, vh := in.Size()
+	g.viewContentW, g.viewContentH = float64(vw), float64(vh)
 	x, y, over := in.Pointer()
 	box := fitRect(float64(vw), float64(vh))
 	if box.w <= 0 || box.h <= 0 {
@@ -129,30 +144,30 @@ func (g *nightGame) updatePointer(in *game.Input) {
 
 func (g *nightGame) readBattleInput(in *game.Input) stepInput {
 	var move vec
-	if in.Down(ui.KeyA) || in.Down(ui.KeyLeft) {
+	if in.Down(g.bindKey(bindMoveLeft)) || in.Down(ui.KeyLeft) {
 		move.x--
 	}
-	if in.Down(ui.KeyD) || in.Down(ui.KeyRight) {
+	if in.Down(g.bindKey(bindMoveRight)) || in.Down(ui.KeyRight) {
 		move.x++
 	}
-	if in.Down(ui.KeyW) || in.Down(ui.KeyUp) {
+	if in.Down(g.bindKey(bindMoveUp)) || in.Down(ui.KeyUp) {
 		move.y--
 	}
-	if in.Down(ui.KeyS) || in.Down(ui.KeyDown) {
+	if in.Down(g.bindKey(bindMoveDown)) || in.Down(ui.KeyDown) {
 		move.y++
 	}
 	if move.len() > 1 {
 		move = move.norm()
 	}
 
-	jHeld := in.Down(ui.KeyJ)
+	jHeld := in.Down(g.bindKey(bindAttack))
 	// Letterbox clicks outside the 16:9 logical canvas must never trigger a
 	// weapon, switch mouse aim or spend a full-charge ultimate.
 	mouseHeld := g.hasPointer && in.PointerDown(0)
 	attackHeld := jHeld || mouseHeld
 	if mouseHeld {
 		g.aim = aimMouse
-	} else if jHeld || in.Pressed(ui.KeyJ) {
+	} else if jHeld || in.Pressed(g.bindKey(bindAttack)) {
 		g.aim = aimKeyboard
 	}
 
@@ -171,8 +186,8 @@ func (g *nightGame) readBattleInput(in *game.Input) stepInput {
 		move:         move,
 		attackHeld:   attackHeld,
 		attackDir:    dir,
-		dashPressed:  in.Pressed(ui.KeySpace),
-		burstPressed: in.Pressed(ui.KeyK) || (g.hasPointer && in.PointerPressed(1)),
+		dashPressed:  in.Pressed(g.bindKey(bindDash)),
+		burstPressed: in.Pressed(g.bindKey(bindBurst)) || (g.hasPointer && in.PointerPressed(1)),
 	}
 }
 
@@ -295,8 +310,12 @@ func (g *nightGame) Update(in *game.Input) {
 	g.frozen = true
 	prevState, prevPaused := w.state, w.paused
 	prevRecordsOpen := g.recordsOpen
+	prevSettingsOpen := g.settingsOpen
 	g.updatePointer(in)
-	if in.Pressed(ui.KeyM) {
+	if in.Pressed(ui.KeyF11) {
+		g.requestToggleFullscreen()
+	}
+	if !g.settingsOpen && in.Pressed(ui.KeyM) {
 		g.muted = !g.muted
 		if !g.muted {
 			g.snd.uiClick(g.muted)
@@ -322,13 +341,16 @@ func (g *nightGame) Update(in *game.Input) {
 	// Reduced flashing is a view preference persisted to profileSettings;
 	// it can be toggled from title, setup or the pause layer (never mid-fight).
 	// Keyboard M and F are handled ONLY here, never again inside pause branch.
-	if focused && !g.recordsOpen && in.Pressed(ui.KeyF) &&
+	if focused && !g.recordsOpen && !g.settingsOpen && in.Pressed(ui.KeyF) &&
 		(w.state == stateTitle || w.state == stateSetup || (w.state == stateBattle && w.paused)) {
 		g.ui.reduced = !g.ui.reduced
 		g.snd.uiClick(g.muted)
 	}
 
-	if g.recordsOpen {
+	if g.settingsOpen {
+		// Modal settings (or rebind capture): intercepts keys before game hotkeys.
+		g.updateSettingsInput(in, focused, leftClick, clickedTarget)
+	} else if g.recordsOpen {
 		// Cross-cutting 灯录 overlay: opened from Title or from paused Battle.
 		// World stays frozen when from pause; closing returns to its origin.
 		if focused {
@@ -353,6 +375,8 @@ func (g *nightGame) Update(in *game.Input) {
 			switch {
 			case in.Pressed(ui.KeyL):
 				g.openRecords(false)
+			case in.Pressed(ui.KeyO):
+				g.openSettings(false)
 			case confirm:
 				w.EnterSetup()
 				g.aim = aimKeyboard
@@ -417,6 +441,8 @@ func (g *nightGame) Update(in *game.Input) {
 					w.TogglePause()
 				case in.Pressed(ui.KeyL):
 					g.openRecords(true)
+				case in.Pressed(ui.KeyO):
+					g.openSettings(true)
 				case in.Pressed(ui.KeyR):
 					g.retryStage()
 				case in.Pressed(ui.KeyT):
@@ -512,11 +538,14 @@ func (g *nightGame) Update(in *game.Input) {
 	g.ui.target = g.targetAtPointer()
 	// Suppress press feedback for the element that happens to sit under the
 	// cursor on a newly opened screen (cross-screen ghost press).
-	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen
+	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen && g.settingsOpen == prevSettingsOpen
 	clicked := clickedTarget.kind != targetNone && sameSurface
+	g.ui.motionReduced = g.prefs.ReducedMotion
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)
 
 	if g.snd != nil {
+		g.snd.setVolumeScale(g.prefs.SFXVolume * g.prefs.MasterVolume)
+		g.snd.music.setVolumeScale(g.prefs.BGMVolume * g.prefs.MasterVolume)
 		g.snd.play(w.events, g.muted)
 		g.snd.music.apply(musicCueFor(w, focused), g.muted)
 	}

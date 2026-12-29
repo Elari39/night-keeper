@@ -103,7 +103,7 @@ var enemySpecs = [enemyKindCount]enemySpec{
 	},
 	kindWarden: {
 		name: "盾卫", hp: 140, radius: 31, speed: 52, damage: 18, baseCooldown: 0.8,
-		spriteSize: 126, killFX: fxGold, barTone: hpBarSpirit, pendingRadius: 42,
+		spriteSize: 126, killFX: fxGold, barTone: hpBarAmber, pendingRadius: 42,
 		holdGroundBash: true, hasGuard: true, interruptMode: intBash, interruptRest: 0.75,
 	},
 	kindPaper: {

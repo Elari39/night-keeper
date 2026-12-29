@@ -249,6 +249,9 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	if g.recordsOpen {
 		g.drawRecordsScreen(pt)
 	}
+	if g.settingsOpen {
+		g.drawSettingsScreen(pt)
+	}
 }
 
 // drawHurtVignette adds an edge-only red pulse on top of the arena; the centre
@@ -401,10 +404,10 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		g.drawPopups(painter)
 		g.drawQteFlash(painter)
 	}
-	if !g.ui.reduced && (w.shake > 0 || w.kick.len() > 0.05) {
+	if !g.ui.reduced && g.prefs.ShakeScale > 0 && (w.shake > 0 || w.kick.len() > 0.05) {
 		t := w.runTime * 78
-		dx := math.Sin(t)*w.shake + w.kick.x
-		dy := math.Cos(t*1.27)*w.shake*0.7 + w.kick.y
+		dx := (math.Sin(t)*w.shake + w.kick.x) * g.prefs.ShakeScale
+		dy := (math.Cos(t*1.27)*w.shake*0.7 + w.kick.y) * g.prefs.ShakeScale
 		pt.Transform(ui.Translation(float32(dx), float32(dy)), 0, 0, func() { draw(pt) })
 		return
 	}
@@ -656,6 +659,15 @@ func (g *nightGame) drawHazards(pt *ui.Painter) {
 		pulse := g.battlePulse(0.6, float64(i))
 		// The inner disc closes in as the fuse runs out so danger reads at a glance.
 		strokeCircle(pt, h.pos.x, h.pos.y, h.radius, 3, ui.RGBA(255, 117, 104, float32(0.48+0.18*pulse)))
+		if g.prefs.HighContrast {
+			strokeCircle(pt, h.pos.x, h.pos.y, h.radius+8, 2, ui.RGBA(255, 240, 214, 0.65))
+		}
+		if g.prefs.Colorblind {
+			// Shape cue in addition to colour: center crosshair inside danger zone.
+			cross := h.radius * 0.28
+			seg(pt, float32(h.pos.x-cross), float32(h.pos.y), float32(h.pos.x+cross), float32(h.pos.y), 2.4, ui.RGBA(255, 236, 200, 0.78))
+			seg(pt, float32(h.pos.x), float32(h.pos.y-cross), float32(h.pos.x), float32(h.pos.y+cross), 2.4, ui.RGBA(255, 236, 200, 0.78))
+		}
 		strokeCircle(pt, h.pos.x, h.pos.y, h.radius+5, 1.2, ui.RGBA(255, 180, 126, 0.28))
 		strokeCircle(pt, h.pos.x, h.pos.y, h.radius*(1-0.85*k), 2, ui.RGBA(255, 200, 142, float32(0.62+0.18*pulse)))
 		strokeCircle(pt, h.pos.x, h.pos.y, max(2, h.radius*0.12), 1.5, ui.RGBA(255, 224, 172, float32(0.55*k)))
@@ -955,7 +967,8 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 				26, ui.RGBA(255, 124, 100, 0.20))
 		}
 		if e.kind == kindWarden && e.action == actTelegraph {
-			glow(pt, at.x, at.y, 68, ui.RGB(130, 230, 210), float32(0.10+0.10*math.Sin(t*10)))
+			// Warm amber aura (was cyan, which clashed with QTE spirit cyan).
+			glow(pt, at.x, at.y, 68, ui.RGB(238, 192, 108), float32(0.12+0.10*math.Sin(t*10)))
 		}
 		if e.kind == kindImp && e.action == actWindup {
 			glow(pt, at.x, at.y-8, 54, ui.RGB(255, 156, 90), float32(0.20+0.16*math.Sin(t*20)))

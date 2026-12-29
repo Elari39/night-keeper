@@ -20,6 +20,8 @@ type sounds struct {
 	music                                *musicEngine
 	rng                                  *rand.Rand
 	lastUITick                           time.Time
+	volumeScale                          float64
+	volumeScaleSet                       bool
 }
 
 // synthSound renders a mono one-shot, normalizes its peak and trims both
@@ -311,6 +313,18 @@ func newSounds() *sounds {
 	return s
 }
 
+func (s *sounds) setVolumeScale(v float64) {
+	s.volumeScale = min(1, max(0, v))
+	s.volumeScaleSet = true
+}
+
+func (s *sounds) effectiveVolumeScale() float64 {
+	if s == nil || !s.volumeScaleSet {
+		return 1
+	}
+	return s.volumeScale
+}
+
 // uiClick plays a quiet menu tick, throttled and safe on nil or muted receivers.
 func (s *sounds) uiClick(muted bool) {
 	if s == nil || muted || s.uiTick == nil {
@@ -321,7 +335,7 @@ func (s *sounds) uiClick(muted bool) {
 		return
 	}
 	s.lastUITick = now
-	s.uiTick.NewPlayer().SetVolume(0.30).SetSpeed(0.96 + s.rng.Float64()*0.08).Play()
+	s.uiTick.NewPlayer().SetVolume(0.30 * s.effectiveVolumeScale()).SetSpeed(0.96 + s.rng.Float64()*0.08).Play()
 }
 
 // uiConfirm plays a soft affirmative bell on primary menu confirmations.
@@ -329,13 +343,17 @@ func (s *sounds) uiConfirm(muted bool) {
 	if s == nil || muted || s.choose == nil {
 		return
 	}
-	s.choose.NewPlayer().SetVolume(0.36).SetSpeed(1.0).Play()
+	s.choose.NewPlayer().SetVolume(0.36 * s.effectiveVolumeScale()).SetSpeed(1.0).Play()
 }
 
 // play plays the given events, deduplicating frequent impacts in one batch.
 // The game's mute switch is checked by the caller.
 func (s *sounds) play(evs []soundEvent, muted bool) {
 	if s == nil || muted {
+		return
+	}
+	volScale := s.effectiveVolumeScale()
+	if volScale <= 0 {
 		return
 	}
 	var played [evMenu + 1]int
@@ -418,7 +436,7 @@ func (s *sounds) play(evs []soundEvent, muted bool) {
 			snd, volume, speed = s.uiTick, 0.32, 1
 		}
 		if snd != nil {
-			snd.NewPlayer().SetVolume(volume).SetSpeed(speed).Play()
+			snd.NewPlayer().SetVolume(volume * volScale).SetSpeed(speed).Play()
 		}
 	}
 }

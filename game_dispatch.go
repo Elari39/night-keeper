@@ -145,6 +145,17 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		if w.state == stateSetup {
 			g.turnWeaponPage(1)
 		}
+	case targetSettingsOpen:
+		if !g.settingsOpen && !g.recordsOpen {
+			if w.state == stateTitle {
+				g.openSettings(false)
+			} else if w.state == stateBattle && w.paused {
+				g.openSettings(true)
+			}
+		}
+	case targetSettingsClose, targetSettingsReset, targetSettingsRow,
+		targetSettingsMinus, targetSettingsPlus, targetSettingsBind:
+		g.handleSettingsTarget(t)
 	case targetIntroCTA:
 		if w.state == stateIntro {
 			g.beginBattle()

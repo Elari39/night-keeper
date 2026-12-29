@@ -16,15 +16,76 @@ import (
 // profileVersion is the on-disk schema version. A file written by a newer
 // build is treated as unreadable and quarantined instead of being overwritten
 // silently with defaults.
-const profileVersion = 1
+const profileVersion = 2
 
 // swiftVictorySeconds is the target time for the "疾风守夜" achievement.
 const swiftVictorySeconds = 6 * 60
 
 // profileSettings stores presentation/audio preferences that survive restarts.
+// All fields are comparable value types (fixed array Binds) so profileSettings
+// remains comparable with ==. Binds stores ui.Key uint16 codes as ints (0 = use
+// built-in default binding) so profile.go stays free of any Mygo import.
 type profileSettings struct {
 	Muted        bool `json:"muted"`
 	ReducedFlash bool `json:"reducedFlash"`
+
+	// Added in schema v2 (v1->v2 migration fills these defaults explicitly).
+	MasterVolume  float64 `json:"masterVolume"`  // 0..1 (0 is valid: silent)
+	BGMVolume     float64 `json:"bgmVolume"`     // 0..1 multiplier over track base volume
+	SFXVolume     float64 `json:"sfxVolume"`     // 0..1 multiplier over SFX volume
+	ReducedMotion bool    `json:"reducedMotion"` // stops menu entrance/motion (independent of flash)
+	ShakeScale    float64 `json:"shakeScale"`    // 0..1 camera shake multiplier
+	HighContrast  bool    `json:"highContrast"`  // stronger telegraph/hazard outlines
+	Colorblind    bool    `json:"colorblind"`    // extra shape/outline encoding
+	LargeText     bool    `json:"largeText"`     // larger small HUD text
+	Fullscreen    bool    `json:"fullscreen"`    // remember fullscreen state
+	WindowW       int     `json:"windowW"`       // content width (0 = default 1280)
+	WindowH       int     `json:"windowH"`       // content height (0 = default 720)
+	Binds         [7]int  `json:"binds"`         // custom ui.Key codes for 7 actions (0 = default)
+}
+
+// Key binding action indices (order matches profileSettings.Binds).
+const (
+	bindAttack = iota
+	bindDash
+	bindBurst
+	bindMoveUp
+	bindMoveDown
+	bindMoveLeft
+	bindMoveRight
+	bindActionCount
+)
+
+func defaultProfileSettings() profileSettings {
+	return profileSettings{
+		MasterVolume: 1.0,
+		BGMVolume:    1.0,
+		SFXVolume:    1.0,
+		ShakeScale:   1.0,
+		WindowW:      1280,
+		WindowH:      720,
+	}
+}
+
+func validProfileSettings(s profileSettings) bool {
+	vals := [4]float64{s.MasterVolume, s.BGMVolume, s.SFXVolume, s.ShakeScale}
+	for _, v := range vals {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+			return false
+		}
+	}
+	if s.WindowW != 0 && (s.WindowW < 960 || s.WindowW > 7680) {
+		return false
+	}
+	if s.WindowH != 0 && (s.WindowH < 540 || s.WindowH > 4320) {
+		return false
+	}
+	for _, b := range s.Binds {
+		if b < 0 || b >= 65536 { // ui.Key is uint16; 0 means default
+			return false
+		}
+	}
+	return true
 }
 
 // profileLoadout is the serialisable form of loadout. Hero, weapon and runes
@@ -104,6 +165,7 @@ func defaultProfile() profile {
 	d := defaultLoadout()
 	return profile{
 		Version:    profileVersion,
+		Settings:   defaultProfileSettings(),
 		Loadout:    loadoutToProfileLoadout(d),
 		HasLoadout: false,
 	}
@@ -160,7 +222,7 @@ func validProfileStats(st profileStats) bool {
 }
 
 func validProfile(p profile) bool {
-	if p.Version != profileVersion || !validProfileStats(p.Stats) {
+	if p.Version != profileVersion || !validProfileStats(p.Stats) || !validProfileSettings(p.Settings) {
 		return false
 	}
 	if p.HasLoadout && !validProfileLoadout(p.Loadout) {
@@ -224,7 +286,22 @@ type profileLoad struct {
 	Existed        bool
 	Quarantined    bool
 	WriteProtected bool
+	Migrated       bool // file was older version and migrated in memory to profileVersion
 	Err            error
+}
+
+// migrateProfileV1ToV2 upgrades a valid v1 payload to schema v2. Existing
+// Muted and ReducedFlash values are kept; v1 ReducedFlash used to also stop
+// motion, so ReducedMotion starts equal to old ReducedFlash to preserve the
+// user's previous experience (they can now toggle them independently).
+func migrateProfileV1ToV2(old profile) profile {
+	s := defaultProfileSettings()
+	s.Muted = old.Settings.Muted
+	s.ReducedFlash = old.Settings.ReducedFlash
+	s.ReducedMotion = old.Settings.ReducedFlash
+	old.Version = profileVersion
+	old.Settings = s
+	return old
 }
 
 // profileCorruptSuffix marks a file that could not be parsed or failed
@@ -262,8 +339,13 @@ func loadProfile(path string) profileLoad {
 		}
 	}
 	if p.Version < profileVersion {
-		// Future schema versions must pass through explicit migrateProfile
-		// steps here rather than silently treating older saves as corrupt.
+		if p.Version == 1 {
+			migrated := migrateProfileV1ToV2(p)
+			if !validProfile(migrated) {
+				return quarantineProfile(path, def)
+			}
+			return profileLoad{Profile: migrated, Existed: true, Migrated: true}
+		}
 		return quarantineProfile(path, def)
 	}
 	if !validProfile(p) {
@@ -379,6 +461,12 @@ func newProfileStore(path string) *profileStore {
 	} else if res.Err != nil {
 		s.loadNotice = res.Err.Error()
 		s.lastErr = res.Err
+	}
+	if res.Migrated && s.path != "" && !s.writeProtected {
+		// Persist migrated schema immediately once (atomic write), so future
+		// runs load v2 directly and a crash mid-session never loses migration.
+		s.dirty = true
+		_ = s.retrySave()
 	}
 	return s
 }
