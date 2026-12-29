@@ -64,8 +64,10 @@ def collect_codepoints() -> set[int]:
         cps.update(r)
     cps.update(ord(c) for c in "「」『』【】《》〈〉〔〕—–…·×°±→←↑↓①②③④⑤⑥⑦⑧⑨⑩")
 
-    # 3. Deterministic GB2312 level-1 common Hanzi buffer (3755 characters, sorted by pinyin).
-    for lead in range(0xB0, 0xD8):
+    # 3. Deterministic full GB2312 Hanzi buffer: level-1 (3755 common) + level-2
+    # (3008 less-common but valid UI characters such as 枭). Prevents tofu when a
+    # new enemy/item name uses a level-2 character that is not yet in .go sources.
+    for lead in range(0xB0, 0xF8):
         for trail in range(0xA1, 0xFF):
             try:
                 ch = bytes((lead, trail)).decode("gb2312")
@@ -241,7 +243,7 @@ def main() -> int:
         "保留 `wght` 可变字重轴，随程序 `go:embed` 打包，并通过 Mygo 的 `ui.RegisterFont` 在启动时注册为 `NK Sans` 与 `NK Serif`。\n\n"
         "这样做的好处：\n"
         "- 跨机器、跨系统区域设置字宽与字形一致，不再依赖 `system-ui`（Segoe UI）回退拼字导致的字重/宽度不一致。\n"
-        "- 子集化后体积小，但仍覆盖项目所有 `.go` 文案字符、ASCII、常用标点/箭头/符号及 GB2312 一级常用汉字（3755 字），运行期动态字符串不会出现豆腐块。\n"
+        "- 子集化后体积小，但仍覆盖项目所有 `.go` 文案字符、ASCII、常用标点/箭头/符号及 GB2312 一、二级汉字（6763 字），运行期动态字符串不会出现豆腐块。\n"
         "- 若字体文件缺失或注册失败，程序会自动回退到系统字体（`Microsoft YaHei` / `SimSun`），不会崩溃。\n\n"
         "## 文件与许可\n\n"
         + "\n".join(infos)
