@@ -228,41 +228,111 @@ func TestBattleFrameScalesTo960x540(t *testing.T) {
 	}
 }
 
-// BenchmarkBattleFrameDraw measures the complete software path (drawFrame plus
-// canvas readback and scaling in Mygo's tester) with every short-lived effect
-// list at capacity, so growth beyond the caps or an unexpectedly heavy layer is
-// visible as a step change in allocations and frame time.
-func BenchmarkBattleFrameDraw(b *testing.B) {
+func buildSaturatedRenderGame(b *testing.B) (*nightGame, *ui.Tester) {
+	b.Helper()
 	g := newNightGame(mustArt(b), false, 75)
 	w := g.w
 	w.NewRun()
-	w.stage = 0
+	w.stage = 2
 	w.state = stateBattle
 	w.clearBattlefield()
 	w.wave = 2
+	w.bossStarted = true
 	w.showBanner("完美闪避 · 迟滞", 2.4)
 	w.bannerTime = 1.35
+	w.qteFlash = 0.28
 	pl := &w.player
-	pl.pos = vec{520, 470}
+	pl.pos = vec{560, 470}
 	pl.prev = pl.pos
-	pl.energy = 80
-	w.addEnemy(kindStone, vec{704, 350})
-	w.addEnemy(kindMist, vec{424, 406})
-	for range maxPopups {
-		w.addPopupStyled(vec{610, 380}, "38", popGold, popupCrit)
+	pl.energy = 100
+	pl.hurtFlash = 0.2
+	bossID := w.addEnemy(kindBoss, vec{704, 320})
+	boss := enemyByID(w, bossID)
+	boss.phase = 2
+	boss.action = actFanWindup
+	boss.actionTimer = 0.3
+	boss.dir = aimAt(boss.pos, pl.pos, vec{-1, 0})
+	for i := 0; i < 14; i++ {
+		ang := float64(i) * 2 * math.Pi / 14
+		pos := vec{arenaCX + math.Cos(ang)*280, arenaCY + math.Sin(ang)*160}
+		id := w.addEnemy(enemyKind(i%8), pos)
+		if e := enemyByID(w, id); e != nil {
+			e.hp = max(1, e.maxHP/2)
+		}
 	}
-	w.addShockwave(pl.pos, 120, 0.3, fxCyan)
-	w.addTrail(pl.pos, vec{0, -1})
-	w.addImpact(pl.pos, vec{1, 0}, true, fxCream)
-	w.addArcGhost(pl.pos, vec{0, 1}, 2)
-	w.addBurstFX(pl.pos, 180, 0.4, fxGold)
-	w.addSparks(pl.pos, vec{0, -1}, fxGold, 300, 160, math.Pi, 12)
+	// Hostile bullets and friendly projectiles.
+	for i := range 20 {
+		ang := float64(i) * 0.31
+		pos := pl.pos.add(vec{math.Cos(ang) * 180, math.Sin(ang) * 120})
+		w.addProjectile(pos, vec{math.Cos(ang) * 120, math.Sin(ang) * 120}, 11, 12, 10)
+	}
+	for i := 0; i < 14; i++ {
+		ang := float64(i) * 0.45
+		w.addFriendlyProjectile(projectile{
+			pos:    pl.pos.add(vec{math.Cos(ang) * 140, math.Sin(ang) * 100}),
+			vel:    vec{math.Cos(ang) * 400, math.Sin(ang) * 400},
+			radius: 16, damage: 14, life: 10, shape: projStar, pierce: -1,
+		})
+	}
+	pl.attackTimer, pl.attackTotal, pl.attackElapsed = 0.15, 0.30, 0.09
+	pl.attackDir = vec{0.4, -0.9}.norm()
+
+	// Saturate every capped FX list to its cap.
+	for len(w.popups) < maxPopups {
+		w.addPopupStyled(pl.pos, "38", popGold, popupCrit)
+	}
+	for len(w.shockwaves) < maxShockwaves {
+		w.addShockwave(pl.pos, 120, 0.5, fxCyan)
+	}
+	for len(w.trails) < maxTrails {
+		w.addTrail(pl.pos, vec{0, -1})
+	}
+	for len(w.impacts) < maxImpacts {
+		w.addImpact(pl.pos, vec{1, 0}, true, fxCream)
+	}
+	for len(w.arcGhosts) < maxArcGhosts {
+		w.addArcGhost(pl.pos, vec{0, 1}, 2)
+	}
+	for len(w.bursts) < maxBurstFX {
+		w.addBurstFX(pl.pos, 180, 0.5, fxGold)
+	}
+	w.addSparks(pl.pos, vec{0, -1}, fxGold, maxParticles+50, 160, math.Pi, 12)
 	g.steps = 100
 	g.ui.settle(w)
 
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Size(float32(canvasW), float32(canvasH)).Draw(func(p *ui.Painter, r ui.Rect) {
+			g.canvas.Draw(p, func(cp *ui.Painter) { g.drawFrame(cp, 1) })
+			p.ImageRegion(g.canvas.Bitmap(), ui.Rect{}, r, ui.ImageOptions{})
+		})
+	}, int(canvasW), int(canvasH))
+	tt.Frame()
+	return g, tt
+}
+
+// BenchmarkDrawFrameOnly measures repeated drawFrame rasterisation on ONE
+// reused Mygo software Tester, without re-creating Tester/Canvas per op and
+// without the tt.Image() pixel readback allocation.
+func BenchmarkDrawFrameOnly(b *testing.B) {
+	_, tt := buildSaturatedRenderGame(b)
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = renderGameFrameAt(b, g, int(canvasW), int(canvasH))
+	for b.Loop() {
+		tt.Frame()
+	}
+}
+
+// BenchmarkBattleFrameDraw measures the software draw path on ONE reused
+// Mygo software Tester (including its frame and tt.Image() pixel readback).
+// It deliberately does NOT rebuild ui.Tester and offscreen canvas on every op
+// like the old version did. It still measures Mygo's CPU rasteriser and
+// readback, NOT real-window GPU frame rate.
+func BenchmarkBattleFrameDraw(b *testing.B) {
+	_, tt := buildSaturatedRenderGame(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		tt.Frame()
+		_ = tt.Image()
 	}
 }

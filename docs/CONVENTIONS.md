@@ -42,7 +42,7 @@
 
 ## 测试规范
 
-- 测试分三层：纯逻辑单测（`world`/`profile`/`combat`）、真实 View 驱动测试（`ui.Tester` + `nightGame.view`）、截图/平衡冒烟（`snapshots_test.go`、`balance_test.go`，受 `testing.Short()` 控制）。
+- 测试分三层：纯逻辑单测（`world`/`profile`/`combat`/`balance_test.go` 快速 Bot 矩阵，短测与全量均运行且带断言）、真实 View 驱动测试（`ui.Tester` + `nightGame.view`）、重型渲染与真实音频 PCM 套件（`TestRenderSnapshots`、`TestBattleFrameScalesTo960x540`、`TestBGMStationsAreStereoLoopableAndClipped`，由 `testing.Short()` 跳过）。`TestMusicEngine*` 必须注入微型假 builder，禁止在单元测试里触发真实 16/24 小节 PCM 合成；全量真实 PCM 指标由非短测 `juice_test.go` 守护（只合成一遍）。
 - 只测可观察行为；不要依赖测试执行顺序或真实时钟。测试从显式种子构造随机源；需要贴合真实开局数值的流程测试直接走 `StartRun`，只测单条机制的测试用 `testutil_test.go` 的 `newBattleWorld` / `resetRuneLevels` 把灯印等级归零作为基线。
 - 存档相关测试使用 `t.TempDir()` 隔离，不得写入用户目录；涉及环境变量用 `t.Setenv`（如 `NIGHTKEEPER_PROFILE` 覆盖存档路径）。
 - 新增或修改界面时，同步更新 `ui_overhaul_test.go` 的布局/命中断言；`TestRenderSnapshots` 默认只渲染到测试临时目录，不会覆盖交付截图，设置 `NIGHTKEEPER_SNAPSHOT_DIR` 可写出目检副本。`docs/preview/` 的交付截图在目视确认后再替换，并在提交说明中注明变化原因。

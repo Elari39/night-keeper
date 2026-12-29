@@ -15,6 +15,8 @@
 
 ### Changed
 
+- **批次 2A 工程门禁与基准**：`-short` 真正跳过软件快照与真实 BGM PCM 合成（`mustArt` 加 `sync.Once` 缓存，`-short` 在本机从约 17–28s 降到约 7s）；`TestFightBotBalance` 增加终态与胜率/时长断言，新增全六武器通关自动试玩（各 8 种子实测全通关）；音乐引擎支持注入 builder，修复 Boss 曲未就绪时提前 return 导致静音/压低失效、静音时仍合成 Boss 曲的问题并去重每帧 `SetVolume`；校准战斗/弹体/绘制基准并记录真实热步指标；增加繁忙碰撞零分配测试与预格式化伤害数字查表；新增 `build_fonts.py --check` 与本地 `.github/workflows/ci.yml`（未推送）。
+
 - **仓库结构整理**：美术源文件与处理脚本迁至 `design/art/`，原始图与回执各自归类，早期素材进入 `design/art/legacy/`，界面预览与试听音频迁至 `docs/preview/`；根目录只保留 Go 源码、`go.mod`/`go.sum`、README 与图标资源 `.syso`。
 - **工程脚本**：`build.ps1` 迁至 `scripts/build.ps1` 并支持 `-Output`；新增 `scripts/check.ps1` 统一 gofmt、go vet 与 go test（`-Short` / `-Race`）；图标资源脚本迁至 `scripts/windows/nightkeeper.rc` 并改用相对路径。
 - **素材脚本去硬编码**：Python 素材脚本统一基于脚本位置解析路径；`build_icon.py` 通过 `PATH` 或 `WINDRES` 环境变量查找 windres，不再写死本机工具链路径。

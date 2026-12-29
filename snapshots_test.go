@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -82,13 +83,25 @@ func (w *world) addTelegraphSnapshotExtras() {
 	w.addSparks(w.player.pos, vec{1, -0.4}, fxGold, 24, 320, 1.4, 20)
 }
 
+// Embedded bitmaps in artSet are immutable once decoded, and tests in this
+// package do not call t.Parallel(). Caching one decode via sync.Once avoids
+// decoding all 19 PNGs (and font assets) ~30 times across harness tests, which
+// alone used to cost ~10 seconds of wall time.
+var (
+	testArtOnce sync.Once
+	testArtVal  *artSet
+	testArtErr  error
+)
+
 func mustArt(t testing.TB) *artSet {
 	t.Helper()
-	art, err := loadArt()
-	if err != nil {
-		t.Fatalf("loadArt: %v", err)
+	testArtOnce.Do(func() {
+		testArtVal, testArtErr = loadArt()
+	})
+	if testArtErr != nil {
+		t.Fatalf("loadArt: %v", testArtErr)
 	}
-	return art
+	return testArtVal
 }
 
 func TestRenderSnapshots(t *testing.T) {

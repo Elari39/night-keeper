@@ -121,23 +121,47 @@ type musicEngine struct {
 
 	baseVolume [bgmStationCount]float64
 	warVolume  float64
+
+	// Injected synth builders (default to the real synthesis functions).
+	// Tests use tiny silent builders so state-machine tests run in milliseconds
+	// and never trigger multi-megabyte PCM synthesis in -short or -race.
+	buildTrack func(bgmStation) *audio.Sound
+	buildWar   func() *audio.Sound
+
+	// Last applied gain values avoid redundant SetVolume calls (which take the
+	// audio mixer lock) every frame when volume has not changed.
+	volInit     bool
+	lastGain    float64
+	lastWarGain float64
 }
 
 func newMusicEngine() *musicEngine {
+	return newMusicEngineWithBuilders(buildBGM, buildBossWarDrums)
+}
+
+func newMusicEngineWithBuilders(trackFn func(bgmStation) *audio.Sound, warFn func() *audio.Sound) *musicEngine {
+	if trackFn == nil {
+		trackFn = buildBGM
+	}
+	if warFn == nil {
+		warFn = buildBossWarDrums
+	}
+	ch := make(chan musicBuild, bgmStationCount+1) // holds 2 initial + 2 boss jobs even if unpollled
 	m := &musicEngine{
+		built: ch,
 		baseVolume: [bgmStationCount]float64{
 			bgmTitle:  0.72,
 			bgmBattle: 0.64,
 			bgmBoss:   0.64,
 		},
-		warVolume: 0.40,
+		warVolume:  0.40,
+		buildTrack: trackFn,
+		buildWar:   warFn,
 	}
-	ch := make(chan musicBuild, bgmStationCount+1)
-	go func() {
-		ch <- musicBuild{station: bgmTitle, sound: buildBGM(bgmTitle)}
-		ch <- musicBuild{station: bgmBattle, sound: buildBGM(bgmBattle)}
-	}()
-	m.built = ch
+	go func(ch chan<- musicBuild, trackFn func(bgmStation) *audio.Sound) {
+		ch <- musicBuild{station: bgmTitle, sound: trackFn(bgmTitle)}
+		ch <- musicBuild{station: bgmBattle, sound: trackFn(bgmBattle)}
+	}(ch, trackFn)
 	return m
 }
 
@@ -148,9 +172,11 @@ func newMusicEngine() *musicEngine {
 func (m *musicEngine) requestBossBuild() {
 	m.bossOnce.Do(func() {
 		m.bossRequested.Store(true)
+		ch := m.built
+		trackFn, warFn := m.buildTrack, m.buildWar
 		go func() {
-			m.built <- musicBuild{station: bgmBoss, sound: buildBGM(bgmBoss)}
-			m.built <- musicBuild{war: true, sound: buildBossWarDrums()}
+			ch <- musicBuild{station: bgmBoss, sound: trackFn(bgmBoss)}
+			ch <- musicBuild{war: true, sound: warFn()}
 		}()
 	})
 }
@@ -176,16 +202,35 @@ func (m *musicEngine) apply(cue musicCue, muted bool) {
 		return
 	}
 	m.poll()
-	if cue.station == bgmBoss {
-		m.requestBossBuild()
-	}
 	gain := cue.gain
 	if muted {
 		gain = 0
 	}
-	// Keep the previous piece playing while the requested one is still being
-	// synthesized. The boss track waits for its war-drums layer so both start
-	// together and stay phase-aligned for the whole loop.
+	wg := 0.0
+	if cue.drums {
+		wg = m.warVolume * gain
+	}
+
+	// Always apply volume/mute/ducking to whatever is currently playing BEFORE
+	// checking whether the requested station has finished synthesizing. (The
+	// previous early return caused mute/pause to be ignored during the boss
+	// synthesis window.)
+	if m.current != nil && m.started && (!m.volInit || gain != m.lastGain) {
+		m.current.SetVolume(m.baseVolume[m.station] * gain)
+	}
+	if m.warPlayer != nil && m.started && (!m.volInit || wg != m.lastWarGain) {
+		m.warPlayer.SetVolume(wg)
+	}
+	m.lastGain = gain
+	m.lastWarGain = wg
+
+	// Do not burn CPU/memory synthesizing the ~22 MB boss PCM while muted; if
+	// unmuted later on the boss wave, the next apply() requests it immediately.
+	if cue.station == bgmBoss && !muted {
+		m.requestBossBuild()
+	}
+	// Keep the previous piece playing (with updated volume above) while the
+	// requested piece is still being synthesized. Boss waits for its war layer.
 	if m.tracks[cue.station] == nil || (cue.station == bgmBoss && m.war == nil) {
 		return
 	}
@@ -193,27 +238,14 @@ func (m *musicEngine) apply(cue musicCue, muted bool) {
 		m.stop()
 		m.station = cue.station
 		m.started = true
+		m.volInit = true
 		m.current = m.tracks[m.station].NewPlayer().SetLoop(true).SetVolume(m.baseVolume[m.station] * gain)
 		m.current.Play()
 		if m.station == bgmBoss {
-			wg := 0.0
-			if cue.drums {
-				wg = m.warVolume * gain
-			}
 			m.warPlayer = m.war.NewPlayer().SetLoop(true).SetVolume(wg)
 			m.warPlayer.Play()
 		}
 		return
-	}
-	if m.current != nil {
-		m.current.SetVolume(m.baseVolume[m.station] * gain)
-	}
-	if m.warPlayer != nil {
-		wg := 0.0
-		if cue.drums {
-			wg = m.warVolume * gain
-		}
-		m.warPlayer.SetVolume(wg)
 	}
 }
 
@@ -226,6 +258,8 @@ func (m *musicEngine) stop() {
 		m.warPlayer.Stop()
 		m.warPlayer = nil
 	}
+	m.started = false
+	m.volInit = false
 }
 
 // --- score and synthesis primitives ---------------------------------------

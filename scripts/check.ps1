@@ -9,10 +9,13 @@ Checks formatting of the Go sources at the repository root, then runs
 caller's current directory.
 
 .PARAMETER Short
-Pass -short to go test (skips the software-rendered snapshot suite).
+Pass -short to go test (skips software-rendered snapshot/scaled render suites and
+real multi-megabyte BGM PCM synthesis; pure logic, Bot balance assertions and
+fake-builder music engine state tests still run).
 
 .PARAMETER Race
-Pass -race to go test (slower; the lazy music synthesis test may take ~30 s).
+Pass -race to go test (slower under instrumentation; with -Short uses fast fake
+music builders so race checks stay practical for CI).
 
 .EXAMPLE
 .\scripts\check.ps1 -Short

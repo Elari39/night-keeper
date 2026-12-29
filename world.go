@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"math/rand/v2"
 )
@@ -890,7 +889,7 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 	} else if feedback.crit {
 		style = popupCrit
 	}
-	w.addPopupStyled(vec{e.pos.x, e.pos.y - e.radius - 26}, fmt.Sprintf("%d", dmg), col, style)
+	w.addPopupStyled(vec{e.pos.x, e.pos.y - e.radius - 26}, popupPosText(dmg), col, style)
 	w.addDirectedParticles(e.pos, dir, fxGold, 3, 170, 0.7, 3)
 	w.addSparks(e.pos, dir, sparkCol, 5, 440, 1.0, 21)
 	w.addEmbers(e.pos, sparkCol, 2, 85, 2.8)
@@ -1033,7 +1032,7 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 	w.stageHits++
 	w.shake = max(w.shake, 9)
 	away := aimAt(src, p.pos, vec{0, 1})
-	w.addPopup(vec{p.pos.x, p.pos.y - 52}, fmt.Sprintf("-%d", dmg), popRed)
+	w.addPopup(vec{p.pos.x, p.pos.y - 52}, popupNegText(dmg), popRed)
 	w.addParticles(p.pos, fxRed, 8, 200, 4)
 	w.addSparks(p.pos, away, fxRed, 8, 430, 1.1, 19)
 	w.addImpact(p.pos, away, false, fxRed)

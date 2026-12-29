@@ -16,6 +16,8 @@ type fightBot struct {
 	priority   []upgradeKind
 	useBurst   bool
 	useDash    bool
+	hero       heroKind
+	weapon     weaponKind // zero value weaponBlade preserves legacy default
 }
 
 func (b *fightBot) choose(w *world) {
@@ -144,13 +146,25 @@ func (b *fightBot) input(w *world) stepInput {
 	}
 
 	orbit := 96.0
-	switch target.kind {
-	case kindBoss:
-		orbit = 112
-	case kindMoth:
-		orbit = 90
-	case kindStone:
-		orbit = 104
+	switch w.loadout.weapon {
+	case weaponBow:
+		orbit = 280
+	case weaponCrossbow:
+		orbit = 320
+	case weaponStaff:
+		orbit = 260
+	case weaponChakram:
+		orbit = 230
+	}
+	if w.currentWeaponClass() == classSword {
+		switch target.kind {
+		case kindBoss:
+			orbit = 112
+		case kindMoth:
+			orbit = 90
+		case kindStone:
+			orbit = 104
+		}
 	}
 	radial := math.Max(-1, math.Min(1, (dist-orbit)/55))
 	move := dirTo.scale(radial).add(tangent.scale(0.9))
@@ -175,7 +189,12 @@ func (b *fightBot) input(w *world) stepInput {
 			dangerousTarget = true
 		}
 	}
-	if dist <= 100+target.radius && !dangerousTarget {
+	if w.currentWeaponClass() == classSword {
+		if dist <= 100+target.radius && !dangerousTarget {
+			in.attackHeld = true
+			in.attackDir = dirTo
+		}
+	} else if dist <= autoAimRange(w.loadout.weapon) {
 		in.attackHeld = true
 		in.attackDir = dirTo
 	}
@@ -223,6 +242,8 @@ func (r botResult) String() string {
 
 func runFightBot(seed uint64, b *fightBot) botResult {
 	w := newWorld(seed)
+	w.loadout.hero = b.hero
+	w.loadout.weapon = b.weapon
 	w.NewRun()
 	const maxSteps = 60 * 60 * 12
 	entered := false
@@ -248,37 +269,91 @@ func runFightBot(seed uint64, b *fightBot) botResult {
 	return botResult{state: w.state, stage: w.stage, wave: w.wave, hp: w.player.hp, maxHP: w.player.maxHP, time: w.runTime, kills: w.kills, levels: w.levels, entered: entered}
 }
 
-func TestFightBotBalance(t *testing.T) {
-	tactics := []struct {
-		name     string
-		priority []upgradeKind
-		useBurst bool
-		useDash  bool
-	}{
-		{"full", []upgradeKind{upHealth, upEdge, upUltDamage, upDash}, true, true},
-		{"aggressive", []upgradeKind{upEdge, upUltDamage, upHealth, upDash}, true, true},
-		{"noBurst", []upgradeKind{upHealth, upEdge, upDash, upSlow}, false, true},
+// balanceTactic describes one deterministic Bot policy for balance regression.
+type balanceTactic struct {
+	name     string
+	priority []upgradeKind
+	useBurst bool
+	useDash  bool
+}
+
+var defaultBalanceTactics = []balanceTactic{
+	{"full", []upgradeKind{upHealth, upEdge, upUltDamage, upDash}, true, true},
+	{"aggressive", []upgradeKind{upEdge, upUltDamage, upHealth, upDash}, true, true},
+	{"noBurst", []upgradeKind{upHealth, upEdge, upDash, upSlow}, false, true},
+}
+
+// runBalanceTactic runs `seeds` deterministic games with assertions on state
+// machine termination. stageFails is sized from len(stageDefs), not a literal 3.
+func runBalanceTactic(t *testing.T, tactic balanceTactic, seeds uint64) (wins, total int, avgWin float64) {
+	t.Helper()
+	var sumTime float64
+	stageFails := make([]int, len(stageDefs))
+	for seed := uint64(1); seed <= seeds; seed++ {
+		b := &fightBot{
+			priority: tactic.priority, useBurst: tactic.useBurst, useDash: tactic.useDash,
+			hero: heroXingli, weapon: weaponBlade,
+		}
+		r := runFightBot(seed, b)
+		total++
+		if !r.entered || (r.state != stateVictory && r.state != stateDefeat) {
+			t.Fatalf("%s seed=%d did not reach a terminal battle outcome: %v", tactic.name, seed, r)
+		}
+		if r.won() {
+			wins++
+			sumTime += r.time
+		} else if r.stage >= 0 && r.stage < len(stageFails) {
+			stageFails[r.stage]++
+		}
+		t.Logf("%-10s seed=%2d %v", tactic.name, seed, r)
 	}
-	for _, tactic := range tactics {
-		wins, total := 0, 0
-		var sumTime float64
-		stageFails := [3]int{}
-		for seed := uint64(1); seed <= 12; seed++ {
-			b := &fightBot{priority: tactic.priority, useBurst: tactic.useBurst, useDash: tactic.useDash}
-			r := runFightBot(seed, b)
-			total++
-			if r.won() {
-				wins++
-				sumTime += r.time
-			} else {
-				stageFails[r.stage]++
+	if wins > 0 {
+		avgWin = sumTime / float64(wins)
+	}
+	t.Logf("BALANCE %-10s wins=%d/%d avgWin=%.1fs stageFails=%v", tactic.name, wins, total, avgWin, stageFails)
+	return wins, total, avgWin
+}
+
+// TestFightBotBalance is fast (~0.3s of pure logic simulation, no rendering or
+// audio synthesis), so it runs in BOTH -short and full suites and asserts real
+// regression bounds instead of only printing logs.
+func TestFightBotBalance(t *testing.T) {
+	for _, tactic := range defaultBalanceTactics {
+		wins, total, avgWin := runBalanceTactic(t, tactic, 12)
+		// Baseline after P0 fixes is 12/12 wins on all three policies; a 2/3
+		// floor catches broken builds without flaking on minor tuning tweaks.
+		if wins < (total*2)/3 {
+			t.Fatalf("balance regression for %s: won %d/%d, want at least %d", tactic.name, wins, total, (total*2)/3)
+		}
+		if avgWin < 15 || avgWin > swiftVictorySeconds {
+			t.Fatalf("average clear time out of plausible band for %s: %.1fs", tactic.name, avgWin)
+		}
+	}
+}
+
+// TestFightBotAllWeaponsClear exercises all six weapons through the full run
+// loop with class-appropriate kiting distance. Pure logic only (~1s).
+func TestFightBotAllWeaponsClear(t *testing.T) {
+	prio := []upgradeKind{upHealth, upEdge, upUltDamage, upDash}
+	for wk := weaponKind(0); wk < weaponCount; wk++ {
+		t.Run(weaponDefs[wk].name, func(t *testing.T) {
+			wins := 0
+			const games = 8
+			for seed := uint64(1); seed <= games; seed++ {
+				b := &fightBot{
+					priority: prio, useBurst: true, useDash: true,
+					hero: heroXingli, weapon: wk,
+				}
+				r := runFightBot(seed, b)
+				if r.won() {
+					wins++
+				}
+				t.Logf("%s seed=%d %v", weaponDefs[wk].name, seed, r)
 			}
-			t.Logf("%-10s seed=%2d %v", tactic.name, seed, r)
-		}
-		avg := 0.0
-		if wins > 0 {
-			avg = sumTime / float64(wins)
-		}
-		t.Logf("BALANCE %-10s wins=%d/%d avgWin=%.1fs stageFails=%v", tactic.name, wins, total, avg, stageFails)
+			t.Logf("WEAPON %-6s wins=%d/%d", weaponDefs[wk].name, wins, games)
+			if wins < 1 {
+				t.Fatalf("bot could not clear a single run with %s in %d games", weaponDefs[wk].name, games)
+			}
+		})
 	}
 }

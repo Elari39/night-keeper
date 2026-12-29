@@ -1,9 +1,34 @@
 package main
 
 import (
-	"fmt"
 	"math"
+	"strconv"
 )
+
+// popupNums pre-formats 0..999 and "-0".."-999" once at startup so combat
+// damage, hurt and heal popups never allocate strings per hit.
+var popupNums = func() struct{ pos, neg [1000]string } {
+	var t struct{ pos, neg [1000]string }
+	for i := 0; i < 1000; i++ {
+		t.pos[i] = strconv.Itoa(i)
+		t.neg[i] = "-" + strconv.Itoa(i)
+	}
+	return t
+}()
+
+func popupPosText(n int) string {
+	if n >= 0 && n < 1000 {
+		return popupNums.pos[n]
+	}
+	return strconv.Itoa(n)
+}
+
+func popupNegText(n int) string {
+	if n >= 0 && n < 1000 {
+		return popupNums.neg[n]
+	}
+	return "-" + strconv.Itoa(n)
+}
 
 type fxColor uint8
 
@@ -292,7 +317,7 @@ func (w *world) stepFX(dt float64) {
 	if w.healPopupT > 0 {
 		w.healPopupT -= dt
 		if w.healPopupT <= 0 && w.healPopupAcc > 0 {
-			w.addPopup(vec{w.player.pos.x, w.player.pos.y - 42}, fmt.Sprintf("+%d", w.healPopupAcc), popCyan)
+			w.addPopup(vec{w.player.pos.x, w.player.pos.y - 42}, "+"+popupPosText(w.healPopupAcc), popCyan)
 			w.healPopupAcc = 0
 			w.healPopupT = 0
 		}

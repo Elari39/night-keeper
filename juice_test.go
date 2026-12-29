@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/audio"
 )
 
 func approxDuration(d time.Duration, seconds float64) bool {
@@ -12,6 +14,9 @@ func approxDuration(d time.Duration, seconds float64) bool {
 }
 
 func TestBGMStationsAreStereoLoopableAndClipped(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real multi-megabyte BGM PCM synthesis skipped in -short; engine state machine uses fake builders")
+	}
 	cases := []struct {
 		st   bgmStation
 		bpm  float64
@@ -27,6 +32,11 @@ func TestBGMStationsAreStereoLoopableAndClipped(t *testing.T) {
 			wantFrames := int(math.Round(float64(tc.bars*4) * 60 / tc.bpm * bgmRate))
 			if len(pcm) != wantFrames*2 {
 				t.Fatalf("stereo PCM samples = %d, want %d (frames=%d)", len(pcm), wantFrames*2, wantFrames)
+			}
+			// Check stereo duration from the SAME pcm slice (avoids the old
+			// second buildBGM synthesis of title just to read Duration()).
+			if snd := audio.NewSound(bgmRate, 2, pcm); !approxDuration(snd.Duration(), float64(tc.bars*4)*60/tc.bpm) {
+				t.Fatalf("%s sound duration = %v", tc.st, snd.Duration())
 			}
 			var sumSq float64
 			peak, peakL, peakR := 0.0, 0.0, 0.0
@@ -73,10 +83,6 @@ func TestBGMStationsAreStereoLoopableAndClipped(t *testing.T) {
 		})
 	}
 
-	title := buildBGM(bgmTitle)
-	if !approxDuration(title.Duration(), bgmTitleBars*4*60/bgmTitleBPM) {
-		t.Fatalf("title sound duration = %v; channels or frame count are wrong", title.Duration())
-	}
 	war := buildBossWarDrums()
 	if !approxDuration(war.Duration(), bgmBossBars*4*60/bgmBossBPM) {
 		t.Fatalf("boss war drums duration = %v; channels or frame count are wrong", war.Duration())

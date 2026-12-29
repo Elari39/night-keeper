@@ -56,10 +56,11 @@ func (w *world) addFriendlyProjectile(p projectile) {
 	p.id = w.nextProjID
 	p.friendly = true
 	p.prev = p.pos
-	// Most shots hit only a few targets; reserving a small list here keeps
-	// the per-frame collision pass allocation-free for the common case.
+	// Reserve enough capacity for every plausible target in one pass (live
+	// enemy count including boss adds and paperlets stays well under 64), so
+	// piercing projectiles never grow hitEnemies inside stepProjectiles.
 	if p.hitEnemies == nil {
-		p.hitEnemies = make([]int, 0, 4)
+		p.hitEnemies = make([]int, 0, 64)
 	}
 	w.projectiles = append(w.projectiles, p)
 }

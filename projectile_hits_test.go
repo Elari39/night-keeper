@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // TestFriendlyProjectileHitListDeduplicates checks that the slice-backed hit
 // list stops repeat damage from one projectile pass (direct and splash), and
@@ -78,5 +81,48 @@ func TestStepProjectilesSteadyStateAllocFree(t *testing.T) {
 	w.stepProjectiles(stepTime) // grow the per-world dead buffer once
 	if allocs := testing.AllocsPerRun(20, func() { w.stepProjectiles(stepTime) }); allocs != 0 {
 		t.Fatalf("steady-state stepProjectiles allocations = %v, want 0", allocs)
+	}
+}
+
+// TestBusyProjectileCollisionAllocFree checks steady-state stepProjectiles
+// under REAL multi-projectile, multi-enemy collision, bullet cancellation and
+// damage popups (not a single harmless far-away orb). Enemy HP is kept high
+// so targets survive and popups/shockwaves hit their caps (all reused in place).
+func TestBusyProjectileCollisionAllocFree(t *testing.T) {
+	w := newBattleWorld(t, 734, weaponBow, heroBailu)
+	w.player.pos = vec{640, 400}
+	w.player.invuln = 1e9 // survive bullets so collisions keep happening
+	// Place 16 durable enemies on a ring around the keeper.
+	for i := range 16 {
+		ang := float64(i) * 2 * 3.1415926535 / 16
+		id := w.addEnemy(kindStone, vec{640 + 110*math.Cos(ang), 400 + 110*math.Sin(ang)})
+		if e := enemyByID(w, id); e != nil {
+			e.hp, e.maxHP = 1<<20, 1<<20
+			e.action, e.actionTimer = actRest, 1e6
+		}
+	}
+	// Add stationary fast pierce projectiles inside the ring plus enemy bullets
+	// overlapping them: motion + cut + pierce collision + damage numbers run
+	// every step, while capped FX lists are already warm and at capacity.
+	for i := range 24 {
+		ang := float64(i) * 2 * 3.1415926535 / 24
+		off := vec{60 * math.Cos(ang), 60 * math.Sin(ang)}
+		w.addFriendlyProjectile(projectile{
+			pos: w.player.pos.add(off), vel: vec{}, radius: 14, damage: 11,
+			life: 60, shape: projStar, pierce: -1, gainEnergy: true,
+		})
+		w.addProjectile(w.player.pos.add(off.scale(1.3)), vec{}, 10, 12, 60)
+	}
+	// Warm up 30 steps so FX slices grow to their caps (damage numbers use the
+	// precomputed string table, projectile hit lists hold cap 64).
+	for i := 0; i < 30; i++ {
+		w.stepProjectiles(stepTime)
+		w.events = w.events[:0]
+	}
+	if allocs := testing.AllocsPerRun(40, func() {
+		w.stepProjectiles(stepTime)
+		w.events = w.events[:0]
+	}); allocs != 0 {
+		t.Fatalf("busy collision stepProjectiles allocations = %v, want 0", allocs)
 	}
 }

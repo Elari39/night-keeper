@@ -128,10 +128,63 @@ def write_license_and_readme(font_path: Path, meta: dict, size_kb: float, glyph_
     return ofl_block, info
 
 
+def check_fonts() -> int:
+    """Read-only check: embedded subset fonts still cover every CJK/ASCII char used in .go files.
+
+    Requires only fontTools (no original Noto VF files, writes nothing to disk),
+    so CI can run it after checkout. Also verifies the `wght` variable axis.
+    """
+    _, project_cps = collect_codepoints()
+    explicit = set(ord(c) for c in "，。；：、！？（）【】《》「」『』—–…·×÷°±→←↑↓①②③④⑤⑥⑦⑧⑨⑩")
+
+    def required(cp: int) -> bool:
+        return (
+            32 <= cp <= 0x7E
+            or 0x2E80 <= cp <= 0x9FFF
+            or 0x3000 <= cp <= 0x303F
+            or 0xFF00 <= cp <= 0xFFEF
+            or cp in explicit
+        )
+
+    need = sorted(cp for cp in project_cps if required(cp))
+    failed = False
+    for item in SOURCES:
+        dst = OUT_DIR / item["dst"]
+        if not dst.exists():
+            print(f"ERROR: missing embedded font {dst}", file=sys.stderr)
+            failed = True
+            continue
+        font = TTFont(str(dst))
+        has_wght = "fvar" in font and any(a.axisTag == "wght" for a in font["fvar"].axes)
+        cmap = font.getBestCmap() or {}
+        font.close()
+        missing = [cp for cp in need if cp not in cmap]
+        if not has_wght:
+            print(f"ERROR: {dst.name} is missing wght variable axis", file=sys.stderr)
+            failed = True
+        if missing:
+            failed = True
+            preview = ", ".join(f"U+{cp:04X}({chr(cp)})" for cp in missing[:30])
+            print(
+                f"ERROR: {dst.name} missing {len(missing)} project characters: {preview}. "
+                f"Run design/art/build_fonts.py to regenerate subsets.",
+                file=sys.stderr,
+            )
+        print(f"  check {dst.name}: wght={has_wght}, project_chars_checked={len(need)}, missing={len(missing)}")
+    return 1 if failed else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--src-dir", default="C:/Windows/Fonts")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Read-only check that committed subset fonts cover current Go source characters (no writes)",
+    )
     args = parser.parse_args()
+    if args.check:
+        return check_fonts()
     src_dir = Path(args.src_dir)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
