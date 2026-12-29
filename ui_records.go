@@ -33,7 +33,7 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 	}
 	textLeft(pt, 186, 58, ui.Span{Text: "灯录", Size: 38, Weight: 800, Color: uiPaper, Font: fontSerif, LetterSpacing: 6}, true)
 	textLeftMid(pt, 314, 86, ui.Span{Text: subtitle, Size: 15, Weight: 500, Color: subColor, Font: fontSans}, false)
-	unlocked := unlockedAchievementCount(st)
+	unlocked := g.litCountView(st)
 	textRightMid(pt, 922, 78, ui.Span{Text: fmt.Sprintf("印记 %d / %d", unlocked, len(achievementDefs)), Size: 16, Weight: 700, Color: cGold, Font: fontSans})
 	closeHover, closePressed := g.ui.hoverOf(uiTarget{kind: targetRecordsClose})
 	drawSecondaryButton(pt, recordsCloseRect(), "返回", "Esc", closeHover, closePressed, 0, cGold)
@@ -67,7 +67,7 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 	textRightMid(pt, 1094, 282, ui.Span{Text: fmt.Sprintf("已点亮 %d / %d", unlocked, len(achievementDefs)), Size: 14, Weight: 600, Color: cGold, Font: fontSans})
 	start, end := pagedBounds(len(achievementDefs), g.recordsPage, recordsPageSize)
 	for slot, idx := 0, start; idx < end; slot, idx = slot+1, idx+1 {
-		drawAchievementCard(pt, achievementCardRect(slot), achievementDefs[idx], st, idx)
+		drawAchievementCardState(pt, achievementCardRect(slot), achievementDefs[idx], st, idx, g.achievementLitView(achievementDefs[idx], st))
 	}
 
 	backWord := "标题"
@@ -99,7 +99,24 @@ func (g *nightGame) drawRecordsPageButton(pt *ui.Painter, r boxRect, glyph strin
 }
 
 func drawAchievementCard(pt *ui.Painter, r boxRect, def achievementDef, st profileStats, index int) {
-	done := achievementUnlocked(def, st)
+	drawAchievementCardState(pt, r, def, st, index, achievementUnlocked(def, st))
+}
+
+func (g *nightGame) litCountView(st profileStats) int {
+	if g.prof != nil {
+		return g.prof.litCount()
+	}
+	return unlockedAchievementCount(st)
+}
+
+func (g *nightGame) achievementLitView(def achievementDef, st profileStats) bool {
+	if g.prof != nil {
+		return g.prof.isAchievementLit(def.ID)
+	}
+	return achievementUnlocked(def, st)
+}
+
+func drawAchievementCardState(pt *ui.Painter, r boxRect, def achievementDef, st profileStats, index int, done bool) {
 	accent := ui.RGB(128, 140, 166)
 	if done {
 		accent = recordsAchievementAccents[index%len(recordsAchievementAccents)]

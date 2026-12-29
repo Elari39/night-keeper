@@ -277,6 +277,9 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	if g.runeGridOpen {
 		g.drawRuneGridScreen(pt)
 	}
+	if g.talentsOpen {
+		g.drawTalentsScreen(pt)
+	}
 	if g.settingsOpen {
 		g.drawSettingsScreen(pt)
 	}
@@ -1249,8 +1252,9 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 	t := g.ambientTime()
 	pulse := g.battlePulse(3.4, 0)
 
-	glow(pt, at.x, at.y-2, 104, ui.RGB(255, 194, 110), float32(0.12+0.045*pulse))
-	glow(pt, at.x+18, at.y-8, 42, ui.RGB(255, 210, 135), float32(0.17+0.07*pulse))
+	toneA, toneB := lanternGlowPalette(g.cosmeticTone)
+	glow(pt, at.x, at.y-2, 104, toneA, float32(0.12+0.045*pulse))
+	glow(pt, at.x+18, at.y-8, 42, toneB, float32(0.17+0.07*pulse))
 	if pl.energy >= energyMax {
 		glow(pt, at.x, at.y, 112, cCyan, float32(0.10+0.08*pulse))
 		strokeCircle(pt, at.x, at.y+6, 56+3*pulse, 2, cGold.Alpha(float32(0.36+0.28*pulse)))

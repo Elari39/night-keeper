@@ -60,6 +60,8 @@ type nightGame struct {
 	settingsReturnToPause bool
 	runeGridOpen          bool
 	runeGridPage          int
+	talentsOpen           bool
+	cosmeticTone          int
 
 	// First-run non-blocking tutorial state (pure view progress + Settings flag).
 	tutorialActive     bool
@@ -82,6 +84,8 @@ type nightGame struct {
 	segCommittedKills int
 	segCommittedQtes  int
 	segCommittedTime  float64
+	segCommittedElite int
+	stageShardsMask   uint8
 	runDefeats        int // real stateDefeat entries in the current run
 	lastSaveRetryStep float64
 }
@@ -323,11 +327,12 @@ func (g *nightGame) Update(in *game.Input) {
 	prevRecordsOpen := g.recordsOpen
 	prevSettingsOpen := g.settingsOpen
 	prevRuneGridOpen := g.runeGridOpen
+	prevTalentsOpen := g.talentsOpen
 	g.updatePointer(in)
 	if in.Pressed(ui.KeyF11) {
 		g.requestToggleFullscreen()
 	}
-	if !g.settingsOpen && !g.runeGridOpen && in.Pressed(ui.KeyM) {
+	if !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && in.Pressed(ui.KeyM) {
 		g.muted = !g.muted
 		if !g.muted {
 			g.snd.uiClick(g.muted)
@@ -353,13 +358,16 @@ func (g *nightGame) Update(in *game.Input) {
 	// Reduced flashing is a view preference persisted to profileSettings;
 	// it can be toggled from title, setup or the pause layer (never mid-fight).
 	// Keyboard M and F are handled ONLY here, never again inside pause branch.
-	if focused && !g.recordsOpen && !g.settingsOpen && !g.runeGridOpen && in.Pressed(ui.KeyF) &&
+	if focused && !g.recordsOpen && !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && in.Pressed(ui.KeyF) &&
 		(w.state == stateTitle || w.state == stateSetup || (w.state == stateBattle && w.paused)) {
 		g.ui.reduced = !g.ui.reduced
 		g.snd.uiClick(g.muted)
 	}
 
-	if g.runeGridOpen {
+	if g.talentsOpen {
+		// Modal talents/presets overlay on Setup: intercepts keys before hotkeys.
+		g.updateTalentsInput(in, focused, leftClick, clickedTarget)
+	} else if g.runeGridOpen {
 		// Modal rune overview on Setup: intercepts keys before slot cycling.
 		g.updateRuneGridInput(in, focused, leftClick, clickedTarget)
 	} else if g.settingsOpen {
@@ -431,6 +439,8 @@ func (g *nightGame) Update(in *game.Input) {
 				g.cycleSetupSkill(g.setupSlot, 1)
 			case in.Pressed(ui.KeyG):
 				g.dispatchTarget(uiTarget{kind: targetSetupRuneGridOpen})
+			case in.Pressed(ui.KeyB):
+				g.openTalents()
 			case leftClick && g.hasPointer:
 				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
@@ -564,7 +574,7 @@ func (g *nightGame) Update(in *game.Input) {
 	// Suppress press feedback for the element that happens to sit under the
 	// cursor on a newly opened screen (cross-screen ghost press).
 	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen &&
-		g.settingsOpen == prevSettingsOpen && g.runeGridOpen == prevRuneGridOpen
+		g.settingsOpen == prevSettingsOpen && g.runeGridOpen == prevRuneGridOpen && g.talentsOpen == prevTalentsOpen
 	clicked := clickedTarget.kind != targetNone && sameSurface
 	g.ui.motionReduced = g.prefs.ReducedMotion
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)

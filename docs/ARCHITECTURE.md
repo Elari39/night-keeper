@@ -39,7 +39,7 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 ```
 
 - 非最终关在 `stateStageClear` 确认后进入 `stateUpgrade`；若全部灯印已满级（`pickUpgrades` 为空）则直接进入下一关 `stateIntro`。选印通过 `ChooseUpgrade(choice)` 完成，`advanceStage` 负责切到下一关。
-- 设置面板是另一个横切模态覆层 `settingsOpen`（优先级高于 `recordsOpen`，逻辑在 `game_settings.go` / `ui_settings.go`，矩形集中在 `ui_layout.go`）。`profileSettings`（schema v2）只存可比值类型（含 `[7]int` 主键码，0 表示默认键位），由 `nightGame.liveSettings()/applyLiveSettings()` 与 `g.muted`/`g.ui.reduced` 互相同步；`ui_keymap.go` 负责把整数码映射回 `ui.Key` 并处理改键保留键与冲突互换。`world` 不感知改键，`game.go` 的 `readBattleInput` 把主键码翻译成 `stepInput` 后传给 `world.Step`。
+- 设置面板是另一个横切模态覆层 `settingsOpen`（优先级高于 `recordsOpen`，逻辑在 `game_settings.go` / `ui_settings.go`，矩形集中在 `ui_layout.go`）。`profileSettings`（schema v2 引入，当前 profile 整体为 schema v3）只存可比值类型（含 `[7]int` 主键码，0 表示默认键位），由 `nightGame.liveSettings()/applyLiveSettings()` 与 `g.muted`/`g.ui.reduced` 互相同步；`ui_keymap.go` 负责把整数码映射回 `ui.Key` 并处理改键保留键与冲突互换。`world` 不感知改键，`game.go` 的 `readBattleInput` 把主键码翻译成 `stepInput` 后传给 `world.Step`。
 - 灯录（战绩、成就）是 `nightGame` 之上的横切覆层 `recordsOpen`（绘制在状态页面与暂停层之上），不是 `world` 状态；可在标题通过 `L` / 点击「灯录」打开，也可在暂停中按 `L` 打开。`recordsReturnToPause` 记录来源，关闭（`Esc`/`L`/`Enter`/`Space` 或点击非翻页区）后回到标题或原暂停界面（暂停中世界始终冻结）。所有按钮点击统一经 `game_dispatch.go` 的 `dispatchTarget(uiTarget)` 执行并带状态守卫，`effectiveClickTarget` 只把允许快捷继续页面的画布内空白点击映射到既有主操作 target，消除手写 `Rect.contains` 第二套判断。
 - 暂停是 `world.paused` 标志而非独立状态，`stateBattle` 下才生效；重试（`RetryStage`）保留灯印并回满生命，但本关从第 1 阵重新出怪、清零本关计数器并增加 `retries` 与 `attempts`。
 

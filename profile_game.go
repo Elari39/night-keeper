@@ -23,10 +23,14 @@ func (g *nightGame) attachProfile(s *profileStore) {
 	g.segCommittedQtes = 0
 	g.segCommittedTime = 0
 	g.runDefeats = 0
+	g.segCommittedElite = 0
+	g.stageShardsMask = 0
 	if s == nil {
 		return
 	}
 	p := s.snapshot()
+	g.cosmeticTone = p.Meta.CosmeticSelected
+	g.w.nextMetaBonuses = metaBonusesFor(p.Meta.TalentLevels)
 	g.applyLiveSettings(p.Settings)
 	if p.HasLoadout && validProfileLoadout(p.Loadout) {
 		g.w.loadout = p.Loadout.toLoadout()
@@ -63,6 +67,8 @@ func (g *nightGame) syncProfile() {
 	if g.w.loadout.valid() && !g.prof.loadoutMatches(g.w.loadout) {
 		g.prof.setLoadout(loadoutToProfileLoadout(g.w.loadout))
 	}
+	// Stage upcoming meta snapshot (applied into w.metaBonuses only on resetRun).
+	g.w.nextMetaBonuses, g.cosmeticTone = g.prof.metaPrefsSnapshot()
 	if g.prof.hasPendingWrite() && g.steps-g.lastSaveRetryStep >= saveRetryIntervalSteps {
 		g.lastSaveRetryStep = g.steps
 		_ = g.prof.retrySave()
@@ -80,6 +86,7 @@ func (g *nightGame) resetSegmentBaseline() {
 	g.segCommittedKills = 0
 	g.segCommittedQtes = 0
 	g.segCommittedTime = 0
+	g.segCommittedElite = 0
 }
 
 // currentSegmentDelta returns the part of the live attempt counters that has
@@ -91,6 +98,7 @@ func (g *nightGame) currentSegmentDelta() runSegment {
 		Kills:   max(0, g.w.stageKills-g.segCommittedKills),
 		Qtes:    max(0, g.w.stageQtes-g.segCommittedQtes),
 		Stage:   g.w.stage + 1,
+		Elites:  max(0, g.w.stageEliteKills-g.segCommittedElite),
 	}
 }
 
@@ -98,6 +106,7 @@ func (g *nightGame) markSegmentCommitted() {
 	g.segCommittedKills = g.w.stageKills
 	g.segCommittedQtes = g.w.stageQtes
 	g.segCommittedTime = g.w.stageTime
+	g.segCommittedElite = g.w.stageEliteKills
 }
 
 // commitCurrentSegment folds uncommitted live-attempt kills/qtes/time into the
@@ -111,7 +120,7 @@ func (g *nightGame) commitCurrentSegment(extraDefeat bool) []achievementDef {
 	if extraDefeat {
 		d.Defeats = 1
 	}
-	if d.Kills == 0 && d.Qtes == 0 && d.Seconds <= 0 && d.Defeats == 0 && d.Stage <= g.prof.statsSnapshot().BestStage {
+	if d.Kills == 0 && d.Qtes == 0 && d.Elites == 0 && d.Seconds <= 0 && d.Defeats == 0 && d.Stage <= g.prof.statsSnapshot().BestStage {
 		return nil
 	}
 	defs := g.prof.recordRunProgress(d)
@@ -156,6 +165,7 @@ func (g *nightGame) recordRunTransitions(prev gameState) {
 			g.prof.recordRunStart()
 		}
 		g.runDefeats = 0
+		g.stageShardsMask = 0
 		g.resetSegmentBaseline()
 		g.startTutorialIfNeeded()
 	case w.state == stateStageClear && prev != stateStageClear:
@@ -165,6 +175,12 @@ func (g *nightGame) recordRunTransitions(prev gameState) {
 		segDefs := g.commitCurrentSegment(false)
 		last := w.stageSummaries[len(w.stageSummaries)-1]
 		clearDefs := g.prof.recordStageClear(last.stage, last.hits == 0)
+		// Per-run first-clear shard reward (R-retry of an already-rewarded stage
+		// never farms duplicate lamp shards in the same run).
+		if last.stage >= 0 && last.stage < 8 && (g.stageShardsMask&(1<<last.stage)) == 0 {
+			g.stageShardsMask |= 1 << last.stage
+			g.prof.addShards(stageClearShardReward)
+		}
 		g.announceAchievements(append(segDefs, clearDefs...))
 	case w.state == stateVictory && prev != stateVictory:
 		g.onRunEnded(true)

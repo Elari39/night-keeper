@@ -145,6 +145,9 @@ func upgradeRerollRect() boxRect { return boxRect{x: 900, y: 146, w: 284, h: 36}
 
 func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 	inRect := func(r boxRect) bool { return r.contains(x, y) }
+	if g.talentsOpen {
+		return g.targetAtTalents(x, y)
+	}
 	if g.settingsOpen {
 		return g.targetAtSettings(x, y)
 	}
@@ -181,6 +184,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 			return uiTarget{kind: targetSettingsOpen}
 		}
 	case stateSetup:
+		if inRect(setupTalentsBtnRect()) {
+			return uiTarget{kind: targetTalentsOpen}
+		}
 		if inRect(setupReducedRect()) {
 			return uiTarget{kind: targetSetupReduced}
 		}
@@ -279,3 +285,27 @@ func pauseRowTarget(i int) uiTarget {
 	}
 	return uiTarget{kind: targetPauseContinue + uint8(i)}
 }
+
+// Batch 4A setup talent button and talents modal rectangles (shared by draw & hit).
+func setupTalentsBtnRect() boxRect { return boxRect{x: 526, y: 26, w: 240, h: 44} }
+func talentsPanelRect() boxRect    { return boxRect{x: 96, y: 44, w: 1088, h: 632} }
+func talentsCloseRect() boxRect    { return boxRect{x: 1006, y: 60, w: 146, h: 42} }
+func talentShardPillRect() boxRect { return boxRect{x: 768, y: 60, w: 224, h: 42} }
+
+func talentRowRect(i int) boxRect { return boxRect{x: 130, y: 176 + float64(i)*64, w: 626, h: 56} }
+func talentUpgradeBtnRect(i int) boxRect {
+	return boxRect{x: 588, y: 184 + float64(i)*64, w: 156, h: 40}
+}
+func talentCosmeticRect(i int) boxRect {
+	return boxRect{x: 130 + float64(i)*212, y: 540, w: 198, h: 86}
+}
+func talentPresetRowRect(i int) boxRect {
+	return boxRect{x: 788, y: 176 + float64(i)*88, w: 362, h: 78}
+}
+func talentPresetSaveRect(i int) boxRect {
+	return boxRect{x: 972, y: 195 + float64(i)*88, w: 84, h: 40}
+}
+func talentPresetLoadRect(i int) boxRect {
+	return boxRect{x: 1064, y: 195 + float64(i)*88, w: 76, h: 40}
+}
+func talentUnlockAllRect() boxRect { return boxRect{x: 788, y: 542, w: 362, h: 62} }

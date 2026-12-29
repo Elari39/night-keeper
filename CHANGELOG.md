@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added（批次 4A：封顶天赋、灯屑经济、成就持久化点亮与预设）
+
+- **Schema v3 与迁移链**：`profileVersion = 3`，新增 `profile.Meta`（灯屑、5 天赋等级数组、持久化点亮成就 ID 列表、灯焰外观解锁/选用、4 槽预设与填充标记、`UnlockAll` 开关）及 `Stats.EliteKills`/`Stats.MaxTalentLevel`（保持 `Stats` 可 `==` 比较）；`cloneProfile` 深拷 `LitAchievements` 与各预设 `Skills`，`profilesEqual` 比较 `Meta` 全字段，`validProfileMeta` 全量校验边界。`migrateProfileV1ToV2` 版本号修正为显式写 `2`，`loadProfile` 改为 `migrateProfileToCurrent` 循环链 `v1→v2→v3` 与 `v2→v3`（迁移回填已点亮成就、不回补历史灯屑、写回一次 v3）；未来更高版本文件继续 `writeProtected` 绝不覆盖原盘字节。
+- **封顶天赋（硬上限 ≤12%）**：5 项各 Lv2（锋魂伤害 +3%、疾风间隔 -2%、灵会暴击 +2%、踏月移速 +2%、灯命生命 +3%），满级百分比总和 `12%` 单测硬锁。`metaBonuses` 全零值即中性并纳入 `statsCacheKey`；`computeStatsWithMeta` 统一驱动 `stats()` 与 `upgradePreview`。快照在 `resetRun` 从 `nextMetaBonuses` 赋值一次（测试抓出并修复了误放 `clearBattlefield` 会让 `RetryStage` 覆盖快照的隐患），因此局中改天赋与手动 R 重试都不影响当前局，只有新局采用最新天赋。
+- **灯屑经济（全满约 10–14 局）**：5 天赋满级共 150 灯屑（Lv1 10、Lv2 20）。收入：每关本局首次过关 +2（`stageShardsMask` 按局去重防 R 重打刷币）、胜利 +4（`recordRunEnd` 内原子入账）、精英每杀 +1（`stageEliteKills` + `segCommittedElite` 走尝试片段增量账本，绝不因失败/放弃/重试重复入账）、成就首次点亮 +2（`LitAchievements` 去重）。典型 60% 胜率模型约 11.5 局全满（测试锁定 10–14 区间）。
+- **成就持久化点亮**：新增「百魇猎手」「灯芯圆满」两枚徽章（追加在末尾，旧 7 枚 ID 与顺序不变，共 9 枚自动启用 8/页分页）；`syncLitAchievements` 作为 `mutate`/`mutateIf` 的幂等收尾统一合并 `Lit ∪ Current(stats)`，**点亮后永不灭灯、首亮提示与奖励只发一次**，灯录页读取持久化点亮状态。
+- **外观、预设与永久解锁**：3 种纯外观灯焰光晕配色（暖金默认原色不变、青玉/绯霞各 15 灯屑解锁，`lanternGlowPalette` 只改 `drawKeeper` 暖光），4 槽配装预设保存/载入（单锁 `mutateIf` 保证失败零磁盘写），现有 4 英雄/6 武器/24 灯印 `legacyAlwaysUnlocked` 恒开放，另附持久化「全部内容立即开放」开关。新模态覆层 `talentsOpen`（整备 `B` 或顶部「天赋·预设」按钮进入，`1–5` 快捷升级，`Esc` 关闭，加入 `sameSurface` 与模态优先级，屏蔽 `A/D/Enter` 泄漏到整备）。新增 `talents_overlay` 快照并已目检，全量测试、`-short -race`、字体 `--check`（0 缺失）全绿。
+
 ### Added（批次 3B-2：第 4 关永夜灯冢、灯潮明晦与玄冥灯主）
 
 - **主线扩为 4 关与场地椭圆参数化**：`stageDef` 增加 `rx/ry`（前 3 关仍 `540×275` 几何逐像素不变，第 4 关 `500×250`）与 `lampTide` 标记；保留包级 `clampArena`/`insideArena`/`arenaSpawn`/`arenaRayDistance` 默认椭圆签名兼容纯函数测试，新增 `w.arenaRadii()`/`clampArenaP`/`arenaSpawnP`/`insideArenaP`/`arenaRayDist` 并让战斗与渲染全部走当前关场地尺寸。`stageScalingTable` 显式加第 4 行 `{145,130}`，并**修复超表外推基准写死 `{130,120}` 的隐患**（改为以表最后一行动态递增 `+15/+10`，保证未来第 5 关不会从 145 跌回不增）。「疾风守夜」阈值调整为 **8 分钟**（`swiftVictorySeconds = 8*60`），「初灯长明」Desc 与胜利页文案更新为四关主线。

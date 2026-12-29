@@ -16,7 +16,7 @@ import (
 // profileVersion is the on-disk schema version. A file written by a newer
 // build is treated as unreadable and quarantined instead of being overwritten
 // silently with defaults.
-const profileVersion = 2
+const profileVersion = 3
 
 // swiftVictorySeconds is the target time for the "疾风守夜" achievement.
 const swiftVictorySeconds = 8 * 60
@@ -118,6 +118,8 @@ type profileStats struct {
 	WinsAfterRetry int     `json:"winsAfterRetry"` // victories after at least one real defeat (manual R restarts do not count)
 	MaxedRune      bool    `json:"maxedRune"`      // any run raised a rune to runeMasterLevel (Lv.2), never cleared
 	Defeats        int     `json:"defeats"`        // times the keeper actually reached stateDefeat (omitted in v1 saves -> 0)
+	EliteKills     int     `json:"eliteKills"`     // lifetime elite kills (segment-ledger deduplicated, schema v3)
+	MaxTalentLevel int     `json:"maxTalentLevel"` // highest talent level ever reached (0..maxTalentLevel, schema v3)
 }
 
 // profile is the complete persisted state.
@@ -127,6 +129,7 @@ type profile struct {
 	Loadout    profileLoadout  `json:"loadout"`
 	HasLoadout bool            `json:"hasLoadout"`
 	Stats      profileStats    `json:"stats"`
+	Meta       profileMeta     `json:"meta"`
 }
 
 // achievementDef describes one derived badge on the 灯录 screen. Progress is
@@ -165,6 +168,11 @@ var achievementDefs = []achievementDef{
 		}},
 	{ID: "never-give-up", Name: "百折不回", Desc: "失败重试后通关（手动重开不计）", Glyph: "毅", Goal: 1,
 		Current: func(st profileStats) int { return st.WinsAfterRetry }},
+	// Appended in batch 4A (existing 7 badge IDs/order unchanged).
+	{ID: "elite-hunter", Name: "百魇猎手", Desc: "累计击败 20 只精英妖物", Glyph: "猎", Goal: 20,
+		Current: func(st profileStats) int { return st.EliteKills }},
+	{ID: "talent-apex", Name: "灯芯圆满", Desc: "将任意一项灯芯天赋升至 2 级（满级）", Glyph: "芯", Goal: 2,
+		Current: func(st profileStats) int { return st.MaxTalentLevel }},
 }
 
 func defaultProfile() profile {
@@ -174,6 +182,7 @@ func defaultProfile() profile {
 		Settings:   defaultProfileSettings(),
 		Loadout:    loadoutToProfileLoadout(d),
 		HasLoadout: false,
+		Meta:       defaultProfileMeta(),
 	}
 }
 
@@ -212,7 +221,8 @@ func validProfileLoadout(pl profileLoadout) bool {
 
 func validProfileStats(st profileStats) bool {
 	if st.Runs < 0 || st.Wins < 0 || st.TotalKills < 0 || st.TotalQtes < 0 ||
-		st.NoHitStages < 0 || st.WinsAfterRetry < 0 || st.Defeats < 0 {
+		st.NoHitStages < 0 || st.WinsAfterRetry < 0 || st.Defeats < 0 ||
+		st.EliteKills < 0 || st.MaxTalentLevel < 0 || st.MaxTalentLevel > maxTalentLevel {
 		return false
 	}
 	if st.BestStage < 0 || st.BestStage > len(stageDefs) {
@@ -234,11 +244,15 @@ func validProfile(p profile) bool {
 	if p.HasLoadout && !validProfileLoadout(p.Loadout) {
 		return false
 	}
+	if !validProfileMeta(p.Meta) {
+		return false
+	}
 	return true
 }
 
 func cloneProfile(p profile) profile {
 	p.Loadout.Skills = append([]int(nil), p.Loadout.Skills...)
+	p.Meta = cloneMetaProfile(p.Meta)
 	return p
 }
 
@@ -249,7 +263,8 @@ func profilesEqual(a, b profile) bool {
 		a.Loadout.Hero == b.Loadout.Hero &&
 		a.Loadout.Weapon == b.Loadout.Weapon &&
 		slices.Equal(a.Loadout.Skills, b.Loadout.Skills) &&
-		a.Stats == b.Stats
+		a.Stats == b.Stats &&
+		metaProfileEqual(a.Meta, b.Meta)
 }
 
 func unlockedSet(st profileStats) map[string]bool {
@@ -305,7 +320,7 @@ func migrateProfileV1ToV2(old profile) profile {
 	s.Muted = old.Settings.Muted
 	s.ReducedFlash = old.Settings.ReducedFlash
 	s.ReducedMotion = old.Settings.ReducedFlash
-	old.Version = profileVersion
+	old.Version = 2
 	old.Settings = s
 	return old
 }
@@ -345,14 +360,11 @@ func loadProfile(path string) profileLoad {
 		}
 	}
 	if p.Version < profileVersion {
-		if p.Version == 1 {
-			migrated := migrateProfileV1ToV2(p)
-			if !validProfile(migrated) {
-				return quarantineProfile(path, def)
-			}
-			return profileLoad{Profile: migrated, Existed: true, Migrated: true}
+		migrated, ok := migrateProfileToCurrent(p)
+		if !ok || !validProfile(migrated) {
+			return quarantineProfile(path, def)
 		}
-		return quarantineProfile(path, def)
+		return profileLoad{Profile: migrated, Existed: true, Migrated: true}
 	}
 	if !validProfile(p) {
 		return quarantineProfile(path, def)
@@ -597,6 +609,9 @@ func (s *profileStore) mutate(fn func(p *profile)) {
 	defer s.mu.Unlock()
 	p := cloneProfile(s.p)
 	fn(&p)
+	// Central invariant: persistent LitAchievements always reflect current
+	// stats plus previously lit IDs, even when callers use generic mutate.
+	_ = syncLitAchievements(&p)
 	_ = s.commitLocked(p)
 }
 
@@ -627,12 +642,12 @@ type runSegment struct {
 	Qtes    int
 	Stage   int // 1-based deepest stage represented by this segment (0 = don't touch BestStage)
 	Defeats int // real stateDefeat entries represented by this segment (0 or 1)
+	Elites  int // elite kills in this segment (+Stats.EliteKills and +lamp shards, schema v3)
 }
 
 func (s *profileStore) recordRunProgress(seg runSegment) []achievementDef {
 	var unlocked []achievementDef
 	s.mutate(func(p *profile) {
-		before := unlockedSet(p.Stats)
 		st := &p.Stats
 		if seg.Stage > st.BestStage {
 			st.BestStage = min(seg.Stage, len(stageDefs))
@@ -649,7 +664,11 @@ func (s *profileStore) recordRunProgress(seg runSegment) []achievementDef {
 		if seg.Seconds > 0 && !math.IsNaN(seg.Seconds) && !math.IsInf(seg.Seconds, 0) {
 			st.TotalSeconds += seg.Seconds
 		}
-		unlocked = newlyUnlocked(before, *st)
+		if seg.Elites > 0 {
+			st.EliteKills += seg.Elites
+			p.Meta.Shards = addShardsClamped(p.Meta.Shards, seg.Elites*eliteShardReward)
+		}
+		unlocked = syncLitAchievements(p)
 	})
 	return unlocked
 }
@@ -659,7 +678,6 @@ func (s *profileStore) recordRunProgress(seg runSegment) []achievementDef {
 func (s *profileStore) recordStageClear(stageIndex int, flawless bool) []achievementDef {
 	var unlocked []achievementDef
 	s.mutate(func(p *profile) {
-		before := unlockedSet(p.Stats)
 		st := &p.Stats
 		if reached := stageIndex + 1; reached > st.BestStage {
 			st.BestStage = min(reached, len(stageDefs))
@@ -667,7 +685,7 @@ func (s *profileStore) recordStageClear(stageIndex int, flawless bool) []achieve
 		if flawless {
 			st.NoHitStages++
 		}
-		unlocked = newlyUnlocked(before, *st)
+		unlocked = syncLitAchievements(p)
 	})
 	return unlocked
 }
@@ -696,7 +714,6 @@ type runOutcome struct {
 func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
 	var unlocked []achievementDef
 	s.mutate(func(p *profile) {
-		before := unlockedSet(p.Stats)
 		st := &p.Stats
 		if reached := o.Stage; reached > st.BestStage {
 			st.BestStage = min(reached, len(stageDefs))
@@ -726,8 +743,9 @@ func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
 			if o.Defeats > 0 {
 				st.WinsAfterRetry++
 			}
+			p.Meta.Shards = addShardsClamped(p.Meta.Shards, victoryShardBonus)
 		}
-		unlocked = newlyUnlocked(before, *st)
+		unlocked = syncLitAchievements(p)
 	})
 	return unlocked
 }

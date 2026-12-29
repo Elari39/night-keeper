@@ -80,6 +80,14 @@ const (
 	targetUpgradeReroll
 	targetRuneGridPrev
 	targetRuneGridNext
+	// Batch 4A talents, cosmetics, presets and unlock-all targets.
+	targetTalentsOpen
+	targetTalentsClose
+	targetTalentUpgrade
+	targetCosmeticNode
+	targetPresetSave
+	targetPresetLoad
+	targetToggleUnlockAll
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

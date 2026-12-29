@@ -50,6 +50,9 @@ func (g *nightGame) drawSetupScreen(pt *ui.Painter) {
 	rTarget := uiTarget{kind: targetSetupReduced}
 	rHover, rPressed := g.ui.hoverOf(rTarget)
 	drawTogglePill(pt, setupReducedRect(), "减弱闪烁", g.ui.reduced, rHover, rPressed, 0)
+	tBtn := uiTarget{kind: targetTalentsOpen}
+	tbv, tbp := g.ui.hoverOf(tBtn)
+	drawSecondaryButton(pt, setupTalentsBtnRect(), "天赋·预设", "B", tbv, tbp, 0, cGold)
 
 	ctaTarget := uiTarget{kind: targetSetupCTA}
 	ctaHover, ctaPressed := g.ui.hoverOf(ctaTarget)
@@ -390,7 +393,7 @@ func (g *nightGame) drawSetupRuneColumn(pt *ui.Painter, panel boxRect, t float64
 		}
 		textLeft(pt, 916, 520+float64(i)*22, ui.Span{Text: line, Size: 15, Weight: 500, Color: uiPaper, Font: fontSans}, false)
 	}
-	textLeft(pt, 916, 578, ui.Span{Text: "开局四印不重复 · 关间选印升至 2 级", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
+	textLeft(pt, 916, 578, ui.Span{Text: "开局四印不重复 · 关间选印升至 3 级", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
 }
 
 func drawSetupArrowButton(pt *ui.Painter, r ui.Rect, dir int, accent ui.Color, hover, pressed float64) {

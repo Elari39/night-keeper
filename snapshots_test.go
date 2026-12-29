@@ -708,6 +708,21 @@ func TestRenderSnapshots(t *testing.T) {
 	g.steps = 60
 	saveGameFrame(t, g, "rune_grid_page2.png")
 
+	// Batch 4A talents / cosmetics / presets modal review snapshot.
+	g = newNightGame(art, false, 42)
+	g.w.EnterSetup()
+	{
+		st := newProfileStore("")
+		st.addShards(85)
+		_, _ = st.upgradeTalent(talentEdge) // Lv1 edge
+		g.attachProfile(st)
+		g.ui.settle(g.w)
+		g.openTalents()
+		g.ui.settle(g.w)
+	}
+	g.steps = 90
+	saveGameFrame(t, g, "talents_overlay.png")
+
 	g = newNightGame(art, false, 42)
 	w = g.w
 	w.NewRun()

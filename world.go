@@ -328,6 +328,12 @@ type world struct {
 	tideTime      float64
 	tideEnergyAcc float64
 
+	// metaBonuses is the active run's meta snapshot (set from nextMetaBonuses in
+	// resetRun so RetryStage keeps the run's snapshot while a new run picks up
+	// current talents). nextMetaBonuses is staged continuously by syncProfile.
+	metaBonuses     metaBonuses
+	nextMetaBonuses metaBonuses
+
 	// ultCastSeq increments on every successful ultimate cast and tags ult
 	// hits for 续焰 (never reset by clearBattlefield while enemies also clear).
 	ultCastSeq int
@@ -336,18 +342,19 @@ type world struct {
 	// growth) reset per stage attempt in clearBattlefield. Never part of stats().
 	mech runeMechState
 
-	runTime        float64
-	stageTime      float64
-	kills          int
-	stageKills     int
-	stageQtes      int
-	stageHits      int
-	retries        int
-	attempts       int
-	lastSlowDur    float64
-	lastSlowAmount float64
-	stageSummaries []stageSummary
-	events         []soundEvent
+	runTime         float64
+	stageTime       float64
+	kills           int
+	stageKills      int
+	stageEliteKills int
+	stageQtes       int
+	stageHits       int
+	retries         int
+	attempts        int
+	lastSlowDur     float64
+	lastSlowAmount  float64
+	stageSummaries  []stageSummary
+	events          []soundEvent
 
 	particles  []particle
 	popups     []popup
@@ -467,6 +474,9 @@ func (w *world) clearBattlefield() {
 // The loadout itself is kept so retries and "再战" remember it.
 func (w *world) resetRun() {
 	w.clearBattlefield()
+	// Snapshot run-start meta talents once per new run (never in RetryStage, so
+	// mid-run talent changes never leak into an ongoing run's retries).
+	w.metaBonuses = w.nextMetaBonuses
 	w.player = freshPlayer(w.loadout.hero)
 	w.levels = [upgradeCount]int{}
 	w.choices = nil
@@ -476,6 +486,7 @@ func (w *world) resetRun() {
 	w.stageTime = 0
 	w.kills = 0
 	w.stageKills = 0
+	w.stageEliteKills = 0
 	w.stageQtes = 0
 	w.stageHits = 0
 	w.retries = 0
@@ -640,6 +651,7 @@ func (w *world) BeginBattle() {
 	w.attempts++
 	w.stageTime = 0
 	w.stageKills = 0
+	w.stageEliteKills = 0
 	w.stageQtes = 0
 	w.stageHits = 0
 	w.state = stateBattle
@@ -659,6 +671,7 @@ func (w *world) RetryStage() {
 	w.paused = false
 	w.stageTime = 0
 	w.stageKills = 0
+	w.stageEliteKills = 0
 	w.stageQtes = 0
 	w.stageHits = 0
 	w.state = stateBattle
@@ -1162,6 +1175,7 @@ func (w *world) killEnemyWithOptions(e *enemy, noProc bool) {
 	// Elite drops (all elites drop lamp dew; 辉灯 also drops reroll tokens up to
 	// a per-run cap of 2). Uses local value snapshots only.
 	if eliteMod != eliteNone && !spec.isBoss {
+		w.stageEliteKills++
 		w.spawnLampDew(deathPos)
 		if eliteMod == eliteGlow && w.rerollDropsEarned < maxRerollDropsPerRun {
 			w.rerollTokens++

@@ -290,8 +290,11 @@ func TestProfileV1ToV2MigrationPreservesAndPersists(t *testing.T) {
 			}
 			s := newProfileStore(path)
 			p := s.snapshot()
-			if p.Version != 2 || p.Settings.Muted != tc.muted || p.Settings.ReducedFlash != tc.reduced {
-				t.Fatalf("v1 preferences lost in migration: %+v", p.Settings)
+			if p.Version != profileVersion || p.Settings.Muted != tc.muted || p.Settings.ReducedFlash != tc.reduced {
+				t.Fatalf("v1 preferences lost in migration to v%d: %+v", p.Version, p.Settings)
+			}
+			if p.Meta.CosmeticUnlocked < 1 || !validProfileMeta(p.Meta) {
+				t.Fatalf("migrated v3 Meta invalid: %+v", p.Meta)
 			}
 			if p.Settings.ReducedMotion != tc.reduced || p.Settings.MasterVolume != 1 || p.Settings.BGMVolume != 1 ||
 				p.Settings.SFXVolume != 1 || p.Settings.ShakeScale != 1 || p.Settings.WindowW != 1280 || p.Settings.WindowH != 720 {
@@ -304,7 +307,7 @@ func TestProfileV1ToV2MigrationPreservesAndPersists(t *testing.T) {
 			if !p.HasLoadout || s.lastError() != nil {
 				t.Fatalf("migration store error: err=%v hasLoadout=%v", s.lastError(), p.HasLoadout)
 			}
-			// File on disk is now schema v2 (rewritten once at load).
+			// File on disk is now current schema (rewritten once at load via v1->v2->v3).
 			again := newProfileStore(path)
 			if !profilesEqual(again.snapshot(), p) {
 				t.Fatalf("persisted v2 differs from migrated memory:\n got %+v\nwant %+v", again.snapshot(), p)
@@ -466,8 +469,24 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 	if st.Wins != 3 || st.BestTime != 240 || st.WinsAfterRetry != 2 || st.TotalKills != 115 {
 		t.Fatalf("stats after third victory = %+v", st)
 	}
-	if n := unlockedAchievementCount(st); n != len(achievementDefs) {
-		t.Fatalf("unlocked count = %d, want all %d", n, len(achievementDefs))
+	// 7 legacy badges lit so far; the 2 batch-4A badges (elite-hunter, talent-apex)
+	// require their own stats and light once those goals are met through real methods.
+	if n := unlockedAchievementCount(st); n != len(achievementDefs)-2 {
+		t.Fatalf("unlocked count before 4A goals = %d, want %d", n, len(achievementDefs)-2)
+	}
+	if got := s.recordRunProgress(runSegment{Kills: 20, Elites: 20}); len(got) != 1 || got[0].ID != "elite-hunter" {
+		t.Fatalf("elite-hunter should light from 20 elite kills: %v", got)
+	}
+	s.addShards(30)
+	if _, why := s.upgradeTalent(0); why != "" {
+		t.Fatalf("first talent upgrade failed: %q", why)
+	}
+	if defs, why := s.upgradeTalent(0); why != "" || len(defs) != 1 || defs[0].ID != "talent-apex" {
+		t.Fatalf("talent-apex should light after two upgrades to Lv2: defs=%v why=%q", defs, why)
+	}
+	st = s.snapshot().Stats
+	if n := unlockedAchievementCount(st); n != len(achievementDefs) || s.litCount() != len(achievementDefs) {
+		t.Fatalf("unlocked count = %d / litCount %d, want all %d", n, s.litCount(), len(achievementDefs))
 	}
 
 	// Every achievement definition has a unique id and non-empty copy.

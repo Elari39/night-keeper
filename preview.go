@@ -22,10 +22,10 @@ func (w *world) upgradePreview(kind upgradeKind) string {
 	if kind < 0 || kind >= upgradeCount {
 		return ""
 	}
-	cur := computeStatsFor(w.loadout.hero, w.levels)
+	cur := computeStatsWithMeta(w.loadout.hero, w.levels, w.metaBonuses)
 	nextLevels := w.levels
 	nextLevels[kind] = min(maxUpgradeLevel, nextLevels[kind]+1)
-	nxt := computeStatsFor(w.loadout.hero, nextLevels)
+	nxt := computeStatsWithMeta(w.loadout.hero, nextLevels, w.metaBonuses)
 	switch kind {
 	case upHealth:
 		return fmt.Sprintf("生命上限 %d → %d", cur.maxHP, nxt.maxHP)

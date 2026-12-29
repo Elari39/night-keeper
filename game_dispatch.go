@@ -206,6 +206,10 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		}
 	case targetUpgradeReroll:
 		g.doRerollDraft()
+	case targetTalentsOpen:
+		g.openTalents()
+	case targetTalentsClose, targetTalentUpgrade, targetCosmeticNode, targetPresetSave, targetPresetLoad, targetToggleUnlockAll:
+		g.handleTalentsTarget(t)
 	case targetVictoryPrimary:
 		if w.state == stateVictory {
 			w.ReturnToSetup()
