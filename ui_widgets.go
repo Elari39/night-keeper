@@ -365,7 +365,6 @@ func runeChipGrid(pt *ui.Painter, items []runeChipItem, size float32, maxW float
 // drawRuneChipFlow lays out all items in centered wrapping rows without
 // truncating any rune, and returns the bottom edge y of the last row.
 func drawRuneChipFlow(pt *ui.Painter, cx, y, maxW float64, items []runeChipItem, size float32, chipH, gapY float64, emptyHint string) float64 {
-	const iconW, leftPad, iconGap, gapX = 20.0, 10.0, 6.0, 10.0
 	if len(items) == 0 {
 		if emptyHint != "" {
 			labelMid(pt, cx, y+10, ui.Span{Text: emptyHint, Size: size, Weight: 500, Color: uiPaperFade, Font: fontSans})
@@ -373,6 +372,11 @@ func drawRuneChipFlow(pt *ui.Painter, cx, y, maxW float64, items []runeChipItem,
 		return y + 20
 	}
 	chipW, cols, rows := runeChipGrid(pt, items, size, maxW)
+	return drawRuneChipFlowMeasured(pt, cx, y, items, size, chipH, gapY, chipW, cols, rows)
+}
+
+func drawRuneChipFlowMeasured(pt *ui.Painter, cx, y float64, items []runeChipItem, size float32, chipH, gapY, chipW float64, cols, rows int) float64 {
+	const leftPad, iconW, iconGap, gapX = 10.0, 20.0, 6.0, 10.0
 	for r := 0; r < rows; r++ {
 		start := r * cols
 		end := min(start+cols, len(items))
@@ -409,10 +413,10 @@ func drawRuneChipFlowInBand(pt *ui.Painter, cx, topY, bottomY, maxW float64, ite
 	if len(items) == 0 {
 		return drawRuneChipFlow(pt, cx, topY+math.Max(0, (bottomY-topY-20)/2), maxW, items, size, chipH, gapY, emptyHint)
 	}
-	_, _, rows := runeChipGrid(pt, items, size, maxW)
+	chipW, cols, rows := runeChipGrid(pt, items, size, maxW)
 	blockH := float64(rows)*chipH + float64(rows-1)*gapY
 	startY := topY + math.Max(0, (bottomY-topY-blockH)/2)
-	return drawRuneChipFlow(pt, cx, startY, maxW, items, size, chipH, gapY, emptyHint)
+	return drawRuneChipFlowMeasured(pt, cx, startY, items, size, chipH, gapY, chipW, cols, rows)
 }
 
 // runeCardNote returns only supplementary mechanics not already stated by

@@ -269,10 +269,11 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 			pbox := boxRect{x: card.x + 22, y: card.y + 222, w: 296, h: 64}
 			pt.Fill(ur(pbox.x, pbox.y, pbox.w, pbox.h), acc.Alpha(0.075), 12)
 			pt.Stroke(ur(pbox.x, pbox.y, pbox.w, pbox.h), acc.Alpha(0.22), 12, 1)
-			pLines := wrapCJK(pt, w.upgradePreview(kind), 15, 700, 272)
+			previewText := w.upgradePreview(kind)
+			pLines := wrapCJK(pt, previewText, 15, 700, 272)
 			if len(pLines) <= 1 {
 				label(pt, float32(ccx), float32(card.y+244), ui.Span{
-					Text: w.upgradePreview(kind), Size: 15, Weight: 700, Color: uiSpirit, Font: fontSans,
+					Text: previewText, Size: 15, Weight: 700, Color: uiSpirit, Font: fontSans,
 				})
 			} else {
 				for j := 0; j < 2 && j < len(pLines); j++ {

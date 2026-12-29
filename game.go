@@ -48,6 +48,7 @@ type nightGame struct {
 	noticeText   string
 	noticeUntil  float64
 	enemySprites [enemyKindCount]*ui.Bitmap
+	actorBuf     []renderActor
 
 	// Overlay origin & pagination state for scalable lists/containers.
 	recordsReturnToPause bool

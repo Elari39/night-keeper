@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 	"sync"
 
@@ -113,25 +112,51 @@ func drawBar(pt *ui.Painter, x, y, w, h, ratio float64, fill, track, border ui.C
 	}
 }
 
+const circleSegments = 72
+
+// Precomputed 72-gon cos/sin values at the exact same angle expression as the
+// original loop (2*Pi*i/72). Multiplication/addition in float64 then cast to
+// float32 yields bit-identical points to strokeEllipse with rx==ry==radius,
+// while eliminating 146 trig calls per circle per frame.
+var unitCircleTrig = func() (trig [2][circleSegments + 1]float64) {
+	for i := range circleSegments + 1 {
+		a := 2 * math.Pi * float64(i) / circleSegments
+		trig[0][i] = math.Cos(a)
+		trig[1][i] = math.Sin(a)
+	}
+	return trig
+}()
+
 func strokeEllipse(pt *ui.Painter, cx, cy, rx, ry float64, width float32, c ui.Color) {
-	const segments = 72
 	bp := ellipsePointPool.Get().(*[][2]float32)
 	pts := *bp
-	for i := range segments + 1 {
-		a := 2 * math.Pi * float64(i) / segments
-		pts[i] = [2]float32{float32(cx + rx*math.Cos(a)), float32(cy + ry*math.Sin(a))}
-	}
+	fillEllipsePoints(pts, cx, cy, rx, ry)
 	pt.StrokePolyline(pts, width, c)
 	ellipsePointPool.Put(bp)
 }
 
+func fillEllipsePoints(pts [][2]float32, cx, cy, rx, ry float64) {
+	cs, sn := unitCircleTrig[0], unitCircleTrig[1]
+	for i := range circleSegments + 1 {
+		pts[i] = [2]float32{float32(cx + rx*cs[i]), float32(cy + ry*sn[i])}
+	}
+}
+
+func fillCirclePoints(pts [][2]float32, cx, cy, radius float64) {
+	fillEllipsePoints(pts, cx, cy, radius, radius)
+}
+
 var ellipsePointPool = sync.Pool{New: func() any {
-	pts := make([][2]float32, 73)
+	pts := make([][2]float32, circleSegments+1)
 	return &pts
 }}
 
 func strokeCircle(pt *ui.Painter, cx, cy, radius float64, width float32, c ui.Color) {
-	strokeEllipse(pt, cx, cy, radius, radius, width, c)
+	bp := ellipsePointPool.Get().(*[][2]float32)
+	pts := *bp
+	fillCirclePoints(pts, cx, cy, radius)
+	pt.StrokePolyline(pts, width, c)
+	ellipsePointPool.Put(bp)
 }
 
 const arcSegments = 18
@@ -890,7 +915,9 @@ func (g *nightGame) drawActorShadows(pt *ui.Painter, alpha float64) {
 // keeper and a keeper who advances overlaps enemies naturally.
 func (g *nightGame) drawActors(pt *ui.Painter, alpha float64, keepKeeper bool) {
 	w := g.w
-	actors := make([]renderActor, 0, len(w.enemies)+1)
+	// Reuse game-level backing slice across frames (zero make per draw) and
+	// run a stable insertion sort (stable for equal footY via strict '>').
+	actors := g.actorBuf[:0]
 	for i := range w.enemies {
 		e := &w.enemies[i]
 		if e.hp <= 0 {
@@ -903,13 +930,27 @@ func (g *nightGame) drawActors(pt *ui.Painter, alpha float64, keepKeeper bool) {
 		at := lerpVec(w.player.prev, w.player.pos, alpha)
 		actors = append(actors, renderActor{footY: at.y + 17, index: -1, hero: true})
 	}
-	sort.SliceStable(actors, func(i, j int) bool { return actors[i].footY < actors[j].footY })
+	insertionSortActors(actors)
+	g.actorBuf = actors
 	for _, a := range actors {
 		if a.hero {
 			g.drawKeeper(pt, alpha)
 		} else {
 			g.drawEnemy(pt, &w.enemies[a.index], alpha)
 		}
+	}
+}
+
+// insertionSortActors sorts by footY ascending, preserving original slice
+// order on ties (identical to sort.SliceStable for these values).
+func insertionSortActors(actors []renderActor) {
+	for i := 1; i < len(actors); i++ {
+		key := actors[i]
+		j := i - 1
+		for ; j >= 0 && actors[j].footY > key.footY; j-- {
+			actors[j+1] = actors[j]
+		}
+		actors[j+1] = key
 	}
 }
 

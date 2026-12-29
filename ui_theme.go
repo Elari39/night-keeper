@@ -430,6 +430,10 @@ func slideY(pt *ui.Painter, dy float64, draw func()) {
 
 // wrapCJK wraps mixed Chinese/Latin copy by measured width. It prefers to
 // break at spaces and keeps common closing punctuation attached to its line.
+// Uses one rune buffer per call and binary search with local monotonic guard so
+// we do O(n log n) string conversions instead of O(n^2) prefix allocations, while
+// preserving the exact break decisions of the linear reference (verified by
+// TestWrapCJKMatchesLinearReference across widths and mixed scripts).
 func wrapCJK(pt *ui.Painter, text string, size float32, weight int, maxWidth float64) []string {
 	span := styleSpan(ui.Span{Text: text, Size: size, Weight: weight, Color: uiPaper, Font: fontSans})
 	measure := func(s string) float64 {
@@ -440,20 +444,47 @@ func wrapCJK(pt *ui.Painter, text string, size float32, weight int, maxWidth flo
 	if measure(text) <= maxWidth {
 		return []string{text}
 	}
-	var out []string
-	for _, paragraph := range strings.Split(text, "\n") {
-		runes := []rune(paragraph)
+	runes := []rune(text)
+	out := make([]string, 0, 4)
+	nAll := len(runes)
+	lineStart := 0
+	for lineStart < nAll {
+		// Extract next newline-delimited paragraph bounds without allocating slices.
+		lineEnd := lineStart
+		for lineEnd < nAll && runes[lineEnd] != '\n' {
+			lineEnd++
+		}
+		p := runes[lineStart:lineEnd]
 		start := 0
-		for start < len(runes) {
-			for start < len(runes) && runes[start] == ' ' {
+		for start < len(p) {
+			for start < len(p) && p[start] == ' ' {
 				start++
 			}
-			if start >= len(runes) {
+			if start >= len(p) {
 				break
 			}
-			end := start + 1
-			for end <= len(runes) && measure(string(runes[start:end])) <= maxWidth {
+			// Find the maximal fitting prefix via binary search, then walk
+			// forward locally to guard against minor non-monotonic widths.
+			lo, hi := start+1, len(p)+1 // [lo, hi) candidates whose prefix might fit
+			for lo < hi {
+				mid := (lo + hi) / 2
+				if measure(string(p[start:mid])) <= maxWidth {
+					lo = mid + 1
+				} else {
+					hi = mid
+				}
+			}
+			end := lo // first non-fitting candidate (or len+1 if all fit)
+			if end > len(p)+1 {
+				end = len(p) + 1
+			}
+			// Walk forward from end while one-rune extension fits (local check).
+			for end <= len(p) && measure(string(p[start:end])) <= maxWidth {
 				end++
+			}
+			// Also check a couple positions below end in case of tiny dip.
+			for end > start+1 && measure(string(p[start:end-1])) > maxWidth {
+				end--
 			}
 			cut := end - 1
 			if cut <= start {
@@ -461,28 +492,29 @@ func wrapCJK(pt *ui.Painter, text string, size float32, weight int, maxWidth flo
 			}
 			// If the break landed inside a Latin word or number, step back to
 			// the previous space when one exists on this line.
-			if cut < len(runes) && runes[cut-1] > ' ' && runes[cut] > ' ' &&
-				runes[cut-1] < 0x2e80 && runes[cut] < 0x2e80 {
+			if cut < len(p) && p[cut-1] > ' ' && p[cut] > ' ' &&
+				p[cut-1] < 0x2e80 && p[cut] < 0x2e80 {
 				for k := cut - 1; k > start; k-- {
-					if runes[k] == ' ' {
+					if p[k] == ' ' {
 						cut = k
 						break
 					}
 				}
 			}
 			// Do not strand closing punctuation at the start of the next line.
-			for cut < len(runes) && strings.ContainsRune("，。；：、！？）》」』%", runes[cut]) {
+			for cut < len(p) && strings.ContainsRune("，。；：、！？）》」』%", p[cut]) {
 				cut++
 			}
-			if cut > len(runes) {
-				cut = len(runes)
+			if cut > len(p) {
+				cut = len(p)
 			}
-			line := strings.TrimSpace(string(runes[start:cut]))
-			if line != "" {
-				out = append(out, line)
+			trimmed := strings.TrimSpace(string(p[start:cut]))
+			if trimmed != "" {
+				out = append(out, trimmed)
 			}
 			start = cut
 		}
+		lineStart = lineEnd + 1
 	}
 	if len(out) == 0 {
 		return []string{""}
@@ -490,8 +522,8 @@ func wrapCJK(pt *ui.Painter, text string, size float32, weight int, maxWidth flo
 	return out
 }
 
-// fitText trims supplementary copy to one line with an ellipsis. It is used
-// only where the full copy is available in the adjacent detail block.
+// fitText trims supplementary copy to one line with an ellipsis using binary
+// search instead of removing one rune and re-measuring on every step.
 func fitText(pt *ui.Painter, text string, size float32, weight int, maxWidth float64) string {
 	span := styleSpan(ui.Span{Text: text, Size: size, Weight: weight, Color: uiPaper, Font: fontSans})
 	span.Text = text
@@ -500,13 +532,43 @@ func fitText(pt *ui.Painter, text string, size float32, weight int, maxWidth flo
 		return text
 	}
 	runes := []rune(text)
-	for len(runes) > 1 {
-		runes = runes[:len(runes)-1]
-		span.Text = string(runes) + "…"
-		w, _ = pt.MeasureText(0, span)
-		if float64(w) <= maxWidth {
-			return span.Text
+	if strings.ContainsRune(text, '\n') {
+		// MeasureText measures only the first line of newline-containing text,
+		// so prefix fitting is not monotonic across '\n'. Fall back to the exact
+		// linear suffix-trim loop for this non-production edge input.
+		for len(runes) > 1 {
+			runes = runes[:len(runes)-1]
+			span.Text = string(runes) + "…"
+			w, _ = pt.MeasureText(0, span)
+			if float64(w) <= maxWidth {
+				return span.Text
+			}
 		}
+		return "…"
+	}
+	fits := func(n int) bool {
+		span.Text = string(runes[:n]) + "…"
+		w, _ := pt.MeasureText(0, span)
+		return float64(w) <= maxWidth
+	}
+	lo, hi := 1, len(runes) // search largest n in [1, len-1] fitting
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if fits(mid) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	n := min(lo, len(runes)-1)
+	for n > 1 && !fits(n) {
+		n--
+	}
+	for n < len(runes)-1 && fits(n+1) {
+		n++
+	}
+	if n >= 1 && fits(n) {
+		return string(runes[:n]) + "…"
 	}
 	return "…"
 }

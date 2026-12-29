@@ -3,6 +3,8 @@ package main
 import (
 	"math"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // benchBattleWorld builds a busy deterministic battle scene for simulation
@@ -83,6 +85,34 @@ func BenchmarkBattleStep(b *testing.B) {
 // BenchmarkStepProjectiles isolates projectile movement, bullet cancellation
 // and multi-hit collision work in warm slices (projectile lists are restored
 // from a preallocated template outside the timer every 20 steps).
+// BenchmarkWrapCJK measures wrapCJK inside a single persistent Tester Draw
+// closure (8 paragraphs per frame, 1 Tester reused across all iterations so
+// neither Tester construction nor text caches reset between ops).
+func BenchmarkWrapCJK(b *testing.B) {
+	paras := []string{
+		"按住连射轻追踪箭矢，每箭 11 伤害，出手轻快。重型弩矢 30 伤害，穿透两名敌人（共至多命中 3 名）并击退。",
+		"蓄力后朝锁定方向砸出扇形重击，举盾正面仅受 35% 伤害，闪到侧后方再输出。Mixed Latin 123 / ABC text wraps cleanly.",
+		"在攻击命中前约 0.26s 内闪避触发「迟滞」减速；可自由练习或点跳过。引导与机制说明文字换行性能基准。",
+		"凝时：迟滞时长 +1 秒，减速幅度 +8 个百分点（Boss 增幅较低），多层灯印乘算后的真实数值预览。",
+	}
+	perFrame := 16
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Size(1280, 720).Draw(func(pt *ui.Painter, _ ui.Rect) {
+			for i := 0; i < perFrame; i++ {
+				_ = wrapCJK(pt, paras[i%len(paras)], 15, 500, 180)
+			}
+		})
+	}, 1280, 720)
+	tt.Frame()
+	b.ReportAllocs()
+	b.SetBytes(int64(perFrame * 160))
+	b.ResetTimer()
+	// One b.Loop iteration is one Tester frame running perFrame wraps.
+	for b.Loop() {
+		tt.Frame()
+	}
+}
+
 func BenchmarkStepProjectiles(b *testing.B) {
 	b.ReportAllocs()
 	const nProj = 48
