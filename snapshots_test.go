@@ -274,6 +274,63 @@ func TestRenderSnapshots(t *testing.T) {
 	g.steps = 130
 	saveGameFrame(t, g, "staff_battle.png")
 
+	// Dedicated Chakram (月轮) stage-2 showcase: two discs in outbound/returning flight
+	// on the misty wooden walkway with crow/warden pressure and hit FX.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.EnterSetup()
+	w.loadout.hero = heroFeiyue
+	w.loadout.weapon = weaponChakram
+	w.loadout.skills = []upgradeKind{upEdge, upRange, upCrit, upDash}
+	w.StartRun()
+	w.stage = 1
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 1
+	w.showBanner("第二阵 · 夜枭与灯魇", 2.0)
+	w.bannerTime = 1.4
+	pl = &w.player
+	pl.pos = vec{560, 466}
+	pl.prev = vec{540, 472}
+	pl.facing = vec{0.92, -0.38}.norm()
+	pl.energy = 64
+	pl.attackElapsed = 0.1
+	pl.attackTimer = 0.12
+	pl.attackTotal = 0.32
+	pl.attackDir = vec{0.92, -0.38}.norm()
+	crowC := w.addEnemy(kindCrow, vec{790, 310})
+	mothC := w.addEnemy(kindMoth, vec{860, 470})
+	mistC := w.addEnemy(kindMist, vec{680, 540})
+	wardenC := w.addEnemy(kindWarden, vec{420, 330})
+	w.enemies[crowC].hp = 34
+	w.enemies[mothC].hp = 22
+	w.enemies[mistC].hp = 18
+	w.enemies[wardenC].action = actTelegraph
+	w.enemies[wardenC].actionTimer = 0.4
+	w.enemies[wardenC].dir = aimAt(w.enemies[wardenC].pos, pl.pos, vec{1, 1})
+	w.enemies[crowC].action = actTelegraph
+	w.enemies[crowC].actionTimer = 0.32
+	w.enemies[crowC].dir = aimAt(w.enemies[crowC].pos, pl.pos, vec{-1, 0})
+	w.addFriendlyProjectile(projectile{
+		pos: vec{730, 336}, prev: vec{700, 344}, vel: vec{420, -150}, radius: 24,
+		damage: 16, life: 1.4, shape: projChakram, pierce: -1, outTimer: 0.18, gainEnergy: true, knock: 20, stun: 0.08,
+	})
+	w.addFriendlyProjectile(projectile{
+		pos: vec{650, 560}, prev: vec{700, 560}, vel: vec{-520, 0}, radius: 24,
+		damage: 16, life: 1.4, shape: projChakram, pierce: -1, outTimer: 0.01, returning: true, gainEnergy: true, knock: 20, stun: 0.08,
+	})
+	w.addProjectile(vec{820, 360}, vec{-95, 20}, 10, 12, 4)
+	w.addProjectile(vec{600, 300}, vec{40, 110}, 10, 12, 4)
+	w.addImpact(vec{780, 322}, vec{-0.8, 0.4}, true, fxGold)
+	w.impacts[len(w.impacts)-1].age = 0.06
+	w.addShockwave(vec{680, 540}, 52, 0.3, fxGold)
+	w.addParticles(vec{730, 336}, fxGold, 14, 210, 3.5)
+	w.addSparks(vec{730, 336}, vec{-0.5, 0.8}, fxCream, 10, 440, 0.6, 22)
+	w.addPopup(vec{790, 262}, "32", popGold)
+	w.addPopup(vec{680, 492}, "21", popCream)
+	g.steps = 150
+	saveGameFrame(t, g, "chakram_battle.png")
+
 	// Perfect dodge: cyan speed streaks, frozen threat rings, slowed enemies
 	// carrying the frost marker, and critical / kill popups all at once.
 	g = newNightGame(art, false, 42)

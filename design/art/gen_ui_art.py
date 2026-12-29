@@ -2,11 +2,22 @@
 # -*- coding: utf-8 -*-
 """Generate Night Keeper UI artwork via an OpenAI-compatible images endpoint.
 
-Usage:
-    set NK_IMAGE_API_KEY=...   (or OPENAI_API_KEY)
-    py -3 design/art/gen_ui_art.py [--only ui_bg_title,ui_crest_lantern] [--dry-run]
+Endpoint / model / key are NEVER hardcoded to a specific vendor host:
+  --endpoint / NK_IMAGE_API_ENDPOINT / DRAWING_API_URL   (process env first, then Windows HKCU Environment)
+  --model / DRAWING_API_MODEL                            (whitelist: gpt-image-2.6-flare [default], gpt-image-2.6-sunburst)
+  NK_IMAGE_API_KEY / DRAWING_API_KEY / OPENAI_API_KEY    (bearer key; NEVER printed or written to receipts/prompts)
 
-Never writes API keys into receipts, logs or prompt files.
+Billing & safety rules:
+  1. Network timeouts / connection resets / HTTP 429 / 5xx have ZERO automatic retries by default
+     (--network-retries defaults to 0; passing a positive N explicitly opts into N bounded retries).
+  2. HTTP 30x redirects on POST are NEVER auto-followed (prevents re-POSTing body to a redirect target).
+  3. HTTP 400 parameter rejection (unsupported background or size) keeps a single explicit fallback.
+  4. Once the server returns HTTP 200, a subsequent download/decode failure NEVER re-sends the paid POST.
+  5. Existing raw images with a successful receipt are skipped unless --force is passed.
+
+Usage:
+    py -3 design/art/gen_ui_art.py --endpoint https://example.com/v1 --dry-run
+    py -3 design/art/gen_ui_art.py --only ui_crest_lantern            # uses DRAWING_API_URL etc. env vars
 """
 from __future__ import annotations
 
@@ -19,11 +30,17 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 from PIL import Image
+
+if sys.platform == "win32":
+    import winreg
+else:
+    winreg = None
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -31,7 +48,8 @@ PROMPT_DIR = HERE / "ui_prompts"
 RAW_DIR = HERE / "ui_raw"
 RECEIPT_DIR = HERE / "receipts"
 
-DEFAULT_ENDPOINT = "https://717333.xyz/v1/images/generations"
+DEFAULT_ENDPOINT = ""  # Intentionally empty: endpoint must be supplied explicitly via flag or env.
+ALLOWED_MODELS = {"gpt-image-2.6-flare", "gpt-image-2.6-sunburst"}
 DEFAULT_MODEL = "gpt-image-2.6-flare"
 BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -115,6 +133,56 @@ SPECS = [
 ]
 
 
+def lookup_setting(names: list[str]) -> str:
+    for name in names:
+        val = (os.environ.get(name) or "").strip()
+        if val:
+            return val
+    if winreg is not None:
+        for name in names:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                    v, _ = winreg.QueryValueEx(key, name)
+                    if isinstance(v, str) and v.strip():
+                        return v.strip()
+            except OSError:
+                pass
+    return ""
+
+
+def sanitize(text: str, api_key: str = "") -> str:
+    t = str(text)
+    if api_key:
+        t = t.replace(api_key, "***REDACTED***")
+    return t[:300]
+
+
+def endpoint_host(endpoint: str) -> str:
+    try:
+        return urllib.parse.urlparse(endpoint).netloc or "unknown-host"
+    except Exception:
+        return "unknown-host"
+
+
+def normalize_endpoint(raw_url: str) -> str:
+    """Accept a full generations URL, a `/v1` base URL, `/v1/` or a bare origin."""
+    u = raw_url.strip().rstrip("/")
+    low_path = urllib.parse.urlsplit(u).path.lower()
+    if low_path == "" or low_path == "/v1":
+        return u + "/images/generations" if low_path == "/v1" else u + "/v1/images/generations"
+    return u
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never silently re-POST prompts/credentials to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
 def find_spec(token: str):
     t = token.strip().lower()
     for spec in SPECS:
@@ -136,16 +204,12 @@ def http_post_json(endpoint: str, key: str, payload: dict, timeout: int = 300):
             "User-Agent": BROWSER_UA,
         },
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
-            return resp.status, raw.decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
-        return exc.code, raw
+    with _OPENER.open(req, timeout=timeout) as resp:
+        raw = resp.read()
+        return resp.status, raw.decode("utf-8", errors="replace")
 
 
-def download_url(url: str, timeout: int = 180) -> bytes:
+def download_url_once(url: str, timeout: int = 180) -> bytes:
     req = urllib.request.Request(
         url,
         headers={
@@ -153,21 +217,72 @@ def download_url(url: str, timeout: int = 180) -> bytes:
             "Accept": "image/png,image/*,*/*;q=0.8",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _OPENER.open(req, timeout=timeout) as resp:
         return resp.read()
 
 
-def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: bool) -> bool:
+def receipt_file(name: str) -> Path:
+    return RECEIPT_DIR / f"ui_{name}.json"
+
+
+def should_skip(name: str, force: bool) -> bool:
+    if force:
+        return False
+    raw_path = RAW_DIR / f"{name}_raw.png"
+    rp = receipt_file(name)
+    if not raw_path.exists():
+        return False
+    if rp.exists():
+        try:
+            r = json.loads(rp.read_text(encoding="utf-8"))
+            if r.get("ok"):
+                return True
+        except Exception:
+            pass
+    # Any substantial raw PNG is treated as an already-paid result.
+    return raw_path.stat().st_size > 10_000
+
+
+def write_error_receipt(name: str, model: str, endpoint: str, attempts_log: list, start_all: float, extra: dict | None = None):
+    receipt = {
+        "ok": False,
+        "model": model,
+        "endpoint_host": endpoint_host(endpoint) if endpoint else "",
+        "attempts": attempts_log,
+        "total_elapsed_seconds": round(time.time() - start_all, 2),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    if extra:
+        receipt.update(extra)
+    RECEIPT_DIR.mkdir(parents=True, exist_ok=True)
+    (RECEIPT_DIR / f"ui_{name}_error.json").write_text(
+        json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def generate_one(
+    spec: dict,
+    endpoint: str,
+    model: str,
+    api_key: str,
+    dry_run: bool,
+    force: bool = False,
+    network_retries: int = 0,
+) -> bool:
     name = spec["key"]
     prompt = spec["prompt"]
+    if not dry_run and should_skip(name, force):
+        print(f"[{name}] raw already exists with prior result (skip; pass --force to regenerate)")
+        return True
+
     PROMPT_DIR.mkdir(parents=True, exist_ok=True)
+    (PROMPT_DIR / f"{name}.txt").write_text(prompt, encoding="utf-8")
+    if dry_run:
+        print(f"[dry-run] {name}: prompt written ({len(prompt)} chars), sizes={spec['sizes']}, model={model}")
+        return True
+
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     RECEIPT_DIR.mkdir(parents=True, exist_ok=True)
-    (PROMPT_DIR / f"{name}.txt").write_text(prompt, encoding="utf-8")
-
-    if dry_run:
-        print(f"[dry-run] {name}: prompt written ({len(prompt)} chars), sizes={spec['sizes']}")
-        return True
 
     attempts_log = []
     queue = []
@@ -178,9 +293,9 @@ def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: b
         else:
             queue.append({"size": size, "background": None})
 
-    # Track which queue entries were superseded by an earlier success/degradation.
     tried = set()
     start_all = time.time()
+    max_net_retries = max(0, int(network_retries))
 
     for opts in queue:
         qkey = (opts["size"], opts["background"])
@@ -191,24 +306,45 @@ def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: b
         if opts["background"]:
             payload["background"] = opts["background"]
 
-        network_retry = 0
+        retry_used = 0
         while True:
             t0 = time.time()
+            net_exc = None
             try:
                 status, text = http_post_json(endpoint, api_key, payload)
-            except Exception as exc:  # network timeout / reset
-                network_retry += 1
-                attempts_log.append({"size": opts["size"], "background": opts["background"], "network_error": str(exc)[:300]})
-                print(f"[{name}] network error ({exc}), retry {network_retry}/2")
-                if network_retry > 2:
-                    break
-                time.sleep(4 if network_retry == 1 else 10)
-                continue
+            except urllib.error.HTTPError as exc:
+                # Server returned an HTTP status (including unfollowed 3xx): not a timeout.
+                try:
+                    raw = exc.read().decode("utf-8", errors="replace")
+                except Exception:
+                    raw = ""
+                status, text = exc.code, raw
+            except Exception as exc:  # network timeout / reset / URLError
+                net_exc = exc
+                status, text = 0, ""
 
             elapsed = round(time.time() - t0, 2)
+
+            # 1) Network timeout / connection failure: NO retry unless explicitly opted in.
+            if net_exc is not None:
+                msg = sanitize(f"{type(net_exc).__name__}: {net_exc}", api_key)
+                attempts_log.append({"size": opts["size"], "background": opts["background"], "network_error": msg, "elapsed_seconds": elapsed})
+                if retry_used < max_net_retries:
+                    retry_used += 1
+                    print(f"[{name}] network error ({msg}); --network-retries retry {retry_used}/{max_net_retries}")
+                    time.sleep(min(10, 3 * retry_used))
+                    continue
+                print(f"[{name}] network failure ({msg}); stopping WITHOUT retry to avoid duplicate billing.")
+                write_error_receipt(name, model, endpoint, attempts_log, start_all, {
+                    "error_kind": "network_or_timeout",
+                    "note": "未自动重试以防重复扣费；请确认服务商是否已受理后再手动决定。",
+                })
+                return False
+
             low = text.lower()
             print(f"[{name}] size={opts['size']} bg={opts['background']} -> HTTP {status} in {elapsed}s")
 
+            # 2) HTTP 200 received: generation already paid for. Decode/download failure NEVER re-POSTs.
             if status == 200:
                 try:
                     data = json.loads(text)
@@ -219,7 +355,7 @@ def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: b
                             b64 = b64.split(",", 1)[1]
                         img_bytes = base64.b64decode(b64)
                     elif item.get("url"):
-                        img_bytes = download_url(item["url"])
+                        img_bytes = download_url_once(item["url"])
                     else:
                         raise ValueError("response item has neither b64_json nor url")
 
@@ -228,7 +364,6 @@ def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: b
                     fmt = im.format
                     sha = hashlib.sha256(img_bytes).hexdigest()
                     raw_path = RAW_DIR / f"{name}_raw.png"
-                    # Normalize container to PNG while preserving pixels/mode.
                     if fmt != "PNG":
                         im.save(raw_path, format="PNG")
                         img_bytes = raw_path.read_bytes()
@@ -238,7 +373,7 @@ def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: b
                     receipt = {
                         "ok": True,
                         "model": model,
-                        "endpoint_host": endpoint.split("/")[2],
+                        "endpoint_host": endpoint_host(endpoint),
                         "prompt_file": f"design/art/ui_prompts/{name}.txt",
                         "raw_file": f"design/art/ui_raw/{name}_raw.png",
                         "requested": {k: v for k, v in payload.items() if k != "prompt"},
@@ -255,7 +390,7 @@ def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: b
                         "revised_prompt_present": bool(item.get("revised_prompt")),
                         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
                     }
-                    (RECEIPT_DIR / f"ui_{name}.json").write_text(
+                    receipt_file(name).write_text(
                         json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8"
                     )
                     err_receipt = RECEIPT_DIR / f"ui_{name}_error.json"
@@ -264,66 +399,67 @@ def generate_one(spec: dict, endpoint: str, model: str, api_key: str, dry_run: b
                     print(f"[{name}] OK -> {raw_path.name} ({im.width}x{im.height}, {im.mode}, alpha_min={receipt['alpha_min']})")
                     return True
                 except Exception as exc:
-                    attempts_log.append({"size": opts["size"], "decode_error": str(exc)[:300]})
-                    print(f"[{name}] decode/parse failed: {exc}; body head: {text[:300]}")
-                    status = 502  # treat like transient failure below
+                    msg = sanitize(f"{type(exc).__name__}: {exc}", api_key)
+                    print(f"[{name}] HTTP 200 but decode/download failed ({msg}); NOT re-sending paid generation POST.")
+                    write_error_receipt(name, model, endpoint, attempts_log, start_all, {
+                        "error_kind": "post_200_decode_or_download_error",
+                        "error": msg,
+                        "note": "服务端已返回 200，图片下载或解码失败，绝不重发付费生成请求。",
+                    })
+                    return False
 
+            # 3) Non-200 status: record sanitized excerpt; only HTTP 400 parameter errors degrade, 408/429/5xx opt-in retry only.
             attempts_log.append({
                 "size": opts["size"],
                 "background": opts["background"],
                 "status": status,
-                "body_excerpt": text[:600],
+                "body_excerpt": sanitize(text, api_key),
             })
 
-            # Parameter degradation decisions (only on 400 client errors).
             if status == 400:
                 if opts["background"] and ("background" in low) and any(
                     k in low for k in ("unsupported", "unknown", "not support", "extra", "unrecognized", "invalid", "forbid")
                 ):
-                    print(f"[{name}] background param rejected, falling back without it.")
+                    print(f"[{name}] HTTP 400 background param rejected, falling back without it once.")
                     break  # next queue item is same size without background
                 if any(k in low for k in ("size", "dimension", "resolution", "1k")):
-                    # Try next remaining size for the same background preference.
-                    remaining = [q for q in queue if q["background"] == opts["background"] and (q["size"], q["background"]) not in tried]
+                    remaining = [
+                        q for q in queue
+                        if q["background"] == opts["background"] and (q["size"], q["background"]) not in tried
+                    ]
                     if remaining:
-                        print(f"[{name}] size {opts['size']} rejected, trying {remaining[0]['size']}")
+                        print(f"[{name}] HTTP 400 size {opts['size']} rejected, trying {remaining[0]['size']} once.")
                         break
-                    # Also allow the alternate-background queue for fallback size if transparent failed on size.
-                    print(f"[{name}] size {opts['size']} rejected with no same-bg fallback left, checking queue.")
-                    break
 
-            # Transient server / rate-limit errors: retry same payload up to 2 times.
-            if status == 429 or 500 <= status < 600 or status == 408:
-                network_retry += 1
-                if network_retry <= 2:
-                    wait_s = 5 if status == 429 else 4
-                    print(f"[{name}] transient HTTP {status}, retrying in {wait_s}s ({network_retry}/2)")
-                    time.sleep(wait_s)
-                    continue
+            if (status == 429 or 500 <= status < 600 or status == 408) and retry_used < max_net_retries:
+                retry_used += 1
+                wait_s = min(15, 4 * retry_used)
+                print(f"[{name}] transient HTTP {status}, explicit --network-retries {retry_used}/{max_net_retries} in {wait_s}s")
+                time.sleep(wait_s)
+                continue
 
-            print(f"[{name}] unrecoverable status {status}: {text[:500]}")
-            break
+            print(f"[{name}] unrecoverable status {status} (no auto retry); stopping.")
+            write_error_receipt(name, model, endpoint, attempts_log, start_all, {
+                "error_kind": f"http_{status}", "http_status": status,
+            })
+            return False
 
-    receipt = {
-        "ok": False,
-        "model": model,
-        "attempts": attempts_log,
-        "total_elapsed_seconds": round(time.time() - start_all, 2),
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-    }
-    (RECEIPT_DIR / f"ui_{name}_error.json").write_text(
-        json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    print(f"[{name}] FAILED after {len(attempts_log)} attempt records (see receipts/ui_{name}_error.json)")
+    print(f"[{name}] all parameter fallbacks exhausted; stopped without blind retries.")
+    write_error_receipt(name, model, endpoint, attempts_log, start_all, {"error_kind": "param_fallbacks_exhausted"})
     return False
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", default="", help="Comma-separated keys or aliases (default: all 4)")
     parser.add_argument("--dry-run", action="store_true", help="Write prompt files without calling the API")
-    parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--endpoint", default="", help="Full images/generations URL or /v1 base (or NK_IMAGE_API_ENDPOINT / DRAWING_API_URL)")
+    parser.add_argument("--model", default="", help=f"Model in whitelist {sorted(ALLOWED_MODELS)} (default: DRAWING_API_MODEL or {DEFAULT_MODEL})")
+    parser.add_argument("--force", action="store_true", help="Regenerate even when raw image and ok receipt already exist")
+    parser.add_argument(
+        "--network-retries", type=int, default=0,
+        help="Explicit opt-in bounded retries on timeout/429/5xx (default 0 = never auto-retry)",
+    )
     args = parser.parse_args()
 
     selected = []
@@ -338,15 +474,41 @@ def main() -> int:
     else:
         selected = list(SPECS)
 
-    api_key = os.environ.get("NK_IMAGE_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
-    if not args.dry_run and not api_key:
-        print("Missing NK_IMAGE_API_KEY or OPENAI_API_KEY environment variable.", file=sys.stderr)
+    model = (args.model or "").strip() or lookup_setting(["DRAWING_API_MODEL"]) or DEFAULT_MODEL
+    if model not in ALLOWED_MODELS:
+        print(f"Model {model!r} not in whitelist {sorted(ALLOWED_MODELS)}; refusing to run.", file=sys.stderr)
         return 2
 
-    results = [generate_one(s, args.endpoint, args.model, api_key, args.dry_run) for s in selected]
-    failed = [SPECS[i]["key"] for i, ok in enumerate(results) if not ok] if not args.only.strip() else [
-        s["key"] for s, ok in zip(selected, results) if not ok
+    if args.dry_run:
+        # Dry run writes prompts only; never touches endpoint, key, raw images or receipts.
+        results = [generate_one(s, "", model, "", True) for s in selected]
+        return 0 if all(results) else 1
+
+    endpoint = (args.endpoint or "").strip() or lookup_setting(["NK_IMAGE_API_ENDPOINT", "DRAWING_API_URL"])
+    if not endpoint:
+        print(
+            "Missing image API endpoint: pass --endpoint, or set NK_IMAGE_API_ENDPOINT / DRAWING_API_URL "
+            "(no default endpoint is hardcoded).",
+            file=sys.stderr,
+        )
+        return 2
+    endpoint = normalize_endpoint(endpoint)
+    parsed = urllib.parse.urlsplit(endpoint)
+    if parsed.scheme not in ("https", "http") or not parsed.netloc:
+        print("Endpoint must be a valid http(s) URL.", file=sys.stderr)
+        return 2
+
+    api_key = lookup_setting(["NK_IMAGE_API_KEY", "DRAWING_API_KEY", "OPENAI_API_KEY"])
+    if not api_key:
+        print("Missing API key: set NK_IMAGE_API_KEY, DRAWING_API_KEY or OPENAI_API_KEY.", file=sys.stderr)
+        return 2
+
+    print(f"Using model={model} host={endpoint_host(endpoint)} path={parsed.path} (key hidden)")
+    results = [
+        generate_one(s, endpoint, model, api_key, False, args.force, args.network_retries)
+        for s in selected
     ]
+    failed = [s["key"] for s, ok in zip(selected, results) if not ok]
     if failed:
         print("Failed assets:", ", ".join(failed), file=sys.stderr)
         return 1

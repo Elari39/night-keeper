@@ -3,9 +3,23 @@ package main
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
+
+// versionDisplayText formats the injected build version for title-screen display
+// ("dev" stays "dev"; "1.0.0" becomes "v1.0.0"; "v1.0.0" stays "v1.0.0").
+func versionDisplayText() string {
+	v := strings.TrimSpace(version)
+	if v == "" || v == "dev" {
+		return "dev"
+	}
+	if strings.HasPrefix(v, "v") || strings.HasPrefix(v, "V") {
+		return v
+	}
+	return "v" + v
+}
 
 // drawTitleScreen is the opening spread: a generated ink-and-lantern backdrop,
 // left-aligned serif title block with lantern crest and vermilion seal, warm
@@ -89,10 +103,10 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 		labelMid(pt, 583, 155, ui.Span{Text: "灯", Size: 24, Weight: 800, Color: uiPaper, Font: fontSerif})
 
 		textLeft(pt, 104, 262, ui.Span{
-			Text: "提灯破夜，三关斩魇", Size: 32, Weight: 700, Color: uiLamp, Font: fontSerif, LetterSpacing: 2,
+			Text: "提灯破夜，四关斩魇", Size: 32, Weight: 700, Color: uiLamp, Font: fontSerif, LetterSpacing: 2,
 		}, true)
 		textLeft(pt, 106, 314, ui.Span{
-			Text: "四名守夜人 · 六件灯器 · 十四枚灯印", Size: 18, Weight: 500, Color: uiPaperDim, Font: fontSans,
+			Text: "四名守夜人 · 六件灯器 · 二十四枚灯印", Size: 18, Weight: 500, Color: uiPaperDim, Font: fontSans,
 		}, false)
 		seg(pt, 106, 358, 476, 358, 1, cGold.Alpha(0.32))
 		drawDiamond(pt, 488, 358, 3.5, cGold.Alpha(0.72))
@@ -147,6 +161,11 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 	setTarget := uiTarget{kind: targetSettingsOpen}
 	sHover, sPressed := g.ui.hoverOf(setTarget)
 	drawSecondaryButton(pt, titleSettingsRect(), "设置", "O", sHover, sPressed, 0, cGold)
+
+	// Build version small print in the bottom-right open band (no click target, no layout shift).
+	textRightMid(pt, 1170, 596, ui.Span{
+		Text: versionDisplayText(), Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans,
+	})
 
 	// Bottom control band with generous safe margin above the canvas edge.
 	seg(pt, 104, 628, 1176, 628, 1, ui.RGBA(186, 198, 224, 0.18))

@@ -12,6 +12,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// version is injected at release build time via -ldflags "-X main.version=...".
+// Default "dev" marks local unversioned builds; shown in small print on the title.
+var version = "dev"
+
 // setupStartupLogging routes log output to both stderr and a file beside the
 // profile. The release binary uses the Windows GUI subsystem (no console), so
 // a plain log.Fatal on startup would otherwise close invisibly to the player.

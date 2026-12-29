@@ -455,3 +455,21 @@ func TestViewVictoryAndDefeatKeyboardChoices(t *testing.T) {
 		t.Fatalf("defeat T: state=%v", w.state)
 	}
 }
+
+func TestVersionDisplayTextFormatsBuildMetadata(t *testing.T) {
+	orig := version
+	t.Cleanup(func() { version = orig })
+	cases := map[string]string{
+		"":        "dev",
+		"dev":     "dev",
+		"1.0.0":   "v1.0.0",
+		"v1.0.0":  "v1.0.0",
+		"V2.1-rc": "V2.1-rc",
+	}
+	for in, want := range cases {
+		version = in
+		if got := versionDisplayText(); got != want {
+			t.Fatalf("versionDisplayText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
