@@ -245,6 +245,7 @@ func (w *world) triggerQTE() {
 	w.events = append(w.events, evQte, evSlow)
 	w.shake = max(w.shake, 7)
 	w.beginHitstop(2)
+	w.triggerRuneQTEHooks()
 }
 
 func (w *world) applySlow(e *enemy, duration, strength float64) {

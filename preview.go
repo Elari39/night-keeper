@@ -59,6 +59,58 @@ func (w *world) upgradePreview(kind upgradeKind) string {
 		return fmt.Sprintf("完美闪避 %.2f→%.2f秒", cur.qteWindow, nxt.qteWindow)
 	case upLeech:
 		return fmt.Sprintf("击杀回复 %d → %d", cur.killHeal, nxt.killHeal)
+	}
+
+	// Mechanic runes do not change combatStats; preview their per-level tables.
+	// For an unowned rune (lv == 0) show the concrete Lv.1 values it grants rather
+	// than a meaningless "0 → X" damage/DoT delta.
+	lv := levelIndex4(w.levels[kind])
+	nl := min(maxUpgradeLevel, lv+1)
+	if lv == 0 {
+		switch kind {
+		case upAfterimage:
+			return fmt.Sprintf("爆破伤害 %d · 范围130", afterimageBaseDamage[1])
+		case upTimeEcho:
+			return fmt.Sprintf("扩散半径 %d · 迟滞60%%", int(timeEchoRadiusTable[1]))
+		case upReverseQi:
+			return fmt.Sprintf("闪步CD -%.1fs\n回灯能 %d", reverseQiDashRefund[1], reverseQiEnergy[1])
+		case upCutWave:
+			return fmt.Sprintf("剑气伤害 %d · 穿透", cutWaveBaseDamage[1])
+		case upBladeQuake:
+			return fmt.Sprintf("%d颗斩弹触发震波\n震波伤害 %d", quakeCutThreshold[1], quakeBaseDamage[1])
+		case upUltSpark:
+			return fmt.Sprintf("每次绝技回能上限 %d", ultRefundBudgetTable[1])
+		case upEmberField:
+			return fmt.Sprintf("每秒灼烧 %d · 持续4s", emberTickBaseDamage[1]*2)
+		case upPierceCrit:
+			return fmt.Sprintf("高血增伤 %d%% · 暴击破盾", 15)
+		case upStarSplash:
+			return fmt.Sprintf("主武暴击散射 %d 枚星火", starSplashCountTable[1])
+		case upThunderCharge:
+			return fmt.Sprintf("蓄锐上限 %d 层 · 消耗必暴", 1)
+		}
+	}
+	switch kind {
+	case upAfterimage:
+		return fmt.Sprintf("爆破伤害 %d → %d", afterimageBaseDamage[lv], afterimageBaseDamage[nl])
+	case upTimeEcho:
+		return fmt.Sprintf("扩散半径 %d → %d", int(timeEchoRadiusTable[lv]), int(timeEchoRadiusTable[nl]))
+	case upReverseQi:
+		return fmt.Sprintf("闪步CD -%.1f→%.1fs\n回灯能 %d→%d", reverseQiDashRefund[lv], reverseQiDashRefund[nl], reverseQiEnergy[lv], reverseQiEnergy[nl])
+	case upCutWave:
+		return fmt.Sprintf("剑气伤害 %d → %d", cutWaveBaseDamage[lv], cutWaveBaseDamage[nl])
+	case upBladeQuake:
+		return fmt.Sprintf("%d→%d颗斩弹触发\n震波伤害 %d→%d", quakeCutThreshold[lv], quakeCutThreshold[nl], quakeBaseDamage[lv], quakeBaseDamage[nl])
+	case upUltSpark:
+		return fmt.Sprintf("单次回能上限 %d → %d", ultRefundBudgetTable[lv], ultRefundBudgetTable[nl])
+	case upEmberField:
+		return fmt.Sprintf("每秒灼烧 %d → %d", emberTickBaseDamage[lv]*2, emberTickBaseDamage[nl]*2)
+	case upPierceCrit:
+		return fmt.Sprintf("高血增伤 %d%% → %d%%", lv*15, nl*15)
+	case upStarSplash:
+		return fmt.Sprintf("散射星火 %d → %d 枚", starSplashCountTable[lv], starSplashCountTable[nl])
+	case upThunderCharge:
+		return fmt.Sprintf("蓄锐层数上限 %d → %d", lv, nl)
 	default:
 		return ""
 	}

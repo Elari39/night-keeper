@@ -183,7 +183,7 @@ func TestRuneGridAndTutorialRectsBudgets(t *testing.T) {
 	panel := runeGridPanelRect()
 	closeR := runeGridCloseRect()
 	var prev []boxRect
-	for i := 0; i < int(upgradeCount); i++ {
+	for i := 0; i < runeGridPageSize; i++ {
 		r := runeGridItemRect(i)
 		if r.x < panel.x || r.y < panel.y || r.x+r.w > panel.x+panel.w || r.y+r.h > panel.y+panel.h {
 			t.Fatalf("rune card %d outside panel: %+v", i, r)
@@ -197,6 +197,22 @@ func TestRuneGridAndTutorialRectsBudgets(t *testing.T) {
 			}
 		}
 		prev = append(prev, r)
+	}
+	// Pager buttons stay inside the panel and clear of the card grid & close button.
+	if runeGridPageCount() > 1 {
+		for _, pr := range []boxRect{runeGridPrevRect(), runeGridNextRect()} {
+			if pr.x < panel.x || pr.x+pr.w > panel.x+panel.w || pr.y+pr.h > panel.y+panel.h {
+				t.Fatalf("pager rect outside panel: %+v", pr)
+			}
+			if overlap(pr, closeR) {
+				t.Fatalf("pager rect overlaps close button: %+v", pr)
+			}
+			for _, r := range prev {
+				if overlap(pr, r) {
+					t.Fatalf("pager rect overlaps rune card: %+v vs %+v", pr, r)
+				}
+			}
+		}
 	}
 
 	// Tutorial card and skip never overlap Boss gauge or top HUD panels.

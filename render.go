@@ -406,6 +406,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		g.drawShockwaves(painter)
 		g.drawTrails(painter)
 		g.drawPending(painter)
+		g.drawMechZones(painter)
 		// Transition overlays dim the arena; the keeper is not part of the
 		// reward or victory tableaux and would otherwise peek between cards.
 		keepKeeper := w.state != stateUpgrade && w.state != stateVictory && w.state != stateStageClear
@@ -414,6 +415,9 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		}
 		g.drawActorShadows(painter, alpha)
 		g.drawActors(painter, alpha, keepKeeper)
+		if keepKeeper {
+			g.drawMechPlayerBadges(painter)
+		}
 		g.drawProjectiles(painter, alpha)
 		if keepKeeper {
 			g.drawSlashArc(painter, alpha)

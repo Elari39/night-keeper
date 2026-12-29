@@ -255,6 +255,14 @@ func runeTone(kind upgradeKind) ui.Color {
 		return ui.RGB(178, 184, 255)
 	case upHealth, upArmor, upLeech:
 		return ui.RGB(164, 218, 169)
+	case upAfterimage, upTimeEcho, upReverseQi, upThunderCharge:
+		return ui.RGB(143, 222, 229)
+	case upCutWave, upBladeQuake:
+		return ui.RGB(255, 206, 120)
+	case upUltSpark, upEmberField:
+		return ui.RGB(255, 172, 112)
+	case upPierceCrit, upStarSplash:
+		return ui.RGB(255, 172, 168)
 	default:
 		return uiLamp
 	}
@@ -389,6 +397,71 @@ func drawRuneGlyph(pt *ui.Painter, cx, cy, size float64, kind upgradeKind, col u
 		}, 4, col)
 		line(-0.06, 0.05, 0.06, 0.05, 3.5, cream)
 		line(0, -0.01, 0, 0.11, 3.5, cream)
+
+	// Batch 3A mechanic rune emblems (all distinct line-art silhouettes).
+	case upAfterimage:
+		arc(0.26, 0.4, 5.8, 3.2, col.Alpha(0.65))
+		pt.StrokePolyline([][2]float32{
+			{float32(cx), float32(cy - 0.26*s)}, {float32(cx + 0.16*s), float32(cy)},
+			{float32(cx), float32(cy + 0.26*s)}, {float32(cx - 0.16*s), float32(cy)}, {float32(cx), float32(cy - 0.26*s)},
+		}, 3.5, col)
+		dot(0, 0, 0.07, cream)
+		dot(0.24, 0.24, 0.045, cream)
+	case upTimeEcho:
+		arc(0.27, 0, 2*math.Pi, 3, col)
+		arc(0.15, 0, 2*math.Pi, 3, cream)
+		line(-0.10, -0.08, -0.03, 0, 3, col)
+		line(0.10, -0.08, 0.03, 0, 3, col)
+		line(-0.10, 0.08, -0.03, 0, 3, col)
+		line(0.10, 0.08, 0.03, 0, 3, col)
+	case upReverseQi:
+		arc(0.26, -2.6, 0.6, 4, col)
+		arc(0.16, 0.4, 3.6, 3.5, cream)
+		line(0.20, -0.17, 0.29, -0.05, 3.5, cream)
+		line(0.12, -0.20, 0.29, -0.05, 3.5, cream)
+		dot(0, 0, 0.055, col)
+	case upCutWave:
+		line(-0.26, 0.22, 0.24, -0.24, 4.5, col)
+		line(-0.26, 0.04, 0.12, -0.26, 3, cream)
+		line(-0.04, 0.26, 0.28, -0.04, 3, cream)
+	case upBladeQuake:
+		arc(0.11, 0, 2*math.Pi, 3.5, cream)
+		arc(0.21, -2.7, -0.4, 3.2, col)
+		arc(0.21, 0.4, 2.7, 3.2, col)
+		arc(0.30, -2.4, -0.7, 2.8, col.Alpha(0.7))
+		arc(0.30, 0.7, 2.4, 2.8, col.Alpha(0.7))
+	case upUltSpark:
+		arc(0.27, -0.4, 4.2, 4, col)
+		line(0.23, -0.16, 0.28, -0.28, 3.5, col)
+		line(0.20, -0.24, 0.28, -0.28, 3.5, col)
+		dot(0, 0, 0.10, cream)
+	case upEmberField:
+		arc(0.29, 0, 2*math.Pi, 2.8, col.Alpha(0.65))
+		arc(0.17, 0, 2*math.Pi, 3.5, col)
+		dot(0, 0.02, 0.08, cream)
+		line(-0.05, -0.12, 0, -0.22, 3, cream)
+	case upPierceCrit:
+		line(0, -0.30, 0, 0.30, 3.5, col)
+		line(-0.20, -0.10, 0.20, -0.10, 3.5, cream)
+		pt.StrokePolyline([][2]float32{
+			{float32(cx - 0.26*s), float32(cy + 0.18*s)}, {float32(cx - 0.20*s), float32(cy + 0.28*s)}, {float32(cx - 0.12*s), float32(cy + 0.18*s)},
+		}, 3, col)
+		pt.StrokePolyline([][2]float32{
+			{float32(cx + 0.12*s), float32(cy + 0.18*s)}, {float32(cx + 0.20*s), float32(cy + 0.28*s)}, {float32(cx + 0.26*s), float32(cy + 0.18*s)},
+		}, 3, col)
+	case upStarSplash:
+		dot(0, 0, 0.085, cream)
+		for i := range 6 {
+			a := float64(i) * math.Pi / 3
+			dot(math.Cos(a)*0.25, math.Sin(a)*0.25, 0.045, col)
+			line(math.Cos(a)*0.12, math.Sin(a)*0.12, math.Cos(a)*0.19, math.Sin(a)*0.19, 2.5, col)
+		}
+	case upThunderCharge:
+		pt.StrokePolyline([][2]float32{
+			{float32(cx + 0.08*s), float32(cy - 0.30*s)}, {float32(cx - 0.14*s), float32(cy + 0.02*s)},
+			{float32(cx + 0.02*s), float32(cy + 0.02*s)}, {float32(cx - 0.08*s), float32(cy + 0.30*s)},
+			{float32(cx + 0.16*s), float32(cy - 0.04*s)}, {float32(cx), float32(cy - 0.04*s)},
+		}, 4, col)
 	default:
 		arc(0.26, 0, 2*math.Pi, 3.5, col)
 		dot(0, 0, 0.07, cream)

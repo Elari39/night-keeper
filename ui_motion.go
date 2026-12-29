@@ -76,6 +76,10 @@ const (
 	targetSetupRuneGridOpen
 	targetRuneGridClose
 	targetRuneGridPick
+	// Batch 3A draft reroll and rune overview pagination targets.
+	targetUpgradeReroll
+	targetRuneGridPrev
+	targetRuneGridNext
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

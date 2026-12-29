@@ -84,15 +84,16 @@ type enemy struct {
 	slowDur      float64
 	slowStrength float64
 
-	phase      int
-	dir        vec
-	targetPos  vec // locked hazard/landing position captured at windup start
-	chargeHit  bool
-	ringOffset float64 // angle offset fixed when actRingWindup starts
-	fanCD      float64
-	chargeCD   float64
-	ringCD     float64
-	summonCD   float64
+	phase            int
+	lastUltSparkCast int // last ultCastSeq that refunded energy via 续焰 on this enemy
+	dir              vec
+	targetPos        vec // locked hazard/landing position captured at windup start
+	chargeHit        bool
+	ringOffset       float64 // angle offset fixed when actRingWindup starts
+	fanCD            float64
+	chargeCD         float64
+	ringCD           float64
+	summonCD         float64
 
 	knockDir  vec
 	knockLeft float64

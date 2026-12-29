@@ -458,18 +458,19 @@ func TestLayoutTextAndChipBudgets(t *testing.T) {
 			}
 		}
 
-		// Full 14-rune stress fit in each overlay's allocated chip band.
+		// Full max-level rune stress fit in each overlay's allocated chip band
+		// (uses the exact fitChipFlowMetrics compaction used by drawing).
 		levels := [upgradeCount]int{}
 		for i := range levels {
-			levels[i] = 2
+			levels[i] = maxUpgradeLevel
 		}
 		items := leveledChipItems(levels)
 		if len(items) != int(upgradeCount) {
 			t.Fatalf("chip items count = %d, want all %d runes", len(items), upgradeCount)
 		}
 		chipBottom := func(topY, botY, maxW float64) float64 {
-			_, _, rows := runeChipGrid(pt, items, 14, maxW)
-			blockH := float64(rows)*28 + float64(rows-1)*6
+			m := fitChipFlowMetrics(pt, items, 14, 28, 6, maxW, botY-topY)
+			blockH := chipFlowBlockH(m)
 			return topY + math.Max(0, (botY-topY-blockH)/2) + blockH
 		}
 		scBottom := chipBottom(414, 510, 746)

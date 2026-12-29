@@ -59,6 +59,7 @@ type nightGame struct {
 	settingsOpen          bool
 	settingsReturnToPause bool
 	runeGridOpen          bool
+	runeGridPage          int
 
 	// First-run non-blocking tutorial state (pure view progress + Settings flag).
 	tutorialActive     bool
@@ -501,6 +502,10 @@ func (g *nightGame) Update(in *game.Input) {
 				choice = 1
 			case in.Pressed(ui.Key3):
 				choice = 2
+			case in.Pressed(ui.KeyR):
+				// Handled locally; keep choice < 0 so we never also pick a card.
+				choice = -2
+				g.doRerollDraft()
 			case n > 0 && (in.Pressed(ui.KeyLeft) || in.Pressed(ui.KeyA)):
 				if g.upgradeFocus < 0 {
 					g.upgradeFocus = n - 1
@@ -525,7 +530,7 @@ func (g *nightGame) Update(in *game.Input) {
 			if choice >= 0 {
 				w.ChooseUpgrade(choice)
 				g.aim = aimKeyboard
-			} else if leftClick && g.hasPointer {
+			} else if choice == -1 && leftClick && g.hasPointer {
 				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
 		case stateVictory:

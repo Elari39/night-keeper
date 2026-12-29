@@ -60,8 +60,8 @@ func TestUpgradePreviewUsesDerivedStats(t *testing.T) {
 	if !strings.Contains(pEdge, "1.40") {
 		t.Fatalf("upEdge preview should reflect hero passive (1.12*1.25^2=1.75 at lv1->2? at lv1->2 cur=1.40): %s", pEdge)
 	}
-	// At Lv1 青栀 edge: cur = 1.12*1.25 = 1.40, next = 1.12*1.5625 = 1.75.
-	if pEdge != "主武伤害 ×1.40 → ×1.75" {
+	// At Lv1 青栀 edge: cur = 1.12*1.25 = 1.40, next = 1.12*1.45 = 1.624 -> ×1.62.
+	if pEdge != "主武伤害 ×1.40 → ×1.62" {
 		t.Fatalf("unexpected upEdge preview: %q", pEdge)
 	}
 	// upSlow at Lv1 -> Lv2 reflects real duration/strength (5s/53% -> 6s/61%).

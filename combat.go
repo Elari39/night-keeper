@@ -140,6 +140,9 @@ func (w *world) stepPlayer(in stepInput, dt float64) {
 		p.dashInvuln = s.qteWindow
 		p.dashTrailTimer = 0
 		p.dashSpent = false
+		if w.loadout.hero == heroFeiyue {
+			w.mech.feiyueEmpowerT = feiyueEmpowerDuration
+		}
 		w.cancelPlayerAttack(p)
 		w.addTrail(p.pos, p.dashDir)
 		w.addSparks(p.pos, p.dashDir.scale(-1), fxCyan, 5, 230, 0.65, 17)
@@ -216,6 +219,11 @@ func (w *world) startAttack(dir vec) {
 	p.attackFired = false
 	p.comboTimer = 0
 	if w.currentWeaponClass() == classSword {
+		// Snapshot dynamic melee buffs once per swing so multi-step active
+		// windows apply one consistent multiplier to every target in arc.
+		w.mech.swingMul, w.mech.swingForceCrit = w.consumePrimaryBuffs()
+		w.mech.swingCuts = 0
+		w.mech.swingWaveFired = false
 		def := w.scaledSlashDef(p.comboIndex)
 		p.attackStep = p.comboIndex
 		count := len(slashDefs)
@@ -267,11 +275,11 @@ func (w *world) firePrimary(dir vec) {
 	origin := p.pos.add(dir.scale(playerRadius + 10))
 	switch w.loadout.weapon {
 	case weaponBow:
-		dmg := w.rollDamage(11, s.primaryDamageMul)
-		crit := w.lastRollCrit
+		shotMul, forceCrit := w.consumePrimaryBuffs()
+		dmg, crit := w.rollPrimaryDamage(11, s.primaryDamageMul*shotMul, forceCrit)
 		w.addFriendlyProjectile(projectile{
 			pos: origin, vel: dir.scale(760), radius: 8 * scale,
-			damage: dmg, crit: crit,
+			damage: dmg, crit: crit, primary: true,
 			life: 0.82 * s.primaryRangeMul, shape: projArrow,
 			knock: 10, stun: 0.05, gainEnergy: true,
 			// Light homing: gentle curve within a shorter lock range so the
@@ -281,11 +289,11 @@ func (w *world) firePrimary(dir vec) {
 		w.addDirectedParticles(origin, dir, fxCyan, 3, 130, 0.4, 2)
 		w.events = append(w.events, evBow)
 	case weaponCrossbow:
-		dmg := w.rollDamage(30, s.primaryDamageMul)
-		crit := w.lastRollCrit
+		shotMul, forceCrit := w.consumePrimaryBuffs()
+		dmg, crit := w.rollPrimaryDamage(30, s.primaryDamageMul*shotMul, forceCrit)
 		w.addFriendlyProjectile(projectile{
 			pos: origin, vel: dir.scale(680), radius: 11 * scale,
-			damage: dmg, crit: crit,
+			damage: dmg, crit: crit, primary: true,
 			life: 1.0 * s.primaryRangeMul, shape: projBolt, pierce: 2,
 			knock: 70, stun: 0.20, interrupt: true, gainEnergy: true,
 		})
@@ -293,11 +301,11 @@ func (w *world) firePrimary(dir vec) {
 		w.addKick(dir.scale(-1), 2.0)
 		w.events = append(w.events, evCrossbow)
 	case weaponStaff:
-		dmg := w.rollDamage(18, s.primaryDamageMul)
-		crit := w.lastRollCrit
+		shotMul, forceCrit := w.consumePrimaryBuffs()
+		dmg, crit := w.rollPrimaryDamage(18, s.primaryDamageMul*shotMul, forceCrit)
 		w.addFriendlyProjectile(projectile{
 			pos: origin, vel: dir.scale(360), radius: 18 * scale,
-			damage: dmg, crit: crit,
+			damage: dmg, crit: crit, primary: true,
 			life: 1.8 * s.primaryRangeMul, shape: projOrb,
 			knock: 30, stun: 0.15, gainEnergy: true,
 			homing: true, turnRate: 2.8,
@@ -315,11 +323,11 @@ func (w *world) firePrimary(dir vec) {
 		if active >= 2 {
 			return
 		}
-		dmg := w.rollDamage(12, s.primaryDamageMul)
-		crit := w.lastRollCrit
+		shotMul, forceCrit := w.consumePrimaryBuffs()
+		dmg, crit := w.rollPrimaryDamage(12, s.primaryDamageMul*shotMul, forceCrit)
 		w.addFriendlyProjectile(projectile{
 			pos: origin, vel: dir.scale(520), radius: 24 * scale,
-			damage: dmg, crit: crit,
+			damage: dmg, crit: crit, primary: true,
 			life: 2.2, shape: projChakram, pierce: -1,
 			knock: 20, stun: 0.08, gainEnergy: true,
 			outTimer: 0.42 * s.primaryRangeMul,
@@ -336,8 +344,13 @@ func (w *world) resolveSlash() {
 	reach := def.reach * s.primaryRangeMul
 	halfArc := math.Min(math.Pi, def.halfArc*(1+0.35*(s.primaryRangeMul-1)))
 	cosHalf := math.Cos(halfArc)
-	dmg := w.rollDamage(float64(def.damage), s.primaryDamageMul)
-	crit := w.lastRollCrit
+	swingMul := w.mech.swingMul
+	if swingMul <= 0 {
+		swingMul = 1
+	}
+	dmg, crit := w.rollPrimaryDamage(float64(def.damage), s.primaryDamageMul*swingMul, w.mech.swingForceCrit)
+	pierceLv := w.levels[upPierceCrit]
+	bypass := crit && pierceLv > 0
 	knock := def.knock
 	stun := def.stun
 	if w.loadout.weapon == weaponGreatsword && p.attackStep == 1 {
@@ -365,7 +378,11 @@ func (w *world) resolveSlash() {
 		hitAny = true
 		dir := aimAt(p.pos, e.pos, p.attackDir)
 		center := e.pos
-		w.hitEnemyWithFeedback(e, dmg, dir, knock, stun, def.interrupt, true, hitFeedback{crit: crit})
+		tdmg := dmg
+		if pierceLv > 0 && e.hp*2 > e.maxHP {
+			tdmg = max(1, int(math.Round(float64(tdmg)*pierceCritHighHPMul(pierceLv))))
+		}
+		w.hitEnemyWithFeedback(e, tdmg, dir, knock, stun, def.interrupt, true, hitFeedback{crit: crit, primary: true, bypassGuard: bypass})
 		if def.heavy {
 			w.addImpact(center, dir, true, fxGold)
 			w.addSparks(center, dir, fxGold, 6, 500, 0.95, 25)
@@ -394,6 +411,8 @@ func (w *world) resolveSlash() {
 				cut = true
 				hitAny = true
 				w.gainEnergy(energyPerCut)
+				w.recordBladeCut()
+				w.mech.swingCuts++
 				w.events = append(w.events, evCut)
 				cutDir := d.norm()
 				w.addDirectedParticles(pr.pos, cutDir, fxCyan, 4, 150, 0.9, 3)
@@ -408,6 +427,13 @@ func (w *world) resolveSlash() {
 	}
 	clear(w.projectiles[n:])
 	w.projectiles = w.projectiles[:n]
+
+	// 剑澜 queues one sword wave into mech.pendingShots after w.projectiles has
+	// been compacted (and queueing never touches w.projectiles anyway).
+	if w.mech.swingCuts > 0 && !w.mech.swingWaveFired && w.levels[upCutWave] > 0 {
+		w.mech.swingWaveFired = true
+		w.queueCutWave(w.levels[upCutWave])
+	}
 
 	if hitAny {
 		if def.heavy {
@@ -437,6 +463,18 @@ func (w *world) tryUltimate(dir vec) {
 	s := w.stats()
 	class := w.currentWeaponClass()
 
+	// Tag every hit of this ultimate with a monotonically increasing serial so
+	// 续焰 refunds energy at most once per enemy per cast within a fixed budget.
+	w.ultCastSeq++
+	if w.ultCastSeq <= 0 {
+		w.ultCastSeq = 1
+	}
+	castID := w.ultCastSeq
+	w.mech.ultRefundLeft = 0
+	if ul := levelIndex4(w.levels[upUltSpark]); ul > 0 {
+		w.mech.ultRefundLeft = ultRefundBudgetTable[ul]
+	}
+
 	switch class {
 	case classSword:
 		radius := 210 * s.ultSizeMul
@@ -458,7 +496,7 @@ func (w *world) tryUltimate(dir vec) {
 			hitAny = true
 			hitDir := aimAt(p.pos, e.pos, vec{1, 0})
 			center := e.pos
-			w.hitEnemyWithFeedback(e, dmg, hitDir, knock, 0.8, true, false, hitFeedback{crit: crit})
+			w.hitEnemyWithFeedback(e, dmg, hitDir, knock, 0.8, true, false, hitFeedback{crit: crit, ultCast: castID})
 			w.addImpact(center, hitDir, true, fxGold)
 			w.addSparks(center, hitDir, fxCream, 6, 540, 0.95, 26)
 			w.addEmbers(center, fxGold, 4, 105, 3.4)
@@ -506,7 +544,7 @@ func (w *world) tryUltimate(dir vec) {
 		crit := w.lastRollCrit
 		w.addFriendlyProjectile(projectile{
 			pos: origin, vel: dir.scale(930), radius: radius * s.ultSizeMul,
-			damage: dmg, crit: crit,
+			damage: dmg, crit: crit, ultCast: castID,
 			life: 1.15, shape: projSunArrow, pierce: -1, cutBudget: sunArrowCutBudget,
 			knock: knock, stun: 0.5, interrupt: true,
 		})
@@ -528,7 +566,7 @@ func (w *world) tryUltimate(dir vec) {
 			origin := p.pos.add(v.scale(playerRadius + 12))
 			w.addFriendlyProjectile(projectile{
 				pos: origin, vel: v.scale(340), radius: 14 * s.ultSizeMul,
-				damage: dmg, crit: crit, life: 1.25 * math.Sqrt(s.ultSizeMul), shape: projStar,
+				damage: dmg, crit: crit, ultCast: castID, life: 1.25 * math.Sqrt(s.ultSizeMul), shape: projStar,
 				pierce: -1, knock: 90, stun: 0.20, interrupt: false,
 			})
 		}
@@ -541,6 +579,10 @@ func (w *world) tryUltimate(dir vec) {
 		w.shake = max(w.shake, 12)
 		w.beginHitstop(3)
 		w.events = append(w.events, evBurst)
+	}
+	// 温灯 leaves a burning lantern field on a successful ultimate cast.
+	if lv := levelIndex4(w.levels[upEmberField]); lv > 0 {
+		w.addEmberField(p.pos, emberFieldBaseRadius*s.ultSizeMul, lv)
 	}
 	w.cancelPlayerAttack(p)
 }

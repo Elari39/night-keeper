@@ -191,13 +191,31 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 	label(pt, cx, 34, ui.Span{Text: fmt.Sprintf("%s · 阵线已清", stageDefs[w.stage].label), Size: 14, Weight: 700, Color: cGold, LetterSpacing: 2, Font: fontSans})
 	labelShadow(pt, cx, 56, ui.Span{Text: "择一枚灯印，继续夜行", Size: 38, Weight: 800, Color: uiPaper, LetterSpacing: 3, Font: fontSerif})
 	label(pt, cx, 118, ui.Span{
-		Text: "按 1–3 直接选印，←/→（A/D）选牌后 Enter 确认，或点击牌面", Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans,
+		Text: "按 1–3 直接选印，←/→（A/D）选牌后 Enter 确认，或点击牌面 · R 重骰", Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	})
 	healPill := boxRect{x: 420, y: 148, w: 440, h: 34}
 	drawPanel(pt, healPill, 17, panelGlass, uiJade, 0)
 	labelMid(pt, 640, 165, ui.Span{
 		Text: fmt.Sprintf("灯命已回复 30%%   ·   当前灯命 %d / %d", w.player.hp, w.player.maxHP), Size: 15, Weight: 600, Color: uiJade, Font: fontSans,
 	})
+
+	// Reroll button on the right of the heal pill (no overlap with cards below).
+	rr := upgradeRerollRect()
+	rt := uiTarget{kind: targetUpgradeReroll}
+	rhv, rpv := g.ui.hoverOf(rt)
+	rerollDisabled := w.freeRerolls <= 0 && w.rerollTokens <= 0
+	rerollLabel := "重骰已用完"
+	rerollKey := "R"
+	if w.freeRerolls > 0 {
+		rerollLabel = fmt.Sprintf("重骰·免费×%d", w.freeRerolls)
+	} else if w.rerollTokens > 0 {
+		rerollLabel = fmt.Sprintf("重骰·符×%d", w.rerollTokens)
+	}
+	rerollAccent := cGold
+	if rerollDisabled {
+		rerollAccent = uiPaperFade
+	}
+	drawSecondaryButton(pt, rr, rerollLabel, rerollKey, rhv, rpv, 0, rerollAccent)
 
 	cards := upgradeCardRects()
 	for i, card := range cards {
@@ -233,7 +251,7 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 				lvText = fmt.Sprintf("Lv.%d → Lv.%d", level, min(maxUpgradeLevel, level+1))
 			}
 			textLeftMid(pt, card.x+64, card.y+29, ui.Span{Text: lvText, Size: 14, Weight: 700, Color: cGoldSoft, Font: fontSans}, false)
-			// Two level pips: current rank filled, next rank outlined in spirit cyan.
+			// maxUpgradeLevel (3) level pips: current rank filled, next rank outlined in spirit cyan.
 			for pip := range maxUpgradeLevel {
 				px := card.x + 246 + float64(pip)*28
 				py := card.y + 26.0

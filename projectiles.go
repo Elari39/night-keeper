@@ -47,6 +47,13 @@ type projectile struct {
 	outTimer     float64
 	returning    bool
 	crit         bool
+	// primary marks direct main-weapon shots (not ultimates or rune procs), so
+	// on-crit / high-HP rune hooks only fire for real primary hits. noProc marks
+	// mechanic-generated shots that must never chain-proc or refund kill energy.
+	primary bool
+	noProc  bool
+	// ultCast tags ultimate hits with the cast serial for 续焰 (0 = non-ult).
+	ultCast int
 }
 
 // addFriendlyProjectile appends a friendly shot to the world's slice. It does
@@ -199,6 +206,18 @@ func (w *world) stepProjectiles(dt float64) {
 				w.addParticles(pr.pos, fxViolet, 4, 130, 3)
 			}
 		}
+		// 白露月护 can trigger inside hurtPlayer. Mark bullets in dead[] WITHOUT
+		// shrinking w.projectiles here so `pr` and `dead` indices stay valid.
+		if w.mech.bailuClearPending {
+			for j := range w.projectiles {
+				if !w.projectiles[j].friendly &&
+					w.projectiles[j].pos.sub(w.player.pos).len() <= bailuClearRadius+w.projectiles[j].radius {
+					dead[j] = true
+				}
+			}
+			w.mech.bailuClearPending = false
+			w.addShockwave(w.player.pos, bailuClearRadius, 0.4, fxCream)
+		}
 		if w.state != stateBattle {
 			break
 		}
@@ -248,9 +267,21 @@ func (w *world) resolveFriendlyProjectile(index int, dead []bool) {
 		dir := aimAt(w.player.pos, e.pos, pr.vel.norm())
 		center := e.pos
 		dmg := pr.damage
+		primary := pr.primary
+		if primary {
+			if lv := w.levels[upPierceCrit]; lv > 0 && e.hp*2 > e.maxHP {
+				dmg = max(1, int(math.Round(float64(dmg)*pierceCritHighHPMul(lv))))
+			}
+		}
 		splashRadius := pr.splashRadius
 		splashDamage := max(1, int(math.Round(float64(dmg)*pr.splashFrac)))
-		w.hitEnemyWithFeedback(e, dmg, dir, pr.knock, pr.stun, pr.interrupt, pr.gainEnergy, hitFeedback{crit: pr.crit})
+		w.hitEnemyWithFeedback(e, dmg, dir, pr.knock, pr.stun, pr.interrupt, pr.gainEnergy, hitFeedback{
+			crit:        pr.crit,
+			primary:     primary,
+			noProc:      pr.noProc,
+			bypassGuard: primary && pr.crit && w.levels[upPierceCrit] > 0,
+			ultCast:     pr.ultCast,
+		})
 		w.projectileImpactFX(pr.shape, center, dir)
 		if splashRadius > 0 {
 			for si := 0; si < len(w.enemies); si++ {

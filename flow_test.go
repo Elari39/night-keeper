@@ -583,19 +583,21 @@ func TestDerivedStats(t *testing.T) {
 	}
 
 	// 锋刃 multiplies primary damage; crits are off here so rollDamage is exact.
-	wantSlash := [][3]int{{12, 12, 20}, {15, 15, 25}, {19, 19, 31}}
+	// Explicit Lv.0..3 curve expectations (independent literals, not math.Pow).
+	wantEdgeMul := [4]float64{1.00, 1.25, 1.45, 1.62}
+	wantSlash := [][3]int{{12, 12, 20}, {15, 15, 25}, {17, 17, 29}, {19, 19, 32}}
 	for level := 0; level <= maxUpgradeLevel; level++ {
 		w.levels = [upgradeCount]int{}
 		w.levels[upEdge] = level
 		s := w.stats()
-		approx("upEdge damage mul", s.primaryDamageMul, math.Pow(1.25, float64(level)))
+		approx("upEdge damage mul", s.primaryDamageMul, wantEdgeMul[level])
 		for i, def := range slashDefs {
 			if got := w.rollDamage(float64(def.damage), s.primaryDamageMul); got != wantSlash[level][i] {
 				t.Errorf("slash level %d hit %d = %d, want %d", level, i, got, wantSlash[level][i])
 			}
 		}
 	}
-	wantGreatsword := [][2]int{{24, 32}, {30, 40}, {38, 50}}
+	wantGreatsword := [][2]int{{24, 32}, {30, 40}, {35, 46}, {39, 52}}
 	for level := 0; level <= maxUpgradeLevel; level++ {
 		w.levels = [upgradeCount]int{}
 		w.levels[upEdge] = level
@@ -607,46 +609,54 @@ func TestDerivedStats(t *testing.T) {
 	}
 
 	// 疾式 scales both melee swing windows and ranged attack intervals.
+	wantCadenceMul := [4]float64{1.00, 0.85, 0.74, 0.65}
 	for level := 0; level <= maxUpgradeLevel; level++ {
 		w.levels = [upgradeCount]int{}
 		w.levels[upCadence] = level
-		mul := math.Pow(0.85, float64(level))
+		mul := wantCadenceMul[level]
 		approx("upCadence mul", w.stats().primaryCadenceMul, mul)
 		def := w.scaledSlashDef(0)
 		approx("scaled slash duration", def.duration, 0.30*mul)
 		approx("scaled slash activeStart", def.activeStart, 0.05*mul)
 		approx("scaled slash activeEnd", def.activeEnd, 0.16*mul)
 	}
+	wantRangeMul := [4]float64{1.00, 1.15, 1.30, 1.45}
 	for level := 0; level <= maxUpgradeLevel; level++ {
 		w.levels = [upgradeCount]int{}
 		w.levels[upRange] = level
-		approx("upRange mul", w.stats().primaryRangeMul, math.Pow(1.15, float64(level)))
+		approx("upRange mul", w.stats().primaryRangeMul, wantRangeMul[level])
 		w.levels = [upgradeCount]int{}
 		w.levels[upCrit] = level
 		approx("upCrit chance", w.stats().critChance, 0.12*float64(level))
 	}
+	wantEnergyMul := [4]float64{1.10, 1.32, 1.496, 1.65}
+	wantEnergyHit := [4]int{8, 9, 10, 12}
 	for level := 0; level <= maxUpgradeLevel; level++ {
 		w.levels = [upgradeCount]int{}
 		w.levels[upEnergy] = level
-		approx("upEnergy mul", w.stats().energyMul, 1.10*math.Pow(1.20, float64(level)))
-		if got, want := gainedEnergy(w, energyPerEnemyHit), max(1, int(math.Round(float64(energyPerEnemyHit)*1.10*math.Pow(1.20, float64(level))))); got != want {
+		approx("upEnergy mul", w.stats().energyMul, wantEnergyMul[level])
+		if got, want := gainedEnergy(w, energyPerEnemyHit), wantEnergyHit[level]; got != want {
 			t.Errorf("energy per hit at level %d = %d, want %d", level, got, want)
 		}
 	}
-	wantBurst := []int{42, 53, 66}
-	wantRadius := []float64{210, 210 * 1.15, 210 * 1.15 * 1.15}
+	wantUltMul := [4]float64{1.00, 1.25, 1.45, 1.62}
+	wantBurst := []int{42, 53, 61, 68}
+	wantRadiusMul := [4]float64{1.00, 1.15, 1.30, 1.45}
 	for level := 0; level <= maxUpgradeLevel; level++ {
 		w.levels = [upgradeCount]int{}
 		w.levels[upUltDamage] = level
-		approx("upUltDamage mul", w.stats().ultDamageMul, math.Pow(1.25, float64(level)))
+		approx("upUltDamage mul", w.stats().ultDamageMul, wantUltMul[level])
 		if got := w.burstDamage(); got != wantBurst[level] {
 			t.Errorf("ultimate damage level %d = %d, want %d", level, got, wantBurst[level])
 		}
 		w.levels = [upgradeCount]int{}
 		w.levels[upUltSize] = level
-		approx("upUltSize mul", w.stats().ultSizeMul, math.Pow(1.15, float64(level)))
-		approx("ultimate radius", w.burstRadius(), wantRadius[level])
+		approx("upUltSize mul", w.stats().ultSizeMul, wantRadiusMul[level])
+		approx("ultimate radius", w.burstRadius(), 210*wantRadiusMul[level])
 	}
+	wantArmorMul := [4]float64{1.00, 0.88, 0.78, 0.70}
+	wantDashMul := [4]float64{1.00, 0.82, 0.69, 0.59}
+	wantMoveMul := [4]float64{1.00, 1.10, 1.18, 1.25}
 	for level := 0; level <= maxUpgradeLevel; level++ {
 		w.levels = [upgradeCount]int{}
 		w.levels[upHealth] = level
@@ -655,14 +665,14 @@ func TestDerivedStats(t *testing.T) {
 		}
 		w.levels = [upgradeCount]int{}
 		w.levels[upArmor] = level
-		approx("upArmor mul", w.stats().damageTakenMul, math.Pow(0.88, float64(level)))
+		approx("upArmor mul", w.stats().damageTakenMul, wantArmorMul[level])
 		w.levels = [upgradeCount]int{}
 		w.levels[upDash] = level
-		approx("upDash mul", w.stats().dashCDMul, math.Pow(0.82, float64(level)))
-		approx("dash cooldown", w.dashCooldown(), baseDashCooldown*math.Pow(0.82, float64(level)))
+		approx("upDash mul", w.stats().dashCDMul, wantDashMul[level])
+		approx("dash cooldown", w.dashCooldown(), baseDashCooldown*wantDashMul[level])
 		w.levels = [upgradeCount]int{}
 		w.levels[upMove] = level
-		approx("upMove mul", w.stats().moveMul, math.Pow(1.10, float64(level)))
+		approx("upMove mul", w.stats().moveMul, wantMoveMul[level])
 		w.levels = [upgradeCount]int{}
 		w.levels[upSlow] = level
 		s := w.stats()
@@ -679,12 +689,17 @@ func TestDerivedStats(t *testing.T) {
 		}
 	}
 
-	// Every rune must move at least one derived stat.
+	// Every numeric rune (IDs < upAfterimage) moves a derived combatStat; mechanic
+	// runes act via rune_mech.go hooks and must provide a non-empty preview.
 	for kind := range upgradeKind(upgradeCount) {
 		w.levels = [upgradeCount]int{}
 		w.levels[kind] = 1
-		if w.stats() == base {
-			t.Errorf("rune %d (%s) changed no derived stat", kind, upgradeDefs[kind].name)
+		if kind < upAfterimage {
+			if w.stats() == base {
+				t.Errorf("numeric rune %d (%s) changed no derived stat", kind, upgradeDefs[kind].name)
+			}
+		} else if pv := w.upgradePreview(kind); pv == "" || w.stats() != base {
+			t.Errorf("mechanic rune %d (%s) preview=%q statsChanged=%v", kind, upgradeDefs[kind].name, pv, w.stats() != base)
 		}
 	}
 }

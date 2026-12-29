@@ -7,17 +7,45 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Rune overview modal on the Setup screen: shows all 14 runes in a 5x3 grid
-// (15 slots for 14 runes) so players never blind-cycle 4 slots with arrows.
+// Rune overview modal on the Setup screen: shows all runes paginated at 15 per
+// page (5x3) so 24 runes never overflow, and players never blind-cycle slots.
+
+const runeGridPageSize = 15
+
+func runeGridPageCount() int {
+	total := int(upgradeCount)
+	if total <= 0 {
+		return 1
+	}
+	return (total + runeGridPageSize - 1) / runeGridPageSize
+}
+
+func (g *nightGame) turnRuneGridPage(dir int) {
+	pages := runeGridPageCount()
+	if pages <= 1 {
+		return
+	}
+	g.runeGridPage = ((g.runeGridPage+dir)%pages + pages) % pages
+	g.snd.uiClick(g.muted)
+}
 
 func (g *nightGame) targetAtRuneGrid(x, y float64) uiTarget {
 	inRect := func(r boxRect) bool { return r.contains(x, y) }
 	if inRect(runeGridCloseRect()) {
 		return uiTarget{kind: targetRuneGridClose}
 	}
-	for idx := 0; idx < int(upgradeCount) && idx < 15; idx++ {
-		if inRect(runeGridItemRect(idx)) {
-			return uiTarget{kind: targetRuneGridPick, index: int16(idx)}
+	if runeGridPageCount() > 1 {
+		if inRect(runeGridPrevRect()) {
+			return uiTarget{kind: targetRuneGridPrev}
+		}
+		if inRect(runeGridNextRect()) {
+			return uiTarget{kind: targetRuneGridNext}
+		}
+	}
+	start, end := pagedBounds(int(upgradeCount), g.runeGridPage, runeGridPageSize)
+	for slot := 0; slot < end-start; slot++ {
+		if inRect(runeGridItemRect(slot)) {
+			return uiTarget{kind: targetRuneGridPick, index: int16(start + slot)}
 		}
 	}
 	return uiTarget{}
@@ -73,6 +101,10 @@ func (g *nightGame) updateRuneGridInput(in *game.Input, focused bool, leftClick 
 		g.setupSlot = 2
 	case in.Pressed(ui.Key4):
 		g.setupSlot = 3
+	case in.Pressed(ui.KeyLeft), in.Pressed(ui.KeyA):
+		g.turnRuneGridPage(-1)
+	case in.Pressed(ui.KeyRight), in.Pressed(ui.KeyD):
+		g.turnRuneGridPage(1)
 	}
 	if leftClick && g.hasPointer {
 		g.dispatchTarget(clickedTarget)
@@ -87,8 +119,9 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 	glow(pt, panel.x+panel.w/2, panel.y+24, 300, cGold, 0.08)
 
 	textLeft(pt, 166, 62, ui.Span{Text: "灯印总览 · 直选四印", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 3, Font: fontSerif}, true)
-	textLeft(pt, 166, 106, ui.Span{
-		Text: fmt.Sprintf("点击卡片填入当前选中的第 %d 槽（若已携带则自动互换位置，绝不重复）", g.setupSlot+1),
+	pages := runeGridPageCount()
+	textLeftMid(pt, 166, 124, ui.Span{
+		Text: fmt.Sprintf("点击卡片填入当前选中的第 %d 槽（已携带自动互换） · 共 %d 枚灯印分 %d 页", g.setupSlot+1, upgradeCount, pages),
 		Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	}, false)
 
@@ -96,10 +129,11 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 	chv, chp := g.ui.hoverOf(ch)
 	drawSecondaryButton(pt, runeGridCloseRect(), "完成", "Esc", chv, chp, 0, cGold)
 
-	for idx := 0; idx < int(upgradeCount); idx++ {
+	start, end := pagedBounds(int(upgradeCount), g.runeGridPage, runeGridPageSize)
+	for slot, idx := 0, start; idx < end; slot, idx = slot+1, idx+1 {
 		kind := upgradeKind(idx)
 		def := upgradeDefs[kind]
-		r := runeGridItemRect(idx)
+		r := runeGridItemRect(slot)
 		acc := runeTone(kind)
 		carriedIn := -1
 		for s, sk := range w.loadout.skills {
@@ -137,8 +171,16 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 		}
 	}
 
-	labelMid(pt, 640, 618, ui.Span{
-		Text: "快捷键：1–4 选目标槽 · Esc / G / Enter 或点击「完成」返回整备 · 四枚开局灯印必须互不重复",
+	if pages > 1 {
+		g.drawRecordsPageButton(pt, runeGridPrevRect(), "‹", uiTarget{kind: targetRuneGridPrev})
+		g.drawRecordsPageButton(pt, runeGridNextRect(), "›", uiTarget{kind: targetRuneGridNext})
+		labelMid(pt, 640, 607, ui.Span{
+			Text: fmt.Sprintf("%d / %d", min(g.runeGridPage+1, pages), pages), Size: 14, Weight: 700, Color: cGold, Font: fontSans,
+		})
+	}
+
+	labelMid(pt, 640, 652, ui.Span{
+		Text: "←/→（A/D）翻页 · 1–4 选目标槽 · Esc / G / Enter 或「完成」返回整备 · 四枚开局灯印互不重复",
 		Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
 	})
 }

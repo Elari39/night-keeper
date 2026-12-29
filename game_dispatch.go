@@ -163,6 +163,7 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		}
 	case targetSetupRuneGridOpen:
 		if w.state == stateSetup && !g.settingsOpen && !g.recordsOpen {
+			g.runeGridPage = 0
 			g.runeGridOpen = true
 			g.snd.uiClick(g.muted)
 		}
@@ -170,6 +171,14 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		if g.runeGridOpen {
 			g.runeGridOpen = false
 			g.snd.uiClick(g.muted)
+		}
+	case targetRuneGridPrev:
+		if g.runeGridOpen {
+			g.turnRuneGridPage(-1)
+		}
+	case targetRuneGridNext:
+		if g.runeGridOpen {
+			g.turnRuneGridPage(1)
 		}
 	case targetRuneGridPick:
 		g.pickRuneFromGrid(int(t.index))
@@ -195,6 +204,8 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 			w.ChooseUpgrade(idx)
 			g.aim = aimKeyboard
 		}
+	case targetUpgradeReroll:
+		g.doRerollDraft()
 	case targetVictoryPrimary:
 		if w.state == stateVictory {
 			w.ReturnToSetup()
@@ -215,4 +226,23 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 			g.abandonRunToTitle()
 		}
 	}
+}
+
+// doRerollDraft handles button or R-key reroll on the draft screen, showing
+// clear feedback on success or when no reroll charges remain.
+func (g *nightGame) doRerollDraft() {
+	w := g.w
+	if w.state != stateUpgrade {
+		return
+	}
+	if w.RerollDraft() {
+		g.upgradeFocus = -1
+		g.noticeText = "灯印已重骰 · 剩余次数见右上角按钮"
+		g.noticeUntil = g.steps + 150
+		g.snd.uiClick(g.muted)
+		return
+	}
+	g.noticeText = "本次选印的重骰次数已用完（辉灯精英可掉落重骰符）"
+	g.noticeUntil = g.steps + 150
+	g.snd.uiClick(g.muted)
 }

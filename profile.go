@@ -21,6 +21,11 @@ const profileVersion = 2
 // swiftVictorySeconds is the target time for the "疾风守夜" achievement.
 const swiftVictorySeconds = 6 * 60
 
+// runeMasterLevel is the rune level required by the "灯印满盈" achievement.
+// It is intentionally decoupled from maxUpgradeLevel so raising the rune cap
+// to Lv.3 never makes an existing Lv.2 achievement harder or unearned.
+const runeMasterLevel = 2
+
 // profileSettings stores presentation/audio preferences that survive restarts.
 // All fields are comparable value types (fixed array Binds) so profileSettings
 // remains comparable with ==. Binds stores ui.Key uint16 codes as ints (0 = use
@@ -111,7 +116,7 @@ type profileStats struct {
 	TotalSeconds   float64 `json:"totalSeconds"`
 	NoHitStages    int     `json:"noHitStages"`
 	WinsAfterRetry int     `json:"winsAfterRetry"` // victories after at least one real defeat (manual R restarts do not count)
-	MaxedRune      bool    `json:"maxedRune"`      // any run raised a rune to maxUpgradeLevel
+	MaxedRune      bool    `json:"maxedRune"`      // any run raised a rune to runeMasterLevel (Lv.2), never cleared
 	Defeats        int     `json:"defeats"`        // times the keeper actually reached stateDefeat (omitted in v1 saves -> 0)
 }
 
@@ -705,7 +710,7 @@ func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
 		if o.Seconds > 0 && !math.IsNaN(o.Seconds) && !math.IsInf(o.Seconds, 0) {
 			st.TotalSeconds += o.Seconds
 		}
-		if o.MaxLevel >= maxUpgradeLevel {
+		if o.MaxLevel >= runeMasterLevel {
 			st.MaxedRune = true
 		}
 		if o.Victory {

@@ -673,12 +673,61 @@ func TestRenderSnapshots(t *testing.T) {
 	w.stage = 2
 	w.state = stateVictory
 	for i := range w.levels {
-		w.levels[i] = 2
+		w.levels[i] = maxUpgradeLevel
 	}
 	w.kills = 142
 	w.runTime = 512.8
 	w.retries = 2
 	saveGameFrame(t, g, "victory_max_chips.png")
+
+	// Batch 3A review snapshots: Lv.3 mechanic rune draft + reroll button,
+	// rune overview page 2 (kinds 15..23), and live rune zone/badge visuals.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 1
+	w.state = stateUpgrade
+	w.draftCtx = draftAdvanceStage
+	w.freeRerolls = 1
+	w.rerollTokens = 1
+	w.levels[upPierceCrit] = 1
+	w.levels[upThunderCharge] = 1
+	w.choices = []upgradeKind{upThunderCharge, upPierceCrit, upEmberField}
+	g.upgradeFocus = 1
+	g.ui.settle(g.w)
+	g.upgradeFocus = 1
+	g.steps = 120
+	saveGameFrame(t, g, "upgrade_lv3_reroll.png")
+
+	g = newNightGame(art, false, 42)
+	g.w.EnterSetup()
+	g.dispatchTarget(uiTarget{kind: targetSetupRuneGridOpen})
+	g.dispatchTarget(uiTarget{kind: targetRuneGridNext})
+	g.ui.settle(g.w)
+	g.steps = 60
+	saveGameFrame(t, g, "rune_grid_page2.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.loadout.hero = heroQingzhi
+	w.BeginBattle()
+	w.levels[upEmberField] = 2
+	w.levels[upAfterimage] = 2
+	w.levels[upThunderCharge] = 2
+	w.mech.thunderStacks = 2
+	w.mech.qingzhiStacks = 3
+	w.mech.qingzhiTimer = 3.0
+	w.addEmberField(w.player.pos.add(vec{-60, 30}), 160, 2)
+	w.addAfterimage(w.player.pos.add(vec{150, -40}), 2)
+	w.queueXingliBolt()
+	w.queueXingliBolt()
+	w.flushPendingShots()
+	for i := 0; i < 24; i++ {
+		w.Step(stepInput{})
+	}
+	g.ui.settle(g.w)
+	saveGameFrame(t, g, "battle_mech_zones.png")
 
 	// Batch 1B telegraph previews: locked-direction boss fan windup and the
 	// fixed-ray phase-two ring windup, rendered from production draw code.

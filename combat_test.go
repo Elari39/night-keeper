@@ -179,7 +179,7 @@ func TestDashIFramesDistanceAndCooldown(t *testing.T) {
 	w2 := combatWorld(0)
 	w2.levels[upDash] = maxUpgradeLevel
 	w2.Step(stepInput{dashPressed: true})
-	if want := baseDashCooldown * math.Pow(0.82, float64(maxUpgradeLevel)); math.Abs(w2.player.dashCooldown-want) > 1e-9 {
+	if want := baseDashCooldown * 0.59; math.Abs(w2.player.dashCooldown-want) > 1e-9 {
 		t.Fatalf("upgraded dash cooldown = %v, want %v", w2.player.dashCooldown, want)
 	}
 }

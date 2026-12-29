@@ -39,9 +39,16 @@ func TestDefaultLoadoutIsValidAndCoversDefinitions(t *testing.T) {
 		t.Errorf("default runes should not include advanced runes: %v", l.skills)
 	}
 
-	if heroCount != 4 || weaponCount != 6 || upgradeCount != 14 || setupSlotCount != 4 || maxUpgradeLevel != 2 {
+	if heroCount != 4 || weaponCount != 6 || upgradeCount != 24 || setupSlotCount != 4 || maxUpgradeLevel != 3 {
 		t.Fatalf("definition counts changed: heroes=%d weapons=%d runes=%d slots=%d maxLevel=%d",
 			heroCount, weaponCount, upgradeCount, setupSlotCount, maxUpgradeLevel)
+	}
+	// Legacy rune IDs 0..13 must never shift (saved loadouts persist int IDs).
+	legacyIDs := []upgradeKind{upEdge, upCadence, upRange, upCrit, upEnergy, upUltDamage, upUltSize, upHealth, upArmor, upDash, upMove, upSlow, upQte, upLeech}
+	for i, k := range legacyIDs {
+		if int(k) != i {
+			t.Fatalf("legacy rune %d moved to ID %d", i, k)
+		}
 	}
 	for i := range int(upgradeCount) {
 		def := upgradeDefs[i]

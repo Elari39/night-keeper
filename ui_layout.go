@@ -130,10 +130,18 @@ func setupRuneGridBtnRect() boxRect { return boxRect{x: 1126, y: 102, w: 110, h:
 func runeGridPanelRect() boxRect    { return boxRect{x: 130, y: 46, w: 1020, h: 628} }
 func runeGridCloseRect() boxRect    { return boxRect{x: 950, y: 62, w: 164, h: 42} }
 
-func runeGridItemRect(idx int) boxRect {
-	col, row := idx%5, idx/5
+// runeGridItemRect returns the card rect for a PAGE-LOCAL slot (0..14).
+func runeGridItemRect(slot int) boxRect {
+	col, row := slot%5, slot/5
 	return boxRect{x: 166 + float64(col)*194, y: 158 + float64(row)*146, w: 182, h: 130}
 }
+
+func runeGridPrevRect() boxRect { return boxRect{x: 166, y: 590, w: 128, h: 34} }
+func runeGridNextRect() boxRect { return boxRect{x: 986, y: 590, w: 128, h: 34} }
+
+// upgradeRerollRect sits right of the heal pill (which ends at x=860) and well
+// above the upgrade cards (top y=238).
+func upgradeRerollRect() boxRect { return boxRect{x: 900, y: 146, w: 284, h: 36} }
 
 func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 	inRect := func(r boxRect) bool { return r.contains(x, y) }
@@ -237,6 +245,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 			return uiTarget{kind: targetStageClearCTA}
 		}
 	case stateUpgrade:
+		if inRect(upgradeRerollRect()) {
+			return uiTarget{kind: targetUpgradeReroll}
+		}
 		for i, r := range upgradeCardRects() {
 			if i < len(w.choices) && inRect(r) {
 				return uiTarget{kind: targetUpgradeCard, index: int16(i)}

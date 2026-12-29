@@ -339,27 +339,110 @@ func startingChipItems(skills []upgradeKind) []runeChipItem {
 	return items
 }
 
-// runeChipGrid reports chip width, columns and rows for items within maxW.
-func runeChipGrid(pt *ui.Painter, items []runeChipItem, size float32, maxW float64) (chipW float64, cols, rows int) {
-	if len(items) == 0 {
-		return 0, 0, 0
+// chipFlowMetrics carries every horizontal and vertical dimension of a rune
+// chip block so measurement and drawing always share one source of truth.
+type chipFlowMetrics struct {
+	size                              float32
+	chipH, chipW, gapX, gapY          float64
+	iconW, leftPad, rightPad, iconGap float64
+	cols, rows                        int
+}
+
+func defaultChipFlowMetrics(size float32, chipH, gapY float64) chipFlowMetrics {
+	return chipFlowMetrics{
+		size: size, chipH: chipH, gapY: gapY, gapX: 10,
+		iconW: 20, leftPad: 10, rightPad: 12, iconGap: 6,
 	}
-	const iconW, leftPad, rightPad, iconGap, gapX = 20.0, 10.0, 12.0, 6.0, 10.0
-	maxText := 24.0
+}
+
+func measureChipFlowGrid(pt *ui.Painter, items []runeChipItem, m *chipFlowMetrics, maxW float64) {
+	if len(items) == 0 {
+		m.cols, m.rows, m.chipW = 0, 0, 0
+		return
+	}
+	maxText := 20.0
 	for _, it := range items {
-		w, _ := pt.MeasureText(0, ui.Span{Text: it.text, Size: size, Weight: 600, Font: fontSans})
+		w, _ := pt.MeasureText(0, ui.Span{Text: it.text, Size: m.size, Weight: 600, Font: fontSans})
 		if float64(w) > maxText {
 			maxText = float64(w)
 		}
 	}
-	chipW = math.Ceil(leftPad + iconW + iconGap + maxText + rightPad)
-	chipW = math.Min(chipW, maxW)
-	cols = int(math.Floor((maxW + gapX) / (chipW + gapX)))
-	if cols < 1 {
-		cols = 1
+	m.chipW = math.Ceil(m.leftPad + m.iconW + m.iconGap + maxText + m.rightPad)
+	m.chipW = math.Min(m.chipW, maxW)
+	m.cols = int(math.Floor((maxW + m.gapX) / (m.chipW + m.gapX)))
+	if m.cols < 1 {
+		m.cols = 1
 	}
-	rows = (len(items) + cols - 1) / cols
-	return chipW, cols, rows
+	m.rows = (len(items) + m.cols - 1) / m.cols
+}
+
+func chipFlowBlockH(m chipFlowMetrics) float64 {
+	if m.rows <= 0 {
+		return 0
+	}
+	return float64(m.rows)*m.chipH + float64(m.rows-1)*m.gapY
+}
+
+// fitChipFlowMetrics picks default chip metrics when the natural block fits
+// inside bandH, and otherwise steps down through compact tiers until the whole
+// block fits inside bandH (up to 24 runes in the settlement bands).
+func fitChipFlowMetrics(pt *ui.Painter, items []runeChipItem, size float32, chipH, gapY, maxW, bandH float64) chipFlowMetrics {
+	m := defaultChipFlowMetrics(size, chipH, gapY)
+	measureChipFlowGrid(pt, items, &m, maxW)
+	if len(items) == 0 || bandH >= math.MaxFloat64/2 || chipFlowBlockH(m) <= bandH {
+		return m
+	}
+	compactTiers := [...]chipFlowMetrics{
+		{size: 12.5, chipH: 24, gapY: 5, gapX: 8, iconW: 17, leftPad: 8, rightPad: 9, iconGap: 5},
+		{size: 11.5, chipH: 20, gapY: 4, gapX: 6, iconW: 14, leftPad: 6, rightPad: 6, iconGap: 4},
+		{size: 10.5, chipH: 18, gapY: 3, gapX: 5, iconW: 12, leftPad: 5, rightPad: 5, iconGap: 3},
+	}
+	for _, t := range compactTiers {
+		measureChipFlowGrid(pt, items, &t, maxW)
+		if chipFlowBlockH(t) <= bandH {
+			return t
+		}
+	}
+	return m
+}
+
+// runeChipGrid reports chip width, columns and rows for items within maxW using
+// the natural (uncompressed) chip metrics for the given font size.
+func runeChipGrid(pt *ui.Painter, items []runeChipItem, size float32, maxW float64) (chipW float64, cols, rows int) {
+	m := defaultChipFlowMetrics(size, 28, 6)
+	measureChipFlowGrid(pt, items, &m, maxW)
+	return m.chipW, m.cols, m.rows
+}
+
+func drawRuneChipFlowWithMetrics(pt *ui.Painter, cx, y float64, items []runeChipItem, m chipFlowMetrics) float64 {
+	for r := 0; r < m.rows; r++ {
+		start := r * m.cols
+		end := min(start+m.cols, len(items))
+		n := end - start
+		rowW := float64(n)*m.chipW + float64(n-1)*m.gapX
+		x := cx - rowW/2
+		ry := y + float64(r)*(m.chipH+m.gapY)
+		radius := float32(math.Min(8, m.chipH*0.3))
+		for i := start; i < end; i++ {
+			it := items[i]
+			acc := runeTone(it.kind)
+			card := boxRect{x: x, y: ry, w: m.chipW, h: m.chipH}
+			rr := ur(card.x, card.y, card.w, card.h)
+			pt.Fill(rr, ui.RGBA(10, 17, 35, 0.90), radius)
+			pt.Stroke(rr, acc.Alpha(0.32), radius, 1)
+
+			icx := card.x + m.leftPad + m.iconW/2
+			icy := card.y + card.h/2
+			fillCircle(pt, icx, icy, m.iconW/2, acc.Alpha(0.10))
+			drawRuneGlyph(pt, icx, icy, m.chipH*0.78, it.kind, acc)
+
+			textLeftMid(pt, card.x+m.leftPad+m.iconW+m.iconGap, icy, ui.Span{
+				Text: it.text, Size: m.size, Weight: 600, Color: uiPaper, Font: fontSans,
+			}, false)
+			x += m.chipW + m.gapX
+		}
+	}
+	return y + chipFlowBlockH(m)
 }
 
 // drawRuneChipFlow lays out all items in centered wrapping rows without
@@ -371,52 +454,20 @@ func drawRuneChipFlow(pt *ui.Painter, cx, y, maxW float64, items []runeChipItem,
 		}
 		return y + 20
 	}
-	chipW, cols, rows := runeChipGrid(pt, items, size, maxW)
-	return drawRuneChipFlowMeasured(pt, cx, y, items, size, chipH, gapY, chipW, cols, rows)
-}
-
-func drawRuneChipFlowMeasured(pt *ui.Painter, cx, y float64, items []runeChipItem, size float32, chipH, gapY, chipW float64, cols, rows int) float64 {
-	const leftPad, iconW, iconGap, gapX = 10.0, 20.0, 6.0, 10.0
-	for r := 0; r < rows; r++ {
-		start := r * cols
-		end := min(start+cols, len(items))
-		n := end - start
-		rowW := float64(n)*chipW + float64(n-1)*gapX
-		x := cx - rowW/2
-		ry := y + float64(r)*(chipH+gapY)
-		radius := float32(math.Min(8, chipH*0.3))
-		for i := start; i < end; i++ {
-			it := items[i]
-			acc := runeTone(it.kind)
-			card := boxRect{x: x, y: ry, w: chipW, h: chipH}
-			rr := ur(card.x, card.y, card.w, card.h)
-			pt.Fill(rr, ui.RGBA(10, 17, 35, 0.90), radius)
-			pt.Stroke(rr, acc.Alpha(0.32), radius, 1)
-
-			icx := card.x + leftPad + iconW/2
-			icy := card.y + card.h/2
-			fillCircle(pt, icx, icy, iconW/2, acc.Alpha(0.10))
-			drawRuneGlyph(pt, icx, icy, chipH*0.78, it.kind, acc)
-
-			textLeftMid(pt, card.x+leftPad+iconW+iconGap, icy, ui.Span{
-				Text: it.text, Size: size, Weight: 600, Color: uiPaper, Font: fontSans,
-			}, false)
-			x += chipW + gapX
-		}
-	}
-	return y + float64(rows)*chipH + float64(rows-1)*gapY
+	m := fitChipFlowMetrics(pt, items, size, chipH, gapY, maxW, math.MaxFloat64)
+	return drawRuneChipFlowWithMetrics(pt, cx, y, items, m)
 }
 
 // drawRuneChipFlowInBand vertically centers the chip block inside [topY, bottomY]
-// while never overflowing below the natural block bottom, and returns bottom y.
+// and compacts metrics when needed so the block never overflows past bottomY.
 func drawRuneChipFlowInBand(pt *ui.Painter, cx, topY, bottomY, maxW float64, items []runeChipItem, size float32, chipH, gapY float64, emptyHint string) float64 {
 	if len(items) == 0 {
 		return drawRuneChipFlow(pt, cx, topY+math.Max(0, (bottomY-topY-20)/2), maxW, items, size, chipH, gapY, emptyHint)
 	}
-	chipW, cols, rows := runeChipGrid(pt, items, size, maxW)
-	blockH := float64(rows)*chipH + float64(rows-1)*gapY
+	m := fitChipFlowMetrics(pt, items, size, chipH, gapY, maxW, math.Max(0, bottomY-topY))
+	blockH := chipFlowBlockH(m)
 	startY := topY + math.Max(0, (bottomY-topY-blockH)/2)
-	return drawRuneChipFlowMeasured(pt, cx, startY, items, size, chipH, gapY, chipW, cols, rows)
+	return drawRuneChipFlowWithMetrics(pt, cx, startY, items, m)
 }
 
 // runeCardNote returns only supplementary mechanics not already stated by
@@ -433,6 +484,26 @@ func runeCardNote(kind upgradeKind) string {
 		return "射程、弧长与弹体同步"
 	case upQte:
 		return "闪步无敌时间同步增加"
+	case upAfterimage:
+		return "1.2 秒后爆破 · 不返能"
+	case upTimeEcho:
+		return "刷新不削弱已有迟滞"
+	case upReverseQi:
+		return "回能受灯能上限约束"
+	case upCutWave:
+		return "仅近战斩弹触发 · 每次一道"
+	case upBladeQuake:
+		return "震波不暴击、不返能"
+	case upUltSpark:
+		return "同一敌人每次施放仅回一次"
+	case upEmberField:
+		return "持续 4 秒 · 最多同存 3 个"
+	case upPierceCrit:
+		return "护灯免伤阶段仍不可伤"
+	case upStarSplash:
+		return "星火不会二次触发溅星"
+	case upThunderCharge:
+		return "每次挥斩或发射消耗全部蓄锐"
 	default:
 		return ""
 	}

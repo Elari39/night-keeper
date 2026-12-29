@@ -267,6 +267,22 @@ type world struct {
 	levels   [upgradeCount]int
 	draftCtx draftContext
 
+	// draftFocus biases the rune draft toward the starting loadout's dominant
+	// tag (with a guaranteed focus card). Reroll charges are per-draft / per-run
+	// and deliberately live outside mech so clearBattlefield never wipes them.
+	draftFocus        runeTag
+	freeRerolls       int
+	rerollTokens      int
+	rerollDropsEarned int
+
+	// ultCastSeq increments on every successful ultimate cast and tags ult
+	// hits for 续焰 (never reset by clearBattlefield while enemies also clear).
+	ultCastSeq int
+
+	// mech holds dynamic rune/hero mechanic state (fixed-size arrays, no heap
+	// growth) reset per stage attempt in clearBattlefield. Never part of stats().
+	mech runeMechState
+
 	runTime        float64
 	stageTime      float64
 	kills          int
@@ -386,6 +402,9 @@ func (w *world) clearBattlefield() {
 	w.burstDenyFX = 0
 	w.healPopupAcc = 0
 	w.healPopupT = 0
+	// Transient rune/hero mechanic zones, timers, stacks and deferred shots
+	// never carry across stages, retries or wave transitions that clear the field.
+	w.mech = runeMechState{swingMul: 1}
 }
 
 // resetRun clears every trace of the previous run, including rune levels.
@@ -410,6 +429,11 @@ func (w *world) resetRun() {
 	w.stageSummaries = nil
 	w.paused = false
 	w.draftCtx = draftContextNone
+	w.draftFocus = draftFocusTag(w.loadout.skills)
+	w.freeRerolls = 0
+	w.rerollTokens = 0
+	w.rerollDropsEarned = 0
+	w.ultCastSeq = 0
 	w.nextEnemyID = 0
 	w.nextProjID = 0
 	w.resetRNGStreams()
@@ -611,24 +635,6 @@ func (w *world) startWave(index int) {
 	w.showBanner(waveLabel(wd, index), 1.6)
 }
 
-// pickUpgrades draws up to three distinct runes that are not yet at max level
-// from all runes in the game. Starting runes enter a run at level 1, so the
-// first draft can either upgrade one of them to level 2 or grant a new rune.
-func (w *world) pickUpgrades() []upgradeKind {
-	perm := w.draftRng.Perm(int(upgradeCount))
-	out := make([]upgradeKind, 0, 3)
-	for _, i := range perm {
-		kind := upgradeKind(i)
-		if w.levels[kind] < maxUpgradeLevel {
-			out = append(out, kind)
-			if len(out) == 3 {
-				break
-			}
-		}
-	}
-	return out
-}
-
 func (w *world) ChooseUpgrade(choice int) {
 	if w.state != stateUpgrade || choice < 0 || choice >= len(w.choices) {
 		return
@@ -713,6 +719,7 @@ func (w *world) ContinueStageClear() {
 		w.advanceStage()
 		return
 	}
+	w.freeRerolls = 1
 	w.draftCtx = draftAdvanceStage
 	w.paused = false
 	w.state = stateUpgrade
@@ -735,6 +742,9 @@ func (w *world) gainEnergy(n int) {
 	if before < energyMax && p.energy >= energyMax {
 		w.events = append(w.events, evReady)
 	}
+	// 星璃 tracks NET energy actually added (clamped meter overflow never counts)
+	// and only queues star bolts into fixed mech.pendingShots (never w.projectiles).
+	w.onHeroNetEnergyGained(p.energy - before)
 }
 
 // addKick applies a short directional camera nudge along a blow.
@@ -822,12 +832,26 @@ func (w *world) Step(in stepInput) bool {
 	if w.state != stateBattle {
 		return false
 	}
+	// Bailu moon-shield clear triggered by body contact or hazard (not bullets):
+	// safe to compact w.projectiles here because no projectile loop is running.
+	if w.mech.bailuClearPending {
+		w.applyBailuClearCompact()
+	}
 	if w.noEnemiesLeft() {
 		clear(w.projectiles)
 		w.projectiles = w.projectiles[:0]
+		w.mech.pendingShotN = 0
 	}
 	w.stepProjectiles(dt)
 	if w.state != stateBattle {
+		return false
+	}
+	// Mechanic timers/AoEs advance and deferred shots flush ONLY after
+	// stepProjectiles has finished all loops and slice compaction.
+	w.stepMech(dt)
+	w.flushPendingShots()
+	if w.bossDefeated {
+		w.finishStage()
 		return false
 	}
 	w.stepFX(dt)
@@ -865,6 +889,7 @@ func (w *world) progress() {
 		w.waveBreak = 1.0
 		clear(w.projectiles)
 		w.projectiles = w.projectiles[:0]
+		w.mech.pendingShotN = 0
 		w.showBanner("妖气又起…", 1.0)
 		return
 	}
@@ -891,10 +916,16 @@ func (w *world) wardenGuarding(e *enemy) bool {
 	return enemySpecFor(e.kind).hasGuard && e.stun <= 0 && e.guardBreak <= 0
 }
 
-// hitFeedback carries presentation-only hit flavour (currently whether the
-// damage roll was a critical). It never changes damage, knockback or RNG use.
+// hitFeedback carries hit provenance and guard rules for rune/hero mechanics:
+// crit drives popup style; primary/noProc gate on-hit procs and kill energy;
+// bypassGuard pierces frontal warden guard (never actPhaseShift immunity);
+// ultCast tags the originating ultimate cast serial for 续焰.
 type hitFeedback struct {
-	crit bool
+	crit        bool
+	primary     bool
+	noProc      bool
+	bypassGuard bool
+	ultCast     int
 }
 
 func (w *world) hitEnemy(e *enemy, dmg int, dir vec, knock, stun float64, interrupt, gainHitEnergy bool) {
@@ -918,7 +949,7 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 		return
 	}
 	blocked := false
-	if w.wardenGuarding(e) {
+	if !feedback.bypassGuard && w.wardenGuarding(e) {
 		// e.dir is the warden's guarded front. A frontal hit is cut to 35%.
 		if w.player.pos.sub(e.pos).norm().dot(e.dir) > 0.35 {
 			dmg = max(1, int(math.Ceil(float64(dmg)*0.35)))
@@ -930,6 +961,25 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 	e.flash = max(e.flash, 0.15)
 	if gainHitEnergy {
 		w.gainEnergy(energyPerEnemyHit)
+	}
+	if feedback.ultCast > 0 {
+		// 续焰: each enemy refunds at most once per ultimate cast, bounded by
+		// the per-cast nominal budget. gainEnergy never touches w.projectiles.
+		if w.mech.ultRefundLeft >= ultRefundPerEnemy && w.levels[upUltSpark] > 0 && e.lastUltSparkCast != feedback.ultCast {
+			e.lastUltSparkCast = feedback.ultCast
+			w.mech.ultRefundLeft -= ultRefundPerEnemy
+			w.gainEnergy(ultRefundPerEnemy)
+		}
+	}
+	if feedback.primary && feedback.crit && !feedback.noProc {
+		if w.loadout.hero == heroQingzhi {
+			w.mech.qingzhiStacks = min(qingzhiMaxStacks, w.mech.qingzhiStacks+1)
+			w.mech.qingzhiTimer = qingzhiStackTimer
+		}
+		if lv := levelIndex4(w.levels[upStarSplash]); lv > 0 {
+			// Queued into fixed mech.pendingShots with noProc=true: never chains.
+			w.queueStarSplash(e.pos, lv)
+		}
 	}
 	col := popGold
 	sparkCol := fxGold
@@ -954,7 +1004,7 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 	w.events = append(w.events, evHit)
 
 	if e.hp <= 0 {
-		w.killEnemy(e)
+		w.killEnemyWithOptions(e, feedback.noProc)
 		return
 	}
 
@@ -983,23 +1033,33 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 }
 
 func (w *world) killEnemy(e *enemy) {
+	w.killEnemyWithOptions(e, false)
+}
+
+func (w *world) killEnemyWithOptions(e *enemy, noProc bool) {
+	wasSlowed := e.slowT > 0
+	deathPos := e.pos
 	e.hp = 0
 	w.kills++
 	w.stageKills++
-	if heal := w.stats().killHeal; heal > 0 {
-		// Aggregate 回春 healing into one periodic "+N" popup instead of one
-		// per kill, and never heal above maxHP silently.
-		missing := max(0, w.player.maxHP-w.player.hp)
-		actual := min(missing, heal)
-		if actual > 0 {
-			w.player.hp += actual
-			w.healPopupAcc += actual
-			if w.healPopupT <= 0 {
-				w.healPopupT = 0.5
+	if !noProc {
+		// Mechanic proc kills (noProc=true) never refund kill energy or trigger
+		// 回春 healing, preventing self-sustaining chain reactions.
+		if heal := w.stats().killHeal; heal > 0 {
+			// Aggregate 回春 healing into one periodic "+N" popup instead of one
+			// per kill, and never heal above maxHP silently.
+			missing := max(0, w.player.maxHP-w.player.hp)
+			actual := min(missing, heal)
+			if actual > 0 {
+				w.player.hp += actual
+				w.healPopupAcc += actual
+				if w.healPopupT <= 0 {
+					w.healPopupT = 0.5
+				}
 			}
 		}
+		w.gainEnergy(energyPerKill)
 	}
-	w.gainEnergy(energyPerKill)
 	w.events = append(w.events, evKill)
 	spec := enemySpecFor(e.kind)
 	col := spec.killFX
@@ -1030,6 +1090,11 @@ func (w *world) killEnemy(e *enemy) {
 			w.spawnPaperlets(e.pos)
 		}
 	}
+	// 余凝 spreads slow on death of slowed non-noProc targets. Uses local
+	// deathPos copy so any slice appends in spawnPaperlets cannot matter.
+	if !noProc && wasSlowed && w.levels[upTimeEcho] > 0 {
+		w.spreadTimeEcho(deathPos, e.id)
+	}
 }
 
 func (w *world) hurtPlayer(dmg int, src vec) bool {
@@ -1042,6 +1107,25 @@ func (w *world) hurtPlayer(dmg int, src vec) bool {
 	}
 	dmg = max(1, int(math.Round(float64(dmg)*w.stats().damageTakenMul)))
 	p.hp = max(0, p.hp-dmg)
+	if p.hp <= 0 && w.loadout.hero == heroBailu && !w.mech.bailuUsed {
+		// 白露月护: once per stage attempt survive lethal damage at 1 HP with
+		// 1.2s invulnerability and clear nearby enemy bullets (no energy refund).
+		// Only set bailuClearPending here; never shrink w.projectiles inside
+		// hurtPlayer because callers (stepProjectiles) hold indices into it.
+		w.mech.bailuUsed = true
+		w.mech.bailuClearPending = true
+		p.hp = 1
+		p.invuln = bailuShieldInvuln
+		p.hurtFlash = 0.25
+		w.stageHits++
+		w.shake = max(w.shake, 12)
+		w.addPopup(vec{p.pos.x, p.pos.y - 60}, "月护", popGold)
+		w.addParticles(p.pos, fxGold, 16, 240, 4)
+		w.addShockwave(p.pos, bailuClearRadius, 0.45, fxCream)
+		w.events = append(w.events, evQte)
+		w.beginHitstop(3)
+		return true
+	}
 	p.invuln = hurtInvuln
 	p.hurtFlash = 0.25
 	w.stageHits++

@@ -26,22 +26,22 @@ type heroDef struct {
 var heroDefs = [heroCount]heroDef{
 	{
 		name: "星璃", title: "蓝蝶提灯人", trait: "聚灯",
-		desc:      "靛蓝短发，月冠提灯与星纹披风。\n被动：灯能获取 +10%。",
+		desc:      "外观：月冠提灯与星纹披风。\n被动：灯能+10%；净获40灯能发射星芒。",
 		energyMul: 1.10, moveMul: 1, dashMul: 1, damageTakenMul: 1, primaryDmgMul: 1, primaryCadenceMul: 1,
 	},
 	{
 		name: "绯月", title: "赤羽夜行者", trait: "疾行",
-		desc:      "黑发红瞳，赤围巾短刃与轻甲。\n被动：移速 +12%，闪步冷却 -15%。",
+		desc:      "被动：移速+12%、闪步冷却-15%；\n闪步后2.2秒内下次主武强化必暴。",
 		energyMul: 1, moveMul: 1.12, dashMul: 0.85, damageTakenMul: 1, primaryDmgMul: 1, primaryCadenceMul: 1,
 	},
 	{
 		name: "白露", title: "守月灯官", trait: "守月",
-		desc:       "银发金冠，月白长衣与青灰斗篷。\n被动：生命 +20，承伤 -10%。",
+		desc:       "被动：生命+20、承伤-10%；\n每关一次月护：致命伤留1血并清弹。",
 		maxHPBonus: 20, energyMul: 1, moveMul: 1, dashMul: 1, damageTakenMul: 0.90, primaryDmgMul: 1, primaryCadenceMul: 1,
 	},
 	{
 		name: "青栀", title: "青灯术士", trait: "锐意",
-		desc:      "墨绿盘发，白花发饰与星仪法球。\n被动：主武伤害 +12%，出手间隔 -8%。",
+		desc:      "被动：主武+12%、间隔-8%；\n主武暴击叠锐意增伤（至多3层）。",
 		energyMul: 1, moveMul: 1, dashMul: 1, damageTakenMul: 1, primaryDmgMul: 1.12, primaryCadenceMul: 0.92,
 	},
 }
@@ -150,11 +150,23 @@ const (
 	upSlow
 	upQte
 	upLeech
+	// Batch 3A mechanic runes appended after upLeech so saved rune IDs 0..13
+	// never shift. Always insert new runes above upgradeCount.
+	upAfterimage
+	upTimeEcho
+	upReverseQi
+	upCutWave
+	upBladeQuake
+	upUltSpark
+	upEmberField
+	upPierceCrit
+	upStarSplash
+	upThunderCharge
 	upgradeCount
 )
 
 const (
-	maxUpgradeLevel = 2
+	maxUpgradeLevel = 3
 	baseMaxHP       = 100
 	energyMax       = 100
 )
@@ -167,21 +179,67 @@ type upgradeDef struct {
 
 // upgradeDefs is indexed by upgradeKind. Every rune works for all three
 // weapon classes; combatStats() turns the levels into concrete numbers.
+// short strings are budget-checked at 14px in 144px (setup slot) and at 18px
+// in 296px (upgrade card), and wrap to at most 2 lines in the 5x3 rune grid.
 var upgradeDefs = [upgradeCount]upgradeDef{
-	upEdge:      {name: "锋刃", short: "主武伤害 +25%", desc: "主武伤害 ×1.25 / 级\n每级乘算"},
-	upCadence:   {name: "疾式", short: "主武出手间隔 -15%", desc: "主武出手/连射间隔 ×0.85 / 级"},
-	upRange:     {name: "广域", short: "主武范围 +15%", desc: "主武范围 +15% / 级\n射程、弧长与弹体同步"},
+	upEdge:      {name: "锋刃", short: "主武伤害 +25%~62%", desc: "Lv.1~3：×1.25 / ×1.45 / ×1.62\n逐级提升主武伤害"},
+	upCadence:   {name: "疾式", short: "主武出手间隔 -15%~35%", desc: "主武出手/连射间隔 Lv.1~3\n分别为 ×0.85 / ×0.74 / ×0.65"},
+	upRange:     {name: "广域", short: "主武范围 +15%~45%", desc: "Lv.1~3 范围：+15% / +30% / +45%\n射程、弧长与弹体同步"},
 	upCrit:      {name: "会心", short: "暴击率 +12%", desc: "暴击率 +12% / 级\n暴击伤害为 1.5 倍"},
-	upEnergy:    {name: "聚灯", short: "灯能获取 +20%", desc: "灯能获取 +20% / 级\n命中、击杀均可充能"},
-	upUltDamage: {name: "灯煌", short: "绝技伤害 +25%", desc: "当前职业绝技伤害 ×1.25 / 级"},
-	upUltSize:   {name: "燎原", short: "绝技体积 +15%", desc: "绝技范围与弹体体积\n+15% / 级"},
+	upEnergy:    {name: "聚灯", short: "灯能获取 +20%~50%", desc: "Lv.1~3 回能：+20% / +36% / +50%\n命中、击杀均可充能"},
+	upUltDamage: {name: "灯煌", short: "绝技伤害 +25%~62%", desc: "当前职业绝技伤害 Lv.1~3\n分别为 ×1.25 / ×1.45 / ×1.62"},
+	upUltSize:   {name: "燎原", short: "绝技体积 +15%~45%", desc: "绝技范围与弹体体积 Lv.1~3\n分别为 +15% / +30% / +45%"},
 	upHealth:    {name: "铁骨", short: "生命上限 +25", desc: "最大生命 +25 / 级\n并立刻回复 25 生命"},
-	upArmor:     {name: "守夜", short: "承受伤害 -12%", desc: "受到伤害 ×0.88 / 级"},
-	upDash:      {name: "轻羽", short: "闪步冷却 -18%", desc: "闪步冷却 ×0.82 / 级"},
-	upMove:      {name: "踏影", short: "移动速度 +10%", desc: "移动速度 ×1.10 / 级"},
+	upArmor:     {name: "守夜", short: "承受伤害 -12%~30%", desc: "受到伤害 Lv.1~3\n分别为 ×0.88 / ×0.78 / ×0.70"},
+	upDash:      {name: "轻羽", short: "闪步冷却 -18%~41%", desc: "闪步冷却 Lv.1~3\n分别为 ×0.82 / ×0.69 / ×0.59"},
+	upMove:      {name: "踏影", short: "移动速度 +10%~25%", desc: "移动速度 Lv.1~3\n分别为 ×1.10 / ×1.18 / ×1.25"},
 	upSlow:      {name: "凝时", short: "迟滞更强更久", desc: "迟滞时长 +1 秒 / 级\n减速幅度 +8 个百分点 / 级"},
 	upQte:       {name: "灵犀", short: "完美闪避窗口 +0.03 秒", desc: "完美闪避窗口与闪步无敌\n各 +0.03 秒 / 级"},
 	upLeech:     {name: "回春", short: "击杀回复生命", desc: "每次击杀回复 3 / 级生命"},
+
+	upAfterimage:    {name: "残灯", short: "QTE残影延时爆破", desc: "完美闪避原地留下残灯，1.2 秒后爆破\n造成范围伤害（不返能、不连锁触发）"},
+	upTimeEcho:      {name: "余凝", short: "迟滞敌死亡扩散减速", desc: "处于迟滞的敌人死亡时扩散迟滞\n给予周围敌人部分持续时间的减速"},
+	upReverseQi:     {name: "回汐", short: "QTE减闪步CD回能", desc: "完美闪避减少闪步剩余冷却并回复灯能\n冷却最低减至 0，灯能受上限约束"},
+	upCutWave:       {name: "剑澜", short: "斩弹发出剑气", desc: "近战挥斩每斩到敌弹，额外发出一道剑气\n每次挥斩最多一道，剑气清弹不返能"},
+	upBladeQuake:    {name: "震锋", short: "累计斩弹触发震波", desc: "近战累计斩弹达到次数后触发震波\n对周围敌人造成伤害（不返能）"},
+	upUltSpark:      {name: "续焰", short: "绝技命中回能", desc: "每次绝技命中不同敌人回复少量灯能\n同一敌人每次施放仅回一次，总量有上限"},
+	upEmberField:    {name: "温灯", short: "绝技留下灼灯领域", desc: "释放绝技留下持续 4 秒的灼灯领域\n每 0.5 秒灼烧范围内敌人，最多同存 3 个"},
+	upPierceCrit:    {name: "破影", short: "高血增伤·暴击破盾", desc: "主武对生命高于一半的敌人增伤\n主武暴击无视正面格挡（护灯免伤仍生效）"},
+	upStarSplash:    {name: "溅星", short: "主武暴击散星火", desc: "主武暴击时向四周散射微星火\n微星火不返能，也不会再次触发溅星"},
+	upThunderCharge: {name: "惊霆", short: "QTE蓄锐下次必暴", desc: "完美闪避叠加蓄锐（层数上限随等级提升）\n下次主武消耗全部蓄锐：必暴且每层增伤"},
+}
+
+// runeCurveValue returns the explicit level 0..maxUpgradeLevel multiplier for
+// multiplicative runes (Lv.3 values are tuned rather than compounding forever).
+func runeCurveValue(kind upgradeKind, lv int) float64 {
+	if lv < 0 {
+		lv = 0
+	}
+	if lv > maxUpgradeLevel {
+		lv = maxUpgradeLevel
+	}
+	switch kind {
+	case upEdge:
+		return [4]float64{1.00, 1.25, 1.45, 1.62}[lv]
+	case upCadence:
+		return [4]float64{1.00, 0.85, 0.74, 0.65}[lv]
+	case upRange:
+		return [4]float64{1.00, 1.15, 1.30, 1.45}[lv]
+	case upEnergy:
+		return [4]float64{1.00, 1.20, 1.36, 1.50}[lv]
+	case upUltDamage:
+		return [4]float64{1.00, 1.25, 1.45, 1.62}[lv]
+	case upUltSize:
+		return [4]float64{1.00, 1.15, 1.30, 1.45}[lv]
+	case upArmor:
+		return [4]float64{1.00, 0.88, 0.78, 0.70}[lv]
+	case upDash:
+		return [4]float64{1.00, 0.82, 0.69, 0.59}[lv]
+	case upMove:
+		return [4]float64{1.00, 1.10, 1.18, 1.25}[lv]
+	default:
+		return 1
+	}
 }
 
 type loadout struct {
@@ -296,16 +354,16 @@ func computeStatsFor(hero heroKind, lvls [upgradeCount]int) combatStats {
 	}
 	levels := func(k upgradeKind) float64 { return float64(lvls[k]) }
 	s.maxHP += 25 * lvls[upHealth]
-	s.primaryDamageMul *= math.Pow(1.25, levels(upEdge))
-	s.primaryCadenceMul *= math.Pow(0.85, levels(upCadence))
-	s.primaryRangeMul *= math.Pow(1.15, levels(upRange))
+	s.primaryDamageMul *= runeCurveValue(upEdge, lvls[upEdge])
+	s.primaryCadenceMul *= runeCurveValue(upCadence, lvls[upCadence])
+	s.primaryRangeMul *= runeCurveValue(upRange, lvls[upRange])
 	s.critChance = math.Min(1, 0.12*levels(upCrit))
-	s.energyMul *= math.Pow(1.20, levels(upEnergy))
-	s.ultDamageMul *= math.Pow(1.25, levels(upUltDamage))
-	s.ultSizeMul *= math.Pow(1.15, levels(upUltSize))
-	s.damageTakenMul *= math.Pow(0.88, levels(upArmor))
-	s.dashCDMul *= math.Pow(0.82, levels(upDash))
-	s.moveMul *= math.Pow(1.10, levels(upMove))
+	s.energyMul *= runeCurveValue(upEnergy, lvls[upEnergy])
+	s.ultDamageMul *= runeCurveValue(upUltDamage, lvls[upUltDamage])
+	s.ultSizeMul *= runeCurveValue(upUltSize, lvls[upUltSize])
+	s.damageTakenMul *= runeCurveValue(upArmor, lvls[upArmor])
+	s.dashCDMul *= runeCurveValue(upDash, lvls[upDash])
+	s.moveMul *= runeCurveValue(upMove, lvls[upMove])
 	s.qteWindow += 0.03 * levels(upQte)
 	s.slowDuration += 1.0 * levels(upSlow)
 	s.slowStrength = math.Min(0.80, s.slowStrength+0.08*levels(upSlow))
