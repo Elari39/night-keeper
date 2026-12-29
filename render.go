@@ -280,6 +280,9 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	if g.talentsOpen {
 		g.drawTalentsScreen(pt)
 	}
+	if g.challengeOpen {
+		g.drawChallengeScreen(pt)
+	}
 	if g.settingsOpen {
 		g.drawSettingsScreen(pt)
 	}
@@ -532,6 +535,9 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 			if e.kind == kindXuanming {
 				fanWindup = xuanmingFanWindup
 			}
+			if e.windupDur > 0 {
+				fanWindup = e.windupDur
+			}
 			progress := clamp01(1 - e.actionTimer/fanWindup)
 			dirs := bossFanDirections(d, e.phase)
 			count := 5
@@ -563,7 +569,7 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 		if isBossKind(e.kind) && e.action == actRingWindup {
 			// Ten fixed rays matching e.ringOffset (no rotation during windup):
 			// clear gaps between rays are visible from the moment it starts.
-			progress := clamp01(1 - e.actionTimer/bossRingWindup)
+			progress := clamp01(1 - e.actionTimer/e.windupTotal(bossRingWindup))
 			outerR := e.radius + 104.0
 			strokeCircle(pt, e.pos.x, e.pos.y, outerR, 2.4, ui.RGBA(255, 146, 196, float32(0.48+0.24*progress)))
 			strokeCircle(pt, e.pos.x, e.pos.y, e.radius+12+(outerR-e.radius-12)*(1-progress), 1.8,
@@ -636,6 +642,9 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 			duration = crowWindup
 		}
 		end := e.pos.add(e.dir.scale(length))
+		if isBossKind(e.kind) && e.windupDur > 0 {
+			duration = e.windupDur
+		}
 		progress := clamp01(1 - e.actionTimer/duration)
 		perp := vec{-e.dir.y, e.dir.x}
 		seg(pt, float32(e.pos.x), float32(e.pos.y), float32(end.x), float32(end.y),

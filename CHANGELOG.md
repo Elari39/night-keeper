@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added（批次 4C：Ascension 进阶 A0–A5 与每日/自定义种子挑战，沿用 schema v4 不升版）
+
+- **Ascension A0–A5 表驱动进阶**：`challenge.go` 定义 `ascensionMods` 六行表（A1 敌血 +10%/屑 ×1.15；A2 敌血 +20%、弹速 +8%/屑 ×1.30；A3 敌血 +30%、弹速 +12%、精英额外 +20% 生命强化、闪避窗 -0.02s/屑 ×1.45；A4 敌血 +40%、弹速 +16%、精英强化、闪避窗 -0.03s/屑 ×1.60；A5 敌血 +50%、弹速 +20%、Boss 血 +20%、Boss 预警 ×0.9、闪避窗 -0.03s/屑 ×1.80）。通关当前最高解锁阶解锁下一阶（封顶 A5，`AscensionUnlocked`），各阶独立最佳时间与胜场持久化于 `Meta.AscensionBestTime`/`AscensionWins`（4B 已预置，无需升 schema），`LastAscension` 自动恢复上次所选难度。`qteWindow` 设 `minQteWindow = 0.18` 下限；Boss 各预警经 `bossWindupDuration(base, floor)` 缩放并设硬下限（冲锋 ≥0.70s、扇形 ≥0.40s、环弹 ≥0.45s、螺旋蓄力 ≥0.45s），`enemy.windupDur` 保证预警进度弧与实际计时一致，`qte.go` 未发射弹预测速度同步乘 `enemyShotSpeedMul()`。
+- **每日与自定义种子挑战（与进阶互斥，固定 A0 + 1 正 1 负词缀）**：`dailySeedCode(dateStr)` 以 `NK_DAILY_V1|` 前缀 FNV-1a 哈希低 40 位生成 8 位 Crockford Base32 码（不含易混字符）并经 `seedFromCode` 二次哈希作为本局种子；`pickDailyAffixes` 用独立局部 PCG 从 4 正（聚灵/轻身/破甲/厚灯）4 负（雾重/弹疾/灯涩/无援）中各抽 1 个且不扰动世界 RNG。自定义种子支持任意 `A–Z`/`0–9` 字符串规范化后哈希（留空默认 `NIGHT`），重设 `w.seed` 与四路 RNG 流实现**相同种子码 + 相同逐帧输入完全确定性重放**（900 帧位置/HP/能量/敌与弹坐标 `==` 精确相等单测）。每日首胜经 `Meta.DailyFirstWinDate` 原子去重 +6 灯屑；自定义不领每日奖；种子挑战均不刷新普通或进阶最佳时间（`Stats.BestTime` 仅 `runModeNormal` 刷新），只计 `Mastery` 场次/胜场并写入最近对局 `Mode`/`SeedText`。
+- **UI 与输入**：整备左栏空带新增入口按钮（`V` 键或点击），打开模态 `challengeOpen`（左列 6 阶解锁状态/最佳/胜场与下限保护说明，右列 3 模式卡实时预览词缀与每日首胜领取状态、种子码编辑框、随机/今日/清空工具按钮与确认返回/立即出发按钮）。种子编辑子焦点 `seedEditing` 支持 `A–Z`/`0–9`/`Backspace` 离散键输入（16 位上限）、`Enter` 提交、`Esc` 仅取消编辑；模态拦截 `A/D/G/B` 等整备快捷键并拦截 `M` 全局静音。开场页对非普通 A0 局显示当前模式/种子码/词缀提醒，胜利页显示首胜灯屑或新解锁进阶提示；顺带修正开场页硬编码「共三关」为动态关数、第 4 关首领目标文案改为玄冥灯主。
+- **测试与平衡验证**：在 `TestRenderSnapshots` 新增 5 张目检快照（整备入口、进阶弹窗、种子输入态、每日已领态与每日开场页）；`challenge_test.go` 含 900 帧确定性重放精确相等、QTE/Boss 预警下限、最佳时间隔离、每日首胜跨时区与磁盘持久化去重、模态键鼠契约与 Bot 平衡测试；标准 Bot 在 A1 实测 4/4 通关，A3/A5 帧级 Bot 可通关且耗时由 A0 约 127s 上升至约 133s/153s，16 组正负词缀组合 Bot 全部正常到达终局；全量非短测、`go build`、`go vet`、`-short -race`、字体 `--check`（881 字符 0 缺失）全绿。
+
 ### Added（批次 4B：灯录四页签 Hub、最近对局、24 组专精与夜行图鉴，schema v4）
 
 ### Fixed（构建修复）

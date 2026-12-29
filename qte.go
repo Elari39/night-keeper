@@ -228,7 +228,7 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 						count = 7
 					}
 					for i := 0; i < count; i++ {
-						end := origin.add(dirs[i].scale(175 * flightWindow))
+						end := origin.add(dirs[i].scale(175 * w.enemyShotSpeedMul() * flightWindow))
 						if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
 							note(tFire + t*flightWindow)
 						}
@@ -238,7 +238,7 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 						ang := e.ringOffset + float64(i)*2*math.Pi/10
 						v := vec{math.Cos(ang), math.Sin(ang)}
 						origin := e.pos.add(v.scale(e.radius * 0.5))
-						end := origin.add(v.scale(150 * flightWindow))
+						end := origin.add(v.scale(150 * w.enemyShotSpeedMul() * flightWindow))
 						if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
 							note(tFire + t*flightWindow)
 						}
@@ -248,7 +248,7 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 						ang := e.ringOffset + float64(i)*2*math.Pi/float64(xuanmingSpiralCount)
 						v := vec{math.Cos(ang), math.Sin(ang)}
 						origin := e.pos.add(v.scale(e.radius * 0.5))
-						end := origin.add(v.scale(xuanmingRingSpeed * flightWindow))
+						end := origin.add(v.scale(xuanmingRingSpeed * w.enemyShotSpeedMul() * flightWindow))
 						if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
 							note(tFire + t*flightWindow)
 						}
@@ -281,7 +281,7 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 			ang := e.spiralSecondAngle + float64(k)*2*math.Pi/float64(xuanmingSpiralCount)
 			v := vec{math.Cos(ang), math.Sin(ang)}
 			origin := e.pos.add(v.scale(e.radius * 0.5))
-			end := origin.add(v.scale(xuanmingRingSpeed * flightWindow))
+			end := origin.add(v.scale(xuanmingRingSpeed * w.enemyShotSpeedMul() * flightWindow))
 			if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
 				note(tFire + t*flightWindow)
 			}

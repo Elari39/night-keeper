@@ -144,6 +144,9 @@ func runeGridNextRect() boxRect { return boxRect{x: 986, y: 590, w: 128, h: 34} 
 func upgradeRerollRect() boxRect { return boxRect{x: 900, y: 146, w: 284, h: 36} }
 
 func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
+	if g.challengeOpen {
+		return g.targetAtChallenge(x, y)
+	}
 	inRect := func(r boxRect) bool { return r.contains(x, y) }
 	if g.talentsOpen {
 		return g.targetAtTalents(x, y)
@@ -175,6 +178,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 	case stateSetup:
 		if inRect(setupTalentsBtnRect()) {
 			return uiTarget{kind: targetTalentsOpen}
+		}
+		if inRect(setupChallengeBtnRect()) {
+			return uiTarget{kind: targetChallengeOpen}
 		}
 		if inRect(setupReducedRect()) {
 			return uiTarget{kind: targetSetupReduced}
@@ -353,6 +359,70 @@ func (g *nightGame) targetAtRecordsLogical(x, y float64) uiTarget {
 				return uiTarget{kind: targetCodexSelect, index: int16(start + slot)}
 			}
 		}
+	}
+	return uiTarget{}
+}
+
+// --- Batch 4C: Ascension & seed challenge layout rectangles ---
+
+func setupChallengeBtnRect() boxRect { return boxRect{x: 46, y: 501, w: 336, h: 30} }
+
+func challengePanelRect() boxRect { return boxRect{x: 130, y: 40, w: 1020, h: 640} }
+func challengeCloseRect() boxRect { return boxRect{x: 962, y: 58, w: 152, h: 42} }
+func ascensionRowRect(a int) boxRect {
+	a = clampAscension(a)
+	return boxRect{x: 166, y: 174 + float64(a)*64, w: 486, h: 54}
+}
+func ascensionDetailRect() boxRect { return boxRect{x: 166, y: 562, w: 486, h: 86} }
+func challengeModeCardRect(i int) boxRect {
+	switch i {
+	case 1:
+		return boxRect{x: 676, y: 262, w: 438, h: 112}
+	case 2:
+		return boxRect{x: 676, y: 384, w: 438, h: 112}
+	default:
+		return boxRect{x: 676, y: 172, w: 438, h: 80}
+	}
+}
+func seedInputBoxRect() boxRect   { return boxRect{x: 676, y: 504, w: 438, h: 42} }
+func seedRandomBtnRect() boxRect  { return boxRect{x: 676, y: 554, w: 136, h: 36} }
+func seedTodayBtnRect() boxRect   { return boxRect{x: 822, y: 554, w: 152, h: 36} }
+func seedClearBtnRect() boxRect   { return boxRect{x: 984, y: 554, w: 130, h: 36} }
+func challengeApplyRect() boxRect { return boxRect{x: 676, y: 600, w: 252, h: 48} }
+func challengeStartRect() boxRect { return boxRect{x: 942, y: 600, w: 172, h: 48} }
+
+func (g *nightGame) targetAtChallenge(x, y float64) uiTarget {
+	inRect := func(r boxRect) bool { return r.contains(x, y) }
+	if inRect(challengeCloseRect()) {
+		return uiTarget{kind: targetChallengeClose}
+	}
+	for a := 0; a <= maxAscensionLevel; a++ {
+		if inRect(ascensionRowRect(a)) {
+			return uiTarget{kind: targetAscensionSelect, index: int16(a)}
+		}
+	}
+	for i := 0; i < 3; i++ {
+		if inRect(challengeModeCardRect(i)) {
+			return uiTarget{kind: targetChallengeMode, index: int16(i)}
+		}
+	}
+	if inRect(seedInputBoxRect()) {
+		return uiTarget{kind: targetSeedInput}
+	}
+	if inRect(seedRandomBtnRect()) {
+		return uiTarget{kind: targetSeedRandom}
+	}
+	if inRect(seedTodayBtnRect()) {
+		return uiTarget{kind: targetSeedToday}
+	}
+	if inRect(seedClearBtnRect()) {
+		return uiTarget{kind: targetSeedClear}
+	}
+	if inRect(challengeApplyRect()) {
+		return uiTarget{kind: targetChallengeApply}
+	}
+	if inRect(challengeStartRect()) {
+		return uiTarget{kind: targetChallengeStart}
 	}
 	return uiTarget{}
 }

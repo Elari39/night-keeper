@@ -93,6 +93,17 @@ const (
 	targetRunSelect
 	targetCodexCat
 	targetCodexSelect
+	// Batch 4C Ascension & seed challenge modal targets.
+	targetChallengeOpen
+	targetChallengeClose
+	targetAscensionSelect
+	targetChallengeMode
+	targetSeedInput
+	targetSeedRandom
+	targetSeedToday
+	targetSeedClear
+	targetChallengeApply
+	targetChallengeStart
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

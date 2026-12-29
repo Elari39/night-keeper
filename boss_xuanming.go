@@ -122,7 +122,8 @@ func (w *world) stepBossXuanming(e *enemy, dt float64) {
 	// Idle chase: start at most one readable telegraphed action per frame.
 	if e.chargeCD <= 0 {
 		e.action = actTelegraph
-		e.actionTimer = xuanmingChargeWindup
+		e.actionTimer = w.bossWindupDuration(xuanmingChargeWindup, 0.70)
+		e.windupDur = e.actionTimer
 		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
 		e.chargeCD = chargeInterval(e.phase)
 		e.chargeHit = false
@@ -131,14 +132,16 @@ func (w *world) stepBossXuanming(e *enemy, dt float64) {
 	}
 	if e.phase >= 2 && e.ringCD <= 0 {
 		e.action = actSpiralWindup
-		e.actionTimer = xuanmingSpiralWindup
+		e.actionTimer = w.bossWindupDuration(xuanmingSpiralWindup, 0.45)
+		e.windupDur = e.actionTimer
 		e.ringOffset = w.rng.Float64() * 2 * math.Pi
 		w.emitPositionalEvent(evWarnCharge, e.pos)
 		return
 	}
 	if e.fanCD <= 0 {
 		e.action = actFanWindup
-		e.actionTimer = xuanmingFanWindup
+		e.actionTimer = w.bossWindupDuration(xuanmingFanWindup, 0.40)
+		e.windupDur = e.actionTimer
 		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
 		w.emitPositionalEvent(evWarnCharge, e.pos)
 		return

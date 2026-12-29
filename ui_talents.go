@@ -70,6 +70,8 @@ func (g *nightGame) openTalents() {
 	g.settingsOpen = false
 	g.recordsOpen = false
 	g.runeGridOpen = false
+	g.challengeOpen = false
+	g.seedEditing = false
 	g.talentsOpen = true
 	g.noticeText = ""
 	g.snd.uiClick(g.muted)

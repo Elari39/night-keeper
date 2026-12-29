@@ -158,7 +158,7 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 			g.turnWeaponPage(1)
 		}
 	case targetSettingsOpen:
-		if !g.settingsOpen && !g.recordsOpen {
+		if !g.settingsOpen && !g.recordsOpen && !g.challengeOpen {
 			if w.state == stateTitle {
 				g.openSettings(false)
 			} else if w.state == stateBattle && w.paused {
@@ -173,7 +173,7 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 			g.finishTutorial()
 		}
 	case targetSetupRuneGridOpen:
-		if w.state == stateSetup && !g.settingsOpen && !g.recordsOpen {
+		if w.state == stateSetup && !g.settingsOpen && !g.recordsOpen && !g.challengeOpen && !g.talentsOpen {
 			g.runeGridPage = 0
 			g.runeGridOpen = true
 			g.snd.uiClick(g.muted)
@@ -217,6 +217,10 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		}
 	case targetUpgradeReroll:
 		g.doRerollDraft()
+	case targetChallengeOpen:
+		g.openChallenge()
+	case targetChallengeClose, targetAscensionSelect, targetChallengeMode, targetSeedInput, targetSeedRandom, targetSeedToday, targetSeedClear, targetChallengeApply, targetChallengeStart:
+		g.handleChallengeTarget(t)
 	case targetTalentsOpen:
 		g.openTalents()
 	case targetTalentsClose, targetTalentUpgrade, targetCosmeticNode, targetPresetSave, targetPresetLoad, targetToggleUnlockAll:

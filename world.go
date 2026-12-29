@@ -346,11 +346,14 @@ type world struct {
 	stageTime       float64
 	kills           int
 	stageKills      int
-	runQtes         int    // total perfect dodges across whole run (never reset on RetryStage)
-	seenEnemyMask   uint64 // enemyKind bitmask encountered during this run
-	runMode         int    // 0 normal, 1 ascension, 2 daily, 3 custom (4B stores, 4C populates)
-	ascension       int    // active ascension level 0..5 (0 for normal/daily/custom)
-	seedLabel       string // human-readable challenge seed code ("" on plain runs)
+	runQtes         int          // total perfect dodges across whole run (never reset on RetryStage)
+	seenEnemyMask   uint64       // enemyKind bitmask encountered during this run
+	runMode         int          // 0 normal, 1 ascension, 2 daily, 3 custom (4B stores, 4C populates)
+	ascension       int          // active ascension level 0..5 (0 for normal/daily/custom)
+	seedLabel       string       // human-readable challenge seed code ("" on plain runs)
+	affixPos        int          // challenge positive affix index 0..3 (used when runMode is Daily/Custom)
+	affixNeg        int          // challenge negative affix index 0..3
+	runMods         runModifiers // combined ascension/affix snapshot (zero value neutral)
 	stageEliteKills int
 	stageQtes       int
 	stageHits       int
@@ -482,6 +485,10 @@ func (w *world) resetRun() {
 	// Snapshot run-start meta talents once per new run (never in RetryStage, so
 	// mid-run talent changes never leak into an ongoing run's retries).
 	w.metaBonuses = w.nextMetaBonuses
+	// Batch 4C: fold run-mode / affix modifiers into this run's stats snapshot
+	// (computed once here so RetryStage keeps the exact same modifier snapshot).
+	w.runMods = buildRunModifiers(w.runMode, w.ascension, w.affixPos, w.affixNeg)
+	w.runMods.applyToMeta(&w.metaBonuses)
 	w.player = freshPlayer(w.loadout.hero)
 	w.levels = [upgradeCount]int{}
 	w.choices = nil
@@ -770,7 +777,7 @@ func (w *world) finishStage() {
 		hits:  w.stageHits,
 	})
 	w.cancelPlayerAttack(&w.player)
-	heal := int(math.Ceil(float64(w.player.maxHP) * stageClearHealFrac))
+	heal := int(math.Ceil(float64(w.player.maxHP) * (stageClearHealFrac + w.runMods.stageClearHealAdd)))
 	w.player.hp = min(w.player.maxHP, w.player.hp+heal)
 	w.paused = false
 	w.state = stateStageClear
@@ -796,7 +803,11 @@ func (w *world) ContinueStageClear() {
 		w.advanceStage()
 		return
 	}
-	w.freeRerolls = 1
+	if w.runMods.noFreeReroll {
+		w.freeRerolls = 0
+	} else {
+		w.freeRerolls = 1
+	}
 	w.draftCtx = draftAdvanceStage
 	w.paused = false
 	w.state = stateUpgrade

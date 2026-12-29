@@ -50,17 +50,32 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.42), 13)
 		cx := float32(640)
 
-		textLeft(pt, 284, 80, ui.Span{Text: fmt.Sprintf("%s / 共三关", st.label), Size: 14, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
+		textLeft(pt, 284, 80, ui.Span{Text: fmt.Sprintf("%s / 共%d关", st.label, len(stageDefs)), Size: 14, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
 		textRight(pt, 996, 80, ui.Span{Text: fmt.Sprintf("关卡 %d / %d", w.stage+1, len(stageDefs)), Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans})
 		drawChapterMark(pt, cx, 98, "入 夜", 14, cGold.Alpha(0.88))
 		labelShadow(pt, cx, 124, ui.Span{Text: st.name, Size: 48, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif})
 		label(pt, cx, 200, ui.Span{Text: st.tagline, Size: 16, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		if w.runMode != runModeNormal || w.ascension > 0 {
+			modeLine := challengeModeLabel(w.runMode, w.ascension, w.seedLabel)
+			if w.runMode == runModeDaily || w.runMode == runModeCustom {
+				pi, ni := max(0, min(3, w.affixPos)), max(0, min(3, w.affixNeg))
+				posName, negName := positiveAffixes[pi].Name, negativeAffixes[ni].Name
+				modeLine = fmt.Sprintf("%s · 正·%s / 负·%s（固定 A0 难度）", modeLine, posName, negName)
+			} else {
+				modeLine = fmt.Sprintf("%s · %s", modeLine, ascensionSummaryText(w.ascension))
+			}
+			labelMid(pt, 640, 228, ui.Span{Text: fitText(pt, modeLine, 12, 700, 680), Size: 12, Weight: 700, Color: uiLamp, Font: fontSans})
+		}
 		seg(pt, 292, 244, 988, 244, 1, ui.RGBA(203, 213, 232, 0.18))
 
 		textLeft(pt, 292, 258, ui.Span{Text: "今夜目标", Size: 13, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
 		objective := "清退三阵妖物，点亮下一盏灯"
 		if st.waves[len(st.waves)-1].boss {
-			objective = "击败吞光魇，斩断这一夜"
+			bossName := "吞光魇"
+			if w.stage >= len(stageDefs)-1 {
+				bossName = "玄冥灯主"
+			}
+			objective = "击败" + bossName + "，斩断这一夜"
 		}
 		textLeft(pt, 292, 280, ui.Span{Text: objective, Size: 22, Weight: 700, Color: uiPaper, Font: fontSerif}, false)
 
@@ -196,7 +211,7 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 	healPill := boxRect{x: 420, y: 148, w: 440, h: 34}
 	drawPanel(pt, healPill, 17, panelGlass, uiJade, 0)
 	labelMid(pt, 640, 165, ui.Span{
-		Text: fmt.Sprintf("灯命已回复 30%%   ·   当前灯命 %d / %d", w.player.hp, w.player.maxHP), Size: 15, Weight: 600, Color: uiJade, Font: fontSans,
+		Text: fmt.Sprintf("灯命已回复 %d%%   ·   当前灯命 %d / %d", int((stageClearHealFrac+w.runMods.stageClearHealAdd)*100+0.5), w.player.hp, w.player.maxHP), Size: 15, Weight: 600, Color: uiJade, Font: fontSans,
 	})
 
 	// Reroll button on the right of the heal pill (no overlap with cards below).
@@ -496,6 +511,9 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 			Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans,
 		})
 		drawRuneChipFlowInBand(pt, 640, 446, 548, 796, leveledChipItems(w.levels), 14, 28, 6, "本轮尚未择印强化")
+		if g.runBonusNote != "" {
+			label(pt, cx, 560, ui.Span{Text: fitText(pt, g.runBonusNote, 12, 700, 780), Size: 12, Weight: 700, Color: cGold, Font: fontSans})
+		}
 
 		pr := victoryPrimaryRect()
 		ph, pp := g.ui.hoverOf(uiTarget{kind: targetVictoryPrimary})

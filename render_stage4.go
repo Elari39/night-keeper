@@ -44,7 +44,11 @@ func (g *nightGame) drawSpiralTelegraphs(pt *ui.Painter) {
 
 		// Wave 1: locked ringOffset rays with growing fill during 0.62s windup.
 		if e.action == actSpiralWindup {
-			progress := clamp01(1 - e.actionTimer/xuanmingSpiralWindup)
+			spiralWindup := xuanmingSpiralWindup
+			if e.windupDur > 0 {
+				spiralWindup = e.windupDur
+			}
+			progress := clamp01(1 - e.actionTimer/spiralWindup)
 			ringR := e.radius + 95
 			strokeCircle(pt, e.pos.x, e.pos.y, ringR, 2.2, ui.RGBA(255, 196, 112, float32(0.45+0.30*progress)))
 			strokeArc(pt, e.pos.x, e.pos.y, ringR, -math.Pi/2, -math.Pi/2+2*math.Pi*progress, 3.6, uiLamp.Alpha(0.90))

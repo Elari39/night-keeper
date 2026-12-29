@@ -90,6 +90,11 @@ type metaBonuses struct {
 	critAdd    float64 // critChance additive fraction (max 0.02)
 	moveAdd    float64 // moveMul fractional add (max 0.02)
 	hpFracAdd  float64 // maxHP fractional add (max 0.03)
+	// Run-mode / affix additions (all zero-neutral, also cached in statsCacheKey):
+	energyAdd    float64 // energyMul fractional delta (affix 聚灵/灯涩)
+	dashCDAdd    float64 // dashCDMul fractional delta (affix 轻身 -0.10)
+	hpFlatAdd    float64 // flat maxHP delta (affix 厚灯 +30)
+	qteWindowSub float64 // QTE window seconds reduction (Ascension A3+, floored at 0.18s)
 }
 
 func metaBonusesFor(lvls [5]int) metaBonuses {
@@ -121,6 +126,18 @@ func computeStatsWithMeta(hero heroKind, lvls [upgradeCount]int, meta metaBonuse
 	}
 	if meta.moveAdd != 0 {
 		s.moveMul *= 1 + meta.moveAdd
+	}
+	if meta.energyAdd != 0 {
+		s.energyMul *= math.Max(0.25, 1+meta.energyAdd)
+	}
+	if meta.dashCDAdd != 0 {
+		s.dashCDMul *= math.Max(0.2, 1+meta.dashCDAdd)
+	}
+	if meta.hpFlatAdd != 0 {
+		s.maxHP = max(1, s.maxHP+int(math.Round(meta.hpFlatAdd)))
+	}
+	if meta.qteWindowSub != 0 {
+		s.qteWindow = math.Max(minQteWindow, s.qteWindow-meta.qteWindowSub)
 	}
 	return s
 }

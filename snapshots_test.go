@@ -1019,6 +1019,53 @@ func TestRenderSnapshots(t *testing.T) {
 	g.ui.settle(g.w)
 	g.steps = 80
 	saveGameFrame(t, g, "setup_rune_grid.png")
+
+	// Batch 4C review snapshots: Setup entry button, Ascension modal (A0..A5),
+	// custom seed editing state, and Daily challenge with claimed first win.
+	chStore := newProfileStore(filepath.Join(t.TempDir(), "challenge_snap.json"))
+	chStore.mutate(func(p *profile) {
+		p.Meta.AscensionUnlocked = 3
+		p.Meta.AscensionBestTime = [6]float64{142, 158, 176, 0, 0, 0}
+		p.Meta.AscensionWins = [6]int{4, 2, 1, 0, 0, 0}
+	})
+
+	g = newNightGame(art, false, 42)
+	g.attachProfile(chStore)
+	g.w.EnterSetup()
+	g.selectedAscension = 2
+	g.setupMode = runModeNormal
+	g.steps = 80
+	g.ui.settle(g.w)
+	saveGameFrame(t, g, "setup_challenge_entry.png")
+
+	g.openChallenge()
+	g.selectChallengeAscension(2)
+	g.ui.settle(g.w)
+	g.steps = 80
+	saveGameFrame(t, g, "challenge_modal_ascension.png")
+
+	g.customSeedInput = "LANTERN7"
+	g.setChallengeMode(runModeCustom)
+	g.beginSeedEdit()
+	g.ui.settle(g.w)
+	g.steps = 80
+	saveGameFrame(t, g, "challenge_modal_seed_editing.png")
+
+	g.finishSeedEdit(true)
+	chStore.mutate(func(p *profile) { p.Meta.DailyFirstWinDate = g.localDateStr() })
+	g.setChallengeMode(runModeDaily)
+	g.ui.settle(g.w)
+	g.steps = 80
+	saveGameFrame(t, g, "challenge_modal_daily.png")
+
+	g.dailyDateOverride = "2026-05-20"
+	g.closeChallenge()
+	if !g.startRunFromSetup() {
+		t.Fatal("startRunFromSetup failed in daily intro snapshot setup")
+	}
+	g.ui.settle(g.w)
+	g.steps = 80
+	saveGameFrame(t, g, "challenge_intro_daily.png")
 }
 
 func mustSetBellShield(w *world, id int, dur float64) {

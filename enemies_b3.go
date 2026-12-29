@@ -119,7 +119,12 @@ func (w *world) addEliteEnemy(kind enemyKind, pos vec, mod uint8) int {
 	}
 	id := w.addEnemy(kind, pos)
 	// Re-fetch pointer AFTER addEnemy append so we never write into a stale slice.
-	applyEliteStats(enemyByID(w, id), mod)
+	e := enemyByID(w, id)
+	applyEliteStats(e, mod)
+	if e != nil && w.runMods.eliteHPAdd != 0 {
+		e.maxHP = max(1, int(math.Round(float64(e.maxHP)*(1+w.runMods.eliteHPAdd))))
+		e.hp = e.maxHP
+	}
 	return id
 }
 

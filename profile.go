@@ -702,6 +702,9 @@ func (s *profileStore) recordStageClear(stageIndex int, flawless bool) []achieve
 // successful stage summary times for BestTime (falls back to Seconds).
 type runOutcome struct {
 	EnemyMask    uint64
+	Mode         int // runModeNormal(0) default so legacy callers keep BestTime updates
+	Ascension    int
+	ShardMul     float64 // 0 means 1.0 (neutral)
 	Victory      bool
 	Stage        int
 	Seconds      float64
@@ -744,14 +747,14 @@ func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
 			if best <= 0 {
 				best = o.Seconds
 			}
-			if best > 0 && !math.IsNaN(best) && !math.IsInf(best, 0) &&
+			if o.Mode == runModeNormal && best > 0 && !math.IsNaN(best) && !math.IsInf(best, 0) &&
 				(st.BestTime == 0 || best < st.BestTime) {
 				st.BestTime = best
 			}
 			if o.Defeats > 0 {
 				st.WinsAfterRetry++
 			}
-			p.Meta.Shards = addShardsClamped(p.Meta.Shards, victoryShardBonus)
+			p.Meta.Shards = addShardsClamped(p.Meta.Shards, scaledShardAmount(victoryShardBonus, o.ShardMul))
 		}
 		unlocked = syncLitAchievements(p)
 	})

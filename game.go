@@ -62,6 +62,17 @@ type nightGame struct {
 	runeGridPage          int
 	talentsOpen           bool
 	cosmeticTone          int
+	// Batch 4C Ascension / challenge selection and modal state (Setup only).
+	challengeOpen       bool
+	seedEditing         bool
+	setupMode           int    // runModeNormal (incl. Ascension), runModeDaily, runModeCustom
+	selectedAscension   int    // 0..5 when setupMode == runModeNormal
+	customSeedInput     string // max 16 chars A-Z / 0-9
+	seedEditBackup      string // snapshot before entering seedEditing (Esc restores)
+	dailyDateOverride   string // test hook for deterministic daily date; empty = system local date
+	normalSeed          uint64 // preserved non-challenge seed
+	runBonusNote        string // end-of-run challenge bonus/unlock note
+	lastRunWasChallenge bool   // true when last started run was Daily/Custom (restores normalSeed)
 
 	// First-run non-blocking tutorial state (pure view progress + Settings flag).
 	tutorialActive     bool
@@ -111,6 +122,7 @@ func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
 	if withSound {
 		g.snd = newSounds()
 	}
+	g.normalSeed = seed
 	return g
 }
 
@@ -295,7 +307,7 @@ func (g *nightGame) handleSetupTarget(target uiTarget) {
 			}
 		}
 	case targetSetupCTA:
-		if g.w.StartRun() {
+		if g.startRunFromSetup() {
 			g.aim = aimKeyboard
 			g.snd.uiConfirm(g.muted)
 		}
@@ -334,11 +346,12 @@ func (g *nightGame) Update(in *game.Input) {
 	prevSettingsOpen := g.settingsOpen
 	prevRuneGridOpen := g.runeGridOpen
 	prevTalentsOpen := g.talentsOpen
+	prevChallengeOpen := g.challengeOpen
 	g.updatePointer(in)
 	if in.Pressed(ui.KeyF11) {
 		g.requestToggleFullscreen()
 	}
-	if !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && in.Pressed(ui.KeyM) {
+	if !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && in.Pressed(ui.KeyM) {
 		g.muted = !g.muted
 		if !g.muted {
 			g.snd.uiClick(g.muted)
@@ -364,13 +377,16 @@ func (g *nightGame) Update(in *game.Input) {
 	// Reduced flashing is a view preference persisted to profileSettings;
 	// it can be toggled from title, setup or the pause layer (never mid-fight).
 	// Keyboard M and F are handled ONLY here, never again inside pause branch.
-	if focused && !g.recordsOpen && !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && in.Pressed(ui.KeyF) &&
+	if focused && !g.recordsOpen && !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && in.Pressed(ui.KeyF) &&
 		(w.state == stateTitle || w.state == stateSetup || (w.state == stateBattle && w.paused)) {
 		g.ui.reduced = !g.ui.reduced
 		g.snd.uiClick(g.muted)
 	}
 
-	if g.talentsOpen {
+	if g.challengeOpen {
+		// Modal Ascension / seed challenge overlay on Setup: intercepts all keys first.
+		g.updateChallengeInput(in, focused, leftClick, clickedTarget)
+	} else if g.talentsOpen {
 		// Modal talents/presets overlay on Setup: intercepts keys before hotkeys.
 		g.updateTalentsInput(in, focused, leftClick, clickedTarget)
 	} else if g.runeGridOpen {
@@ -437,7 +453,7 @@ func (g *nightGame) Update(in *game.Input) {
 		case stateSetup:
 			switch {
 			case in.Pressed(ui.KeyEnter), in.Pressed(ui.KeySpace):
-				if w.StartRun() {
+				if g.startRunFromSetup() {
 					g.aim = aimKeyboard
 					g.snd.uiConfirm(g.muted)
 				}
@@ -464,6 +480,8 @@ func (g *nightGame) Update(in *game.Input) {
 				g.cycleSetupSkill(g.setupSlot, -1)
 			case in.Pressed(ui.KeyS), in.Pressed(ui.KeyDown):
 				g.cycleSetupSkill(g.setupSlot, 1)
+			case in.Pressed(ui.KeyV):
+				g.openChallenge()
 			case in.Pressed(ui.KeyG):
 				g.dispatchTarget(uiTarget{kind: targetSetupRuneGridOpen})
 			case in.Pressed(ui.KeyB):
@@ -601,7 +619,7 @@ func (g *nightGame) Update(in *game.Input) {
 	// Suppress press feedback for the element that happens to sit under the
 	// cursor on a newly opened screen (cross-screen ghost press).
 	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen &&
-		g.settingsOpen == prevSettingsOpen && g.runeGridOpen == prevRuneGridOpen && g.talentsOpen == prevTalentsOpen
+		g.settingsOpen == prevSettingsOpen && g.runeGridOpen == prevRuneGridOpen && g.talentsOpen == prevTalentsOpen && g.challengeOpen == prevChallengeOpen
 	clicked := clickedTarget.kind != targetNone && sameSurface
 	g.ui.motionReduced = g.prefs.ReducedMotion
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)

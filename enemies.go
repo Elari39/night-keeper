@@ -78,6 +78,7 @@ type enemy struct {
 
 	action      enemyAction
 	actionTimer float64
+	windupDur   float64 // duration this windup started with (>0 lets render arcs match scaled boss windups)
 	// cooldown is the action/skill cooldown (and mist/paper bump pause).
 	// touchCD is separate for lamp imps so casting never suppresses body
 	// contact and body contact never rewrites spell cooldown.
@@ -117,6 +118,15 @@ type pendingSpawn struct {
 	pos   vec
 	timer float64
 	elite uint8
+}
+
+// windupTotal returns the duration this windup actually started with (scaled
+// on Ascension A5, otherwise defaultDur). Keeps render progress arcs exact.
+func (e *enemy) windupTotal(defaultDur float64) float64 {
+	if e.windupDur > 0 {
+		return e.windupDur
+	}
+	return defaultDur
 }
 
 // moveScale is the enemy's current speed multiplier from the perfect-dodge
@@ -187,12 +197,22 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 		}
 	}
 	if spec.isBoss {
+		if w.runMods.bossHPAdd != 0 {
+			e.maxHP = max(1, int(math.Round(float64(e.maxHP)*(1+w.runMods.bossHPAdd))))
+		}
+	} else if w.runMods.enemyHPAdd != 0 {
+		e.maxHP = max(1, int(math.Round(float64(e.maxHP)*(1+w.runMods.enemyHPAdd))))
+	}
+	if spec.isBoss {
 		e.chargeDamage = spec.chargeDamage
 	} else if spec.useDamageAsCharge {
 		e.chargeDamage = e.damage
 	}
 	e.radius = spec.radius
 	e.speed = spec.speed
+	if w.runMods.enemyMoveAdd != 0 {
+		e.speed = spec.speed * (1 + w.runMods.enemyMoveAdd)
+	}
 	e.chargeSpeed = spec.chargeSpeed
 	e.chargeTime = spec.chargeTime
 	e.cooldown = spec.baseCooldown
@@ -778,7 +798,8 @@ func (w *world) stepBoss(e *enemy, dt float64) {
 	// Free chase state: start at most one readable action per frame.
 	if e.chargeCD <= 0 {
 		e.action = actTelegraph
-		e.actionTimer = bossChargeWindup
+		e.actionTimer = w.bossWindupDuration(bossChargeWindup, 0.70)
+		e.windupDur = e.actionTimer
 		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
 		e.chargeCD = chargeInterval(e.phase)
 		e.chargeHit = false
@@ -786,14 +807,16 @@ func (w *world) stepBoss(e *enemy, dt float64) {
 	}
 	if e.phase >= 2 && e.ringCD <= 0 {
 		e.action = actRingWindup
-		e.actionTimer = bossRingWindup
+		e.actionTimer = w.bossWindupDuration(bossRingWindup, 0.45)
+		e.windupDur = e.actionTimer
 		e.ringOffset = w.rng.Float64() * 2 * math.Pi
 		w.emitPositionalEvent(evWarnCharge, e.pos)
 		return
 	}
 	if e.fanCD <= 0 {
 		e.action = actFanWindup
-		e.actionTimer = bossFanWindup
+		e.actionTimer = w.bossWindupDuration(bossFanWindup, 0.40)
+		e.windupDur = e.actionTimer
 		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
 		w.emitPositionalEvent(evWarnCharge, e.pos)
 		return
@@ -854,6 +877,9 @@ func (w *world) enterBossPhaseTwo(e *enemy) {
 }
 
 func (w *world) addProjectile(pos, vel vec, radius float64, damage int, life float64) {
+	if w.runMods.enemyShotSpeedAdd != 0 {
+		vel = vel.scale(1 + w.runMods.enemyShotSpeedAdd)
+	}
 	w.nextProjID++
 	p := projectile{
 		id: w.nextProjID, pos: pos, prev: pos, vel: vel,

@@ -32,6 +32,7 @@ func (g *nightGame) attachProfile(s *profileStore) {
 	}
 	p := s.snapshot()
 	g.cosmeticTone = p.Meta.CosmeticSelected
+	g.selectedAscension = clampAscension(min(p.Meta.LastAscension, p.Meta.AscensionUnlocked))
 	g.w.nextMetaBonuses = metaBonusesFor(p.Meta.TalentLevels)
 	g.applyLiveSettings(p.Settings)
 	if p.HasLoadout && validProfileLoadout(p.Loadout) {
@@ -185,7 +186,7 @@ func (g *nightGame) recordRunTransitions(prev gameState) {
 		// never farms duplicate lamp shards in the same run).
 		if last.stage >= 0 && last.stage < 8 && (g.stageShardsMask&(1<<last.stage)) == 0 {
 			g.stageShardsMask |= 1 << last.stage
-			g.prof.addShards(stageClearShardReward)
+			g.prof.addShards(scaledShardAmount(stageClearShardReward, w.runMods.shardMul))
 		}
 		g.announceAchievements(append(segDefs, clearDefs...))
 	case w.state == stateVictory && prev != stateVictory:
@@ -234,8 +235,13 @@ func (g *nightGame) onRunEnded(victory bool) {
 		g.runHistoryRecorded = true
 		g.prof.recordRunSummary(g.buildCurrentRunRecord(victory))
 	}
+	dailyBonus, newUnlock := g.prof.recordChallengeOutcome(w.runMode, w.ascension, victory, w.clearBattleSeconds(), g.localDateStr())
+	g.runBonusNote = formatRunBonusNote(dailyBonus, newUnlock)
 	g.announceAchievements(g.prof.recordRunEnd(runOutcome{
 		EnemyMask:    w.seenEnemyMask,
+		Mode:         w.runMode,
+		Ascension:    w.ascension,
+		ShardMul:     w.runMods.shardMul,
 		Victory:      victory,
 		Stage:        w.stage + 1,
 		Seconds:      tail.Seconds,

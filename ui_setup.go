@@ -67,6 +67,7 @@ func (g *nightGame) drawSetupScreen(pt *ui.Painter) {
 	drawPanel(pt, right, 22, panelGlass, cGold, 0)
 
 	g.drawSetupHeroColumn(pt, left, t)
+	g.drawSetupChallengeButton(pt)
 	g.drawSetupWeaponColumn(pt, center, t)
 	g.drawSetupRuneColumn(pt, right, t)
 
@@ -78,6 +79,7 @@ func (g *nightGame) drawSetupScreen(pt *ui.Painter) {
 		{"1–4", "选灯印槽"},
 		{"W / S", "换灯印"},
 		{"Esc", "返回标题"},
+		{"V", "进阶/种子"},
 	}, 14, cGold)
 }
 
@@ -415,5 +417,29 @@ func drawSetupArrowButton(pt *ui.Painter, r ui.Rect, dir int, accent ui.Color, h
 			{float32(cx - dx), float32(cy + 8)},
 		}
 		pt.StrokePolyline(pts, 2.6, accent.Alpha(float32(0.76+0.24*hover)))
+	})
+}
+
+// drawSetupChallengeButton paints the compact left-column entry into the
+// Ascension / seed challenge modal without disturbing hero tabs at y=536.
+func (g *nightGame) drawSetupChallengeButton(pt *ui.Painter) {
+	r := setupChallengeBtnRect()
+	t := uiTarget{kind: targetChallengeOpen}
+	hv, pr := g.ui.hoverOf(t)
+	dy := buttonOffsetY(hv, pr, false)
+	slideY(pt, dy, func() {
+		acc := cGold
+		if g.setupMode == runModeDaily {
+			acc = uiSpirit
+		} else if g.setupMode == runModeCustom {
+			acc = uiLamp
+		} else if g.selectedAscension > 0 {
+			acc = ascensionTone(g.selectedAscension)
+		}
+		drawPanel(pt, r, 8, panelHollow, acc, effHoverFocus(hv, 0))
+		textLeftMid(pt, r.x+12, r.y+r.h/2, ui.Span{
+			Text: fitText(pt, g.setupChallengeSummary(), 13, 700, r.w-66), Size: 13, Weight: 700, Color: acc, Font: fontSans,
+		}, false)
+		drawTagChip(pt, r.x+r.w-44, r.y+5, 34, 20, "V", 11, acc)
 	})
 }
