@@ -138,7 +138,8 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 		if e.hp <= 0 || e.stun > 0 {
 			continue
 		}
-		if (e.kind == kindStone || e.kind == kindBoss || e.kind == kindCrow) &&
+		spec := enemySpecFor(e.kind)
+		if spec.chargeThreat &&
 			(e.action == actTelegraph || e.action == actCharge) && !e.chargeHit {
 			var windup, moveTime float64
 			var start vec
@@ -162,7 +163,7 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 			}
 			continue
 		}
-		if e.kind == kindBoss {
+		if spec.bossVariant == bossVariantGloommaw && spec.isBoss {
 			// Fan and ring telegraphs have not fired yet: model each bullet as
 			// spawning at tFire = actionTimer from now along its locked ray,
 			// and only report it if it would hit within the remaining window.
@@ -200,7 +201,7 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 				}
 			}
 		}
-		if e.kind == kindWarden {
+		if spec.hasGuard {
 			if e.action == actTelegraph && e.actionTimer <= window && w.wardenBashHits(e, p) {
 				note(max(0, e.actionTimer))
 			} else if e.action == actBash && !e.chargeHit && w.wardenBashHits(e, p) {
@@ -228,7 +229,7 @@ func (w *world) triggerQTE() {
 			continue
 		}
 		strength := s.slowStrength
-		if e.kind == kindBoss {
+		if enemySpecFor(e.kind).isBoss {
 			strength = s.bossSlowStrength
 		}
 		w.applySlow(e, s.slowDuration, strength)

@@ -33,16 +33,7 @@ func weaponAccent(kind weaponKind) ui.Color {
 	}
 }
 
-func ultimateName(kind weaponKind) string {
-	switch kind {
-	case weaponBow, weaponCrossbow:
-		return "贯日箭"
-	case weaponStaff, weaponChakram:
-		return "星环"
-	default:
-		return "灯爆"
-	}
-}
+func ultimateName(kind weaponKind) string { return weaponDefFor(kind).ultName }
 
 func heroTabRects() [heroCount]ui.Rect {
 	var out [heroCount]ui.Rect

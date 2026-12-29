@@ -14,6 +14,7 @@ const (
 	kindWarden
 	kindPaper
 	kindPaperlet
+	enemyKindCount // keep last; appended kinds go above this marker
 )
 
 type enemyAction int
@@ -133,6 +134,10 @@ func stageScaling(stage int) (hpPercent, dmgPercent int) {
 }
 
 func (w *world) addEnemy(kind enemyKind, pos vec) int {
+	if !validEnemyKind(kind) {
+		kind = kindMist
+	}
+	spec := enemySpecFor(kind)
 	hpPercent, dmgPercent := stageScaling(w.stage)
 	pos = clampArena(pos)
 	id := w.nextEnemyID
@@ -140,70 +145,33 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 	e := enemy{id: id, kind: kind, pos: pos, prev: pos, phase: 1}
 	scaleHP := func(base int) int { return max(1, (base*hpPercent+50)/100) }
 	scaleDmg := func(base int) int { return max(1, (base*dmgPercent+50)/100) }
-	switch kind {
-	case kindMist:
-		e.maxHP = scaleHP(30)
-		e.radius = 20
-		e.speed = 105
-		e.damage = scaleDmg(10)
-	case kindMoth:
-		e.maxHP = scaleHP(24)
-		e.radius = 22
-		e.speed = 90
-		e.shotDamage = scaleDmg(12)
-		e.cooldown = 1.2
-	case kindStone:
-		e.maxHP = scaleHP(110)
-		e.radius = 30
-		e.speed = 60
-		e.chargeSpeed = 360
-		e.chargeTime = 0.6
-		e.damage = scaleDmg(22)
+	if spec.isBoss {
+		// Bosses define their own absolute HP/damage (never double-scaled by stage).
+		e.maxHP = spec.hp
+		e.damage = spec.damage
+		e.shotDamage = spec.shotDamage
+	} else {
+		e.maxHP = scaleHP(spec.hp)
+		if spec.damage > 0 {
+			e.damage = scaleDmg(spec.damage)
+		}
+		if spec.shotDamage > 0 {
+			e.shotDamage = scaleDmg(spec.shotDamage)
+		}
+	}
+	if spec.isBoss {
+		e.chargeDamage = spec.chargeDamage
+	} else if spec.useDamageAsCharge {
 		e.chargeDamage = e.damage
-	case kindBoss:
-		e.maxHP = bossMaxHP
-		e.radius = 46
-		e.speed = 70
-		e.chargeSpeed = 360
-		e.chargeTime = 0.6
-		e.damage = bossBodyDPS
-		e.chargeDamage = bossChargeDmg
-		e.shotDamage = 12
+	}
+	e.radius = spec.radius
+	e.speed = spec.speed
+	e.chargeSpeed = spec.chargeSpeed
+	e.chargeTime = spec.chargeTime
+	e.cooldown = spec.baseCooldown
+	if spec.isBoss {
 		e.fanCD = fanInterval(1)
 		e.chargeCD = chargeInterval(1)
-	case kindCrow:
-		e.maxHP = scaleHP(24)
-		e.radius = 21
-		e.speed = 150
-		e.chargeSpeed = 520
-		e.chargeTime = 0.45
-		e.damage = scaleDmg(14)
-		e.cooldown = 0.9
-	case kindImp:
-		e.maxHP = scaleHP(36)
-		e.radius = 22
-		e.speed = 95
-		e.damage = scaleDmg(8)
-		e.shotDamage = scaleDmg(18)
-		e.cooldown = 1.4
-	case kindWarden:
-		e.maxHP = scaleHP(140)
-		e.radius = 31
-		e.speed = 52
-		e.damage = scaleDmg(18)
-		e.cooldown = 0.8
-	case kindPaper:
-		e.maxHP = scaleHP(26)
-		e.radius = 19
-		e.speed = 145
-		e.damage = scaleDmg(9)
-		e.cooldown = 0.6
-	case kindPaperlet:
-		e.maxHP = scaleHP(10)
-		e.radius = 12
-		e.speed = 160
-		e.damage = scaleDmg(6)
-		e.cooldown = 0.6
 	}
 	e.hp = e.maxHP
 	w.enemies = append(w.enemies, e)
@@ -212,11 +180,12 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 
 func (w *world) spawnEnemyNow(kind enemyKind, pos vec) {
 	w.addEnemy(kind, pos)
-	if kind != kindBoss {
+	spec := enemySpecFor(kind)
+	if !spec.isBoss {
 		return
 	}
 	w.bossStarted = true
-	w.showBanner("吞光魇 现身", 2.2)
+	w.showBanner(spec.name+" 现身", 2.2)
 	w.shake = max(w.shake, 8)
 	w.events = append(w.events, evBossPhase)
 	w.addShockwave(pos, 170, 0.55, fxViolet)
@@ -231,10 +200,15 @@ func (w *world) stepSpawns(dt float64) {
 		w.spawnCooldown = max(0, w.spawnCooldown-dt)
 	}
 	if w.spawnCooldown <= 0 && len(w.spawnQueue) > 0 {
-		if w.spawnQueue[0] == kindBoss {
+		if enemySpecFor(w.spawnQueue[0]).isBoss {
+			kind := w.spawnQueue[0]
+			inset := enemySpecFor(kind).spawnInset
+			if inset <= 0 {
+				inset = 36
+			}
 			w.spawnQueue = w.spawnQueue[1:]
 			w.pending = append(w.pending, pendingSpawn{
-				kind: kindBoss, pos: arenaSpawn(-math.Pi/2, 36), timer: 0.95,
+				kind: kind, pos: arenaSpawn(-math.Pi/2, inset), timer: 0.95,
 			})
 			w.spawnCooldown = 0.8
 		} else {
@@ -301,12 +275,12 @@ func (w *world) compactEnemies() {
 func (w *world) separateEnemies() {
 	for i := range w.enemies {
 		a := &w.enemies[i]
-		if a.hp <= 0 || a.kind == kindBoss || w.enemyHoldsGround(a) {
+		if a.hp <= 0 || enemySpecFor(a.kind).isBoss || w.enemyHoldsGround(a) {
 			continue
 		}
 		for j := i + 1; j < len(w.enemies); j++ {
 			b := &w.enemies[j]
-			if b.hp <= 0 || b.kind == kindBoss || w.enemyHoldsGround(b) {
+			if b.hp <= 0 || enemySpecFor(b.kind).isBoss || w.enemyHoldsGround(b) {
 				continue
 			}
 			d := b.pos.sub(a.pos)
@@ -334,10 +308,11 @@ func (w *world) enemyHoldsGround(e *enemy) bool {
 	if e.stun > 0 {
 		return true
 	}
-	switch e.kind {
-	case kindStone, kindBoss, kindCrow:
+	spec := enemySpecFor(e.kind)
+	if spec.holdGround {
 		return e.action == actTelegraph || e.action == actCharge
-	case kindWarden:
+	}
+	if spec.holdGroundBash {
 		return e.action == actTelegraph || e.action == actBash
 	}
 	return false
@@ -371,7 +346,7 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 		w.applyKnock(e, dt)
 		return
 	}
-	if e.kind == kindBoss {
+	if enemySpecFor(e.kind).isBoss {
 		w.stepBoss(e, dt)
 		return
 	}
@@ -808,12 +783,12 @@ func (w *world) stepBoss(e *enemy, dt float64) {
 func (w *world) bossAddCount() int {
 	n := 0
 	for i := range w.enemies {
-		if w.enemies[i].hp > 0 && w.enemies[i].kind != kindBoss {
+		if w.enemies[i].hp > 0 && !enemySpecFor(w.enemies[i].kind).isBoss {
 			n++
 		}
 	}
 	for _, ps := range w.pending {
-		if ps.kind != kindBoss {
+		if !enemySpecFor(ps.kind).isBoss {
 			n++
 		}
 	}

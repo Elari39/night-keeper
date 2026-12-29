@@ -80,6 +80,11 @@ const (
 type weaponDef struct {
 	name, tagline, primary, ultimate string
 	class                            weaponClass
+	interval                         float64 // ranged attack total period (seconds)
+	windup                           float64 // ranged windup before firePrimary
+	autoAim                          float64 // J-key auto-aim search radius (pixels)
+	moveFactor                       float64 // movement speed multiplier while attackTimer > 0
+	ultName                          string
 }
 
 var weaponDefs = [weaponCount]weaponDef{
@@ -87,31 +92,37 @@ var weaponDefs = [weaponCount]weaponDef{
 		name: "残月刀", class: classSword, tagline: "轻灵三连，弧光追月",
 		primary:  "近身三段弧斩 12 / 12 / 20，末段击退并打断。",
 		ultimate: "灯爆：身周范围爆发，击退、打断并清除范围内敌方弹幕。",
+		interval: 0.30, windup: 0, autoAim: 190, moveFactor: 0.75, ultName: "灯爆",
 	},
 	{
 		name: "镇岳大剑", class: classSword, tagline: "重锋压阵，一击定潮",
 		primary:  "两段重斩 24 / 32，范围更大、击退更强，挥动时移速降低。",
 		ultimate: "灯爆：更强的重击击退，粉碎包围。",
+		interval: 0.30, windup: 0, autoAim: 190, moveFactor: 0.55, ultName: "灯爆",
 	},
 	{
 		name: "风铃弓", class: classBow, tagline: "风过铃响，箭随灯至",
 		primary:  "按住连射轻追踪箭矢，每箭 11 伤害，出手轻快。",
 		ultimate: "贯日箭：穿透箭，沿途最多清 8 颗敌弹。",
+		interval: 0.28, windup: 0.07, autoAim: 640, moveFactor: 1, ultName: "贯日箭",
 	},
 	{
 		name: "逐星弩", class: classBow, tagline: "一矢贯星，重弩破阵",
 		primary:  "重型弩矢 30 伤害，穿透两名敌人（共至多命中 3 名）并击退。",
 		ultimate: "贯日箭：更宽贯穿箭，沿途最多清 8 颗敌弹。",
+		interval: 0.75, windup: 0.12, autoAim: 640, moveFactor: 1, ultName: "贯日箭",
 	},
 	{
 		name: "星火杖", class: classCaster, tagline: "星火寻敌，灯环照夜",
 		primary:  "自动寻敌星火，命中后造成小范围溅射。",
 		ultimate: "星环：向八方释放八枚星弹，覆盖整片战圈。",
+		interval: 0.55, windup: 0.14, autoAim: 580, moveFactor: 1, ultName: "星环",
 	},
 	{
 		name: "月轮", class: classCaster, tagline: "月轮回旋，去返皆刃",
 		primary:  "抛出回旋月轮，去程与返程各命中一次，同屏最多两枚。",
 		ultimate: "星环：八向星弹封住群魇的退路。",
+		interval: 0.65, windup: 0.08, autoAim: 520, moveFactor: 1, ultName: "星环",
 	},
 }
 

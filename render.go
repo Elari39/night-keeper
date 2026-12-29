@@ -604,7 +604,7 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 			glow(pt, e.pos.x+e.dir.x*70, e.pos.y+e.dir.y*70, 46, cRose, float32(0.08+0.07*pulse))
 			continue
 		}
-		if (e.kind != kindStone && e.kind != kindBoss && e.kind != kindCrow) || e.action != actTelegraph {
+		if !enemySpecFor(e.kind).chargeThreat || e.action != actTelegraph {
 			continue
 		}
 		if e.dir.len() < 1e-6 {
@@ -615,7 +615,7 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 		length := min(e.chargeSpeed*e.chargeTime, arenaRayDistance(e.pos, e.dir))
 		thickness := 24.0
 		duration := stoneWindup
-		if e.kind == kindBoss {
+		if enemySpecFor(e.kind).isBoss {
 			thickness = 34
 			duration = bossChargeWindup
 		} else if e.kind == kindCrow {
@@ -731,7 +731,7 @@ func (g *nightGame) drawBossPhaseSweep(pt *ui.Painter) {
 	}
 	for i := range g.w.enemies {
 		e := &g.w.enemies[i]
-		if e.kind != kindBoss || e.action != actPhaseShift || e.actionTimer <= 0 {
+		if !enemySpecFor(e.kind).isBoss || e.action != actPhaseShift || e.actionTimer <= 0 {
 			continue
 		}
 		remaining := clamp01(e.actionTimer / 1.0)
@@ -797,7 +797,11 @@ func (g *nightGame) drawPending(pt *ui.Painter) {
 		t = 0.37
 	}
 	for _, ps := range w.pending {
-		radius := 34.0
+		spec := enemySpecFor(ps.kind)
+		radius := spec.pendingRadius
+		if radius <= 0 {
+			radius = 34
+		}
 		life := 0.65
 		col := cViolet
 		switch ps.kind {
@@ -806,12 +810,11 @@ func (g *nightGame) drawPending(pt *ui.Painter) {
 		case kindPaper, kindPaperlet:
 			col = ui.RGB(244, 224, 178)
 		case kindWarden:
-			radius, col = 42, ui.RGB(126, 218, 208)
+			col = ui.RGB(126, 218, 208)
 		case kindCrow:
-			radius, col = 32, cCyan
+			col = cCyan
 		}
-		if ps.kind == kindBoss {
-			radius = 72
+		if spec.isBoss {
 			life = 0.95
 			col = cGold
 		}
@@ -836,46 +839,46 @@ func (g *nightGame) drawPending(pt *ui.Painter) {
 }
 
 func enemySpriteSize(e *enemy) float64 {
-	switch e.kind {
-	case kindMist:
-		return 96
-	case kindMoth:
-		return 102
-	case kindStone:
-		return 124
-	case kindCrow:
-		return 104
-	case kindImp:
-		return 96
-	case kindWarden:
-		return 126
-	case kindPaper:
-		return 98
-	case kindPaperlet:
-		return 58
-	default:
-		return 212
+	return enemySpecFor(e.kind).spriteSize
+}
+
+// ensureEnemySprites lazily binds each enemySpec's sprite slot once per game
+// view, so adding a kind only needs one entry in the table below.
+func (g *nightGame) ensureEnemySprites() {
+	for k := enemyKind(0); k < enemyKindCount; k++ {
+		if g.enemySprites[k] == nil && g.art != nil {
+			g.enemySprites[k] = g.art.bitmapForKind(k)
+		}
 	}
 }
 
 func (g *nightGame) enemyBitmap(e *enemy) *ui.Bitmap {
-	switch e.kind {
+	g.ensureEnemySprites()
+	if int(e.kind) >= 0 && int(e.kind) < int(enemyKindCount) && g.enemySprites[e.kind] != nil {
+		return g.enemySprites[e.kind]
+	}
+	return g.art.mist
+}
+
+// bitmapForKind is the single art binding point for enemy sprites.
+func (a *artSet) bitmapForKind(k enemyKind) *ui.Bitmap {
+	switch k {
 	case kindMist:
-		return g.art.mist
+		return a.mist
 	case kindMoth:
-		return g.art.moth
+		return a.moth
 	case kindStone:
-		return g.art.stone
+		return a.stone
 	case kindCrow:
-		return g.art.crow
+		return a.crow
 	case kindImp:
-		return g.art.imp
+		return a.imp
 	case kindWarden:
-		return g.art.warden
+		return a.warden
 	case kindPaper, kindPaperlet:
-		return g.art.paper
+		return a.paper
 	default:
-		return g.art.boss
+		return a.boss
 	}
 }
 
@@ -1015,7 +1018,7 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 		if e.flash > 0 {
 			glow(pt, at.x, at.y+bob, size*0.42, cCream, float32(0.16+min(0.3, e.flash*2)))
 		}
-		if e.stun > 0 && e.kind != kindBoss {
+		if e.stun > 0 && !enemySpecFor(e.kind).isBoss {
 			for k := range 3 {
 				a := t*5.0 + float64(k)*2*math.Pi/3
 				x := at.x + math.Cos(a)*17
@@ -1045,16 +1048,17 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			}
 			fillCircle(pt, mx, my, 2.0, ui.RGBA(230, 252, 248, 0.92))
 		}
-		if e.hp < e.maxHP && e.kind != kindBoss {
+		if e.hp < e.maxHP && !enemySpecFor(e.kind).isBoss {
 			const bw, bh = 58.0, 7.0
 			x0 := at.x - bw/2
 			// Keep small enemy bars out from under the top HUD glass panels.
 			y0 := max(106.0, at.y-size*0.48+bob-12)
 			ratio := float64(e.hp) / float64(e.maxHP)
 			bar := cRose.Alpha(0.95)
-			if e.kind == kindWarden {
+			switch enemySpecFor(e.kind).barTone {
+			case hpBarSpirit:
 				bar = ui.RGB(126, 218, 208).Alpha(0.95)
-			} else if e.kind == kindImp {
+			case hpBarAmber:
 				bar = ui.RGB(255, 176, 108).Alpha(0.95)
 			}
 			drawBar(pt, x0, y0, bw, bh, ratio, bar, ui.RGBA(4, 8, 20, 0.88), ui.RGBA(255, 246, 228, 0.32), 3.5)
@@ -1508,7 +1512,7 @@ func (g *nightGame) drawEnemyProjectileCores(pt *ui.Painter, alpha float64) {
 // the Boss gauge (bottom ~142 with phase-two bead) while a Boss is alive.
 func popupMinY(w *world) float64 {
 	for i := range w.enemies {
-		if w.enemies[i].kind == kindBoss && w.enemies[i].hp > 0 {
+		if enemySpecFor(w.enemies[i].kind).isBoss && w.enemies[i].hp > 0 {
 			return 158
 		}
 	}

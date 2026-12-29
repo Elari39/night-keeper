@@ -47,60 +47,14 @@ func (w *world) currentSlashDef() slashDef {
 }
 
 func (w *world) attackMoveFactor() float64 {
-	if w.loadout.weapon == weaponGreatsword {
-		return 0.55
-	}
-	if w.loadout.weapon == weaponBlade {
-		return 0.75
-	}
-	return 1
+	return weaponDefFor(w.loadout.weapon).moveFactor
 }
 
-func weaponInterval(kind weaponKind) float64 {
-	switch kind {
-	case weaponBow:
-		return 0.28
-	case weaponCrossbow:
-		return 0.75
-	case weaponStaff:
-		return 0.55
-	case weaponChakram:
-		return 0.65
-	default:
-		return 0.30
-	}
-}
+func weaponInterval(kind weaponKind) float64 { return weaponDefFor(kind).interval }
 
-// autoAimRange is the J-key keyboard auto-aim search radius for a weapon.
-// Melee keeps its original ~190px radius; ranged weapons get a search radius
-// that matches their actual effective reach instead of 190px.
-func autoAimRange(kind weaponKind) float64 {
-	switch kind {
-	case weaponBow, weaponCrossbow:
-		return 640
-	case weaponStaff:
-		return 580
-	case weaponChakram:
-		return 520
-	default:
-		return 190
-	}
-}
+func autoAimRange(kind weaponKind) float64 { return weaponDefFor(kind).autoAim }
 
-func weaponWindup(kind weaponKind) float64 {
-	switch kind {
-	case weaponBow:
-		return 0.07
-	case weaponCrossbow:
-		return 0.12
-	case weaponStaff:
-		return 0.14
-	case weaponChakram:
-		return 0.08
-	default:
-		return 0
-	}
-}
+func weaponWindup(kind weaponKind) float64 { return weaponDefFor(kind).windup }
 
 func (w *world) rollDamage(base, mul float64) int {
 	s := w.stats()

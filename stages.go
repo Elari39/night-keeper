@@ -67,9 +67,18 @@ func waveOrder(wd waveDef) []enemyKind {
 	return out
 }
 
+func waveBossName(wd waveDef) string {
+	for _, g := range wd.groups {
+		if isBossKind(g.kind) {
+			return enemySpecFor(g.kind).name
+		}
+	}
+	return enemySpecFor(kindBoss).name
+}
+
 func waveLabel(wd waveDef, index int) string {
 	if wd.boss {
-		return "终阵 · 吞光魇"
+		return "终阵 · " + waveBossName(wd)
 	}
 	return [...]string{"第一阵", "第二阵", "第三阵"}[min(index, 2)]
 }

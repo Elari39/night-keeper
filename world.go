@@ -833,7 +833,7 @@ func (w *world) cancelPlayerAttack(p *player) {
 }
 
 func (w *world) wardenGuarding(e *enemy) bool {
-	return e.kind == kindWarden && e.stun <= 0 && e.guardBreak <= 0
+	return enemySpecFor(e.kind).hasGuard && e.stun <= 0 && e.guardBreak <= 0
 }
 
 // hitFeedback carries presentation-only hit flavour (currently whether the
@@ -850,7 +850,8 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 	if e == nil || e.hp <= 0 {
 		return
 	}
-	if e.kind == kindBoss && e.action == actPhaseShift {
+	isBoss := enemySpecFor(e.kind).isBoss
+	if isBoss && e.action == actPhaseShift {
 		// Phase-shift shield absorbs damage without granting energy or flash;
 		// give bounded shield feedback so hits still feel acknowledged.
 		if w.shieldFeedbackCD <= 0 {
@@ -877,7 +878,7 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 	}
 	col := popGold
 	sparkCol := fxGold
-	if e.kind == kindBoss {
+	if isBoss {
 		col = popCream
 		sparkCol = fxCream
 	} else if blocked {
@@ -902,7 +903,7 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 		return
 	}
 
-	if e.kind == kindBoss {
+	if isBoss {
 		if e.phase == 1 && e.hp*2 <= e.maxHP {
 			w.enterBossPhaseTwo(e)
 		}
@@ -912,48 +913,14 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 	if stun > 0 {
 		e.stun = max(e.stun, stun)
 	}
-	if e.kind == kindWarden && (stun > 0 || interrupt) {
+	spec := enemySpecFor(e.kind)
+	if spec.hasGuard && (stun > 0 || interrupt) {
 		e.guardBreak = max(e.guardBreak, 1.0+e.stun)
 	}
 	if interrupt {
-		switch e.kind {
-		case kindMoth:
-			if e.action == actWindup {
-				e.action = actChase
-				e.actionTimer = 0
-				e.cooldown = max(e.cooldown, 0.8)
-			}
-		case kindStone:
-			if e.action == actTelegraph || e.action == actCharge {
-				e.cancelAttack()
-				e.action = actRest
-				e.actionTimer = 0.8
-			}
-		case kindCrow:
-			if e.action == actTelegraph || e.action == actCharge {
-				e.cancelAttack()
-				e.action = actRest
-				e.actionTimer = 0.65
-			}
-		case kindWarden:
-			if e.action == actTelegraph || e.action == actBash {
-				e.cancelAttack()
-				e.action = actRest
-				e.actionTimer = 0.75
-				e.dir = vec{}
-				e.guardBreak = max(e.guardBreak, 1.2+e.stun)
-			}
-		case kindImp:
-			if e.action == actWindup {
-				e.action = actChase
-				e.actionTimer = 0
-				e.cooldown = max(e.cooldown, 0.8)
-			}
-		}
+		w.applyEnemyInterrupt(e)
 	}
-	lightKnock := e.kind == kindMist || e.kind == kindPaper || e.kind == kindPaperlet ||
-		e.kind == kindCrow || e.kind == kindImp || e.kind == kindMoth
-	if knock > 0 && (interrupt || lightKnock) {
+	if knock > 0 && (interrupt || spec.lightKnock) {
 		e.knockDir = aimAt(w.player.pos, e.pos, dir)
 		e.knockLeft = knock
 		e.knockTime = max(0.10, stun)
@@ -979,17 +946,10 @@ func (w *world) killEnemy(e *enemy) {
 	}
 	w.gainEnergy(energyPerKill)
 	w.events = append(w.events, evKill)
-	col := fxMist
-	switch e.kind {
-	case kindMoth, kindImp:
-		col = fxViolet
-	case kindStone, kindWarden, kindPaper, kindPaperlet:
-		col = fxGold
-	case kindBoss:
-		col = fxGold
-	}
+	spec := enemySpecFor(e.kind)
+	col := spec.killFX
 	w.addParticles(e.pos, col, 14, 260, 5)
-	if e.kind == kindBoss {
+	if spec.isBoss {
 		w.bossDefeated = true
 		w.addParticles(e.pos, fxCyan, 26, 380, 6)
 		w.addParticles(e.pos, fxViolet, 20, 320, 6)
@@ -1011,7 +971,7 @@ func (w *world) killEnemy(e *enemy) {
 		w.addEmbers(e.pos, col, 4, 90, 2.9)
 		w.beginHitstop(2)
 		w.shake = max(w.shake, 4)
-		if e.kind == kindPaper {
+		if spec.splits {
 			w.spawnPaperlets(e.pos)
 		}
 	}

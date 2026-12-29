@@ -60,13 +60,13 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	for i := range w.enemies {
 		if w.enemies[i].hp > 0 {
 			alive++
-			if w.enemies[i].kind == kindBoss && boss == nil {
+			if enemySpecFor(w.enemies[i].kind).isBoss && boss == nil {
 				boss = &w.enemies[i]
 			}
 		}
 	}
 	if boss != nil {
-		waveText = "终阵 · 吞光魇"
+		waveText = "终阵 · " + enemySpecFor(boss.kind).name
 	}
 	label(pt, 640, 47, ui.Span{Text: waveText, Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSans})
 	textLeftMid(pt, 476, 56, ui.Span{Text: fmt.Sprintf("妖物 %d", alive), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
@@ -226,7 +226,7 @@ func drawBossGauge(pt *ui.Painter, boss *enemy) {
 		phaseText = "二阶段 · 魇狂"
 	}
 	labelMid(pt, 640, by+bh/2, ui.Span{
-		Text: fmt.Sprintf("吞光魇 · %d/%d · %s", max(0, boss.hp), boss.maxHP, phaseText),
+		Text: fmt.Sprintf("%s · %d/%d · %s", enemySpecFor(boss.kind).name, max(0, boss.hp), boss.maxHP, phaseText),
 		Size: 14, Weight: 700, Color: uiPaper, Font: fontSans,
 	})
 }

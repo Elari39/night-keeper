@@ -68,8 +68,11 @@ func musicCueFor(w *world, focused bool) musicCue {
 	case stateIntro:
 		cue.station = bgmBattle
 	case stateBattle:
-		if w.stage == len(stageDefs)-1 && w.wave == w.waveCount()-1 {
-			cue.station = bgmBoss
+		if w.stage >= 0 && w.stage < len(stageDefs) {
+			wd := stageDefs[w.stage].waves
+			if w.wave >= 0 && w.wave < len(wd) && wd[w.wave].boss {
+				cue.station = bgmBoss
+			}
 		}
 	default:
 		cue.station = bgmTitle
@@ -83,7 +86,7 @@ func musicCueFor(w *world, focused bool) musicCue {
 	if cue.station == bgmBoss {
 		for i := range w.enemies {
 			e := &w.enemies[i]
-			if e.kind == kindBoss && e.hp > 0 && e.phase >= 2 {
+			if enemySpecFor(e.kind).isBoss && e.hp > 0 && e.phase >= 2 {
 				cue.drums = true
 				break
 			}

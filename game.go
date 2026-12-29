@@ -40,13 +40,14 @@ type nightGame struct {
 	pauseFocusVisible bool
 	ui                uiMotion
 
-	prof        *profileStore // local 灯录/设置 store; nil in tests without one
-	recordsOpen bool          // 灯录 overlay on the title screen
-	toastTitle  string
-	toastDesc   string
-	toastAt     float64
-	noticeText  string
-	noticeUntil float64
+	prof         *profileStore // local 灯录/设置 store; nil in tests without one
+	recordsOpen  bool          // 灯录 overlay on the title screen
+	toastTitle   string
+	toastDesc    string
+	toastAt      float64
+	noticeText   string
+	noticeUntil  float64
+	enemySprites [enemyKindCount]*ui.Bitmap
 
 	// Attempt-ledger cursors: how much of the CURRENT attempt's stageKills,
 	// stageQtes and stageTime has already been folded into lifetime totals.
