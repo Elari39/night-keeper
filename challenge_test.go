@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -170,15 +169,24 @@ func TestDailySeedDeterminismAffixPoolAndFirstWinDedup(t *testing.T) {
 			t.Fatal("dailySeedCode not deterministic for same date string")
 		}
 	}
-	// Timezone independence of pure date-string input.
-	origLocal := time.Local
-	defer func() { time.Local = origLocal }()
-	time.Local = time.FixedZone("UTC-11", -11*3600)
-	cTZ1, sTZ1 := dailySeedCode("2026-05-01")
-	time.Local = time.FixedZone("UTC+14", 14*3600)
-	cTZ2, sTZ2 := dailySeedCode("2026-05-01")
-	if cTZ1 != code1 || cTZ2 != code1 || sTZ1 != seed1 || sTZ2 != seed1 {
-		t.Fatal("daily seed must depend on date string only, not local timezone")
+	// Pure date-string dependence (never mutate process-global time.Local in tests:
+	// background audio goroutines call time.Now() which reads time.Local -> data race).
+	cSameB, sSameB := dailySeedCode("2026-05-01")
+	if cSameB != code1 || sSameB != seed1 {
+		t.Fatal("dailySeedCode must be a pure function of the date string only")
+	}
+	cOtherTZ, sOtherTZ := dailySeedCode("2026-05-02")
+	if cOtherTZ == code1 || sOtherTZ == seed1 {
+		t.Fatal("different local date string must yield a different daily seed")
+	}
+	// nightGame.localDateStr uses explicit override hook in tests and YYYY-MM-DD shape in production.
+	gDate := &nightGame{dailyDateOverride: "2026-05-01"}
+	if gDate.localDateStr() != "2026-05-01" {
+		t.Fatal("localDateStr must respect explicit date override")
+	}
+	gRealDate := &nightGame{}
+	if got := gRealDate.localDateStr(); len(got) != 10 || got[4] != '-' || got[7] != '-' {
+		t.Fatalf("localDateStr default shape = %q, want YYYY-MM-DD", got)
 	}
 
 	// 60 distinct dates -> distinct 8-char codes; affix indices always in 0..3 and cover pool.

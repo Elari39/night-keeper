@@ -21,8 +21,9 @@
 
 ### Added（批次 4B：灯录四页签 Hub、最近对局、24 组专精与夜行图鉴，schema v4）
 
-### Fixed（构建修复）
+### Fixed（构建与竞态门禁修复）
 
+- **远端 `-race` 门禁抓获的全局变量竞态（测试侧）**：4C 的 `TestDailySeedDeterminismAffixPoolAndFirstWinDedup` 原本直接改写进程级 `time.Local` 做时区测试，与后台音频 goroutine 中 `time.Now()` 读取 `time.Local` 形成数据竞争（本地 `-race` 窗口错开未抓到，CI 调度撞上）。改为纯字符串日期确定性断言与 `localDateStr` 显式日期覆盖钩子测试，绝不修改全局 `time.Local`；本地与音乐引擎测试并发 `-race -count=10` 及全量 `-short -race` 复验全绿。
 - **非测试构建断裂修复**：`enemyByID` 此前定义在 `combat_test.go`，但 3B-1 的生产代码 `enemies_b3.go`（`addEliteEnemy`）已调用它，导致自 3B-1 起 `go build` 失败而 `go test` 因同包合并编译测试文件一直通过。本次把 `enemyByID` 移入生产文件 `enemies.go`，恢复 `go build` 可用，并将 `go build` 纳入后续每批门禁。
 
 - **Schema v4 与无损迁移链**：`profileVersion = 4`，`profileMeta` 增加 `RecentRuns`、`Mastery [24]masteryEntry`、`EnemyCodexMask` 以及**一次性预置给后续 4C 批次的** `DailyFirstWinDate`、`AscensionUnlocked`、`AscensionBestTime [6]float64`、`AscensionWins [6]int`、`LastAscension`（因此 4C 不再需要升 schema）。新增 `records_meta.go` 集中实现 `validRecordsMeta`（边界/NaN/Inf 全量校验）、`cloneRecordsMeta`、`recordsMetaEqual` 与 `migrateProfileV3ToV4`，并入 `migrateProfileToCurrent` 循环迁移链 `v1→v2→v3→v4`；`meta_test.go` 版本断言改为引用 `profileVersion` 与未来版本动态 `profileVersion + 1`。
