@@ -145,15 +145,21 @@ func TestMusicCueFollowsGameFlow(t *testing.T) {
 	if cue := musicCueFor(w, true); cue.station != bgmBattle || cue.gain != 1 {
 		t.Fatalf("intro after upgrade cue = %+v", cue)
 	}
+	// Aftermath states keep the current boss/battle bed ducked in place (no
+	// hard cut back to title loop and no war drums over fanfares).
 	w.state = stateStageClear
-	if cue := musicCueFor(w, true); cue.station != bgmTitle || cue.gain != 1 || cue.drums {
-		t.Fatalf("stage-clear cue = %+v, want the quiet title theme", cue)
+	if cue := musicCueFor(w, true); cue.station != bgmBoss || cue.gain > 0.5 || cue.drums {
+		t.Fatalf("stage-clear cue = %+v, want ducked boss bed without drums", cue)
 	}
 	for _, st := range []gameState{stateVictory, stateDefeat} {
 		w.state = st
-		if cue := musicCueFor(w, true); cue.station != bgmTitle || cue.gain != 1 {
-			t.Fatalf("state %v cue = %+v, want title", st, cue)
+		if cue := musicCueFor(w, true); cue.station != bgmBoss || cue.gain >= 0.5 || cue.gain <= 0 || cue.drums {
+			t.Fatalf("state %v cue = %+v, want softly ducked bed", st, cue)
 		}
+	}
+	w.state = stateTitle
+	if cue := musicCueFor(w, true); cue.station != bgmTitle || cue.gain != 1 {
+		t.Fatalf("return to title cue = %+v, want title theme at full gain", cue)
 	}
 }
 

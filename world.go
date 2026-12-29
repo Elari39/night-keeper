@@ -153,8 +153,28 @@ const (
 	evCrossbow
 	evCast
 	evChakram
+	// Inserted BEFORE evMenu so evMenu remains the upper array bound for
+	// [evMenu + 1] buffers across audio and tests.
+	evWarnCharge // enemy heavy telegraph start (positional stereo pan)
+	evWarnBlast  // hazard rune explosion (positional stereo pan)
 	evMenu
 )
+
+// emitPositionalEvent appends a world sound event and accumulates its stereo
+// pan relative to the keeper so the audio layer can SetPan enemy warnings.
+func (w *world) emitPositionalEvent(ev soundEvent, pos vec) {
+	w.events = append(w.events, ev)
+	pan := (pos.x - w.player.pos.x) / 520.0
+	w.eventPanSum += min(0.85, max(-0.85, pan))
+	w.eventPanN++
+}
+
+func (w *world) eventPanAverage() float64 {
+	if w.eventPanN <= 0 {
+		return 0
+	}
+	return w.eventPanSum / float64(w.eventPanN)
+}
 
 type stepInput struct {
 	move         vec
@@ -288,6 +308,8 @@ type world struct {
 	burstDenyFX  float64
 	healPopupAcc int
 	healPopupT   float64
+	eventPanSum  float64
+	eventPanN    int
 
 	// lastRollCrit only tags the next visual feedback with a critical hit. It is
 	// written by rollDamage after the combat RNG has already been consumed.
@@ -743,6 +765,8 @@ func (w *world) Step(in stepInput) bool {
 	if in.burstPressed {
 		w.burstBuf = inputBufferSeconds
 	}
+	w.eventPanSum = 0
+	w.eventPanN = 0
 	if w.hitstop > 0 {
 		w.hitstop--
 		w.dashBuf = max(0, w.dashBuf-stepTime)

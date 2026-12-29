@@ -458,6 +458,7 @@ func (w *world) stepStone(e *enemy, dt float64) {
 		if w.player.pos.sub(e.pos).len() <= 320 {
 			e.action = actTelegraph
 			e.actionTimer = stoneWindup
+			w.emitPositionalEvent(evWarnCharge, e.pos)
 			e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
 			e.chargeHit = false
 			return
@@ -522,6 +523,7 @@ func (w *world) stepCrow(e *enemy, dt float64) {
 		if e.cooldown <= 0 && d <= 500 {
 			e.action = actTelegraph
 			e.actionTimer = crowWindup
+			w.emitPositionalEvent(evWarnCharge, e.pos)
 			e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
 			e.chargeHit = false
 			return
@@ -762,12 +764,14 @@ func (w *world) stepBoss(e *enemy, dt float64) {
 		e.action = actRingWindup
 		e.actionTimer = bossRingWindup
 		e.ringOffset = w.rng.Float64() * 2 * math.Pi
+		w.emitPositionalEvent(evWarnCharge, e.pos)
 		return
 	}
 	if e.fanCD <= 0 {
 		e.action = actFanWindup
 		e.actionTimer = bossFanWindup
 		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
+		w.emitPositionalEvent(evWarnCharge, e.pos)
 		return
 	}
 	if e.phase >= 2 && e.summonCD <= 0 {

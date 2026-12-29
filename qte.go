@@ -30,6 +30,7 @@ func (w *world) stepHazards(dt float64) {
 		w.addShockwave(h.pos, h.radius, 0.28, fxViolet)
 		w.addParticles(h.pos, fxViolet, 18, 260, 4.2)
 		w.addSparks(h.pos, vec{1, 0}, fxGold, 10, 520, math.Pi, 24)
+		w.emitPositionalEvent(evWarnBlast, h.pos)
 		w.shake = max(w.shake, 8)
 		if h.pos.sub(w.player.pos).len() <= h.radius+playerRadius {
 			w.hurtPlayer(h.damage, h.pos)

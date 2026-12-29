@@ -55,25 +55,42 @@ type musicCue struct {
 	drums   bool // Boss phase-two "war drums" layer
 }
 
-// musicCueFor maps the game's logical state to a soundtrack cue. A single
-// quiet cue also ducks the music during upgrades without restarting the loop.
+// stageMusicStation maps an in-run stage/wave to its battle or boss loop.
+func stageMusicStation(w *world) bgmStation {
+	if w.stage >= 0 && w.stage < len(stageDefs) {
+		wd := stageDefs[w.stage].waves
+		if w.wave >= 0 && w.wave < len(wd) && wd[w.wave].boss {
+			return bgmBoss
+		}
+	}
+	return bgmBattle
+}
+
+// musicCueFor maps the game's logical state to a soundtrack cue. Upgrade and
+// clear/victory/defeat duck the current stage bed in place instead of cutting
+// to the title loop (which used to overlap the stage-clear/victory/defeat
+// fanfares and restart title music from 0).
 func musicCueFor(w *world, focused bool) musicCue {
 	cue := musicCue{station: bgmBattle, gain: 1}
 	switch w.state {
-	case stateTitle, stateVictory, stateDefeat:
+	case stateTitle, stateSetup:
 		cue.station = bgmTitle
 	case stateUpgrade:
 		cue.station = bgmBattle
 		cue.gain = 0.72
 	case stateIntro:
-		cue.station = bgmBattle
+		cue.station = bgmBattle // briefing stays on battle bed; boss theme starts on BeginBattle
 	case stateBattle:
-		if w.stage >= 0 && w.stage < len(stageDefs) {
-			wd := stageDefs[w.stage].waves
-			if w.wave >= 0 && w.wave < len(wd) && wd[w.wave].boss {
-				cue.station = bgmBoss
-			}
-		}
+		cue.station = stageMusicStation(w)
+	case stateStageClear:
+		cue.station = stageMusicStation(w)
+		cue.gain = 0.5
+	case stateVictory:
+		cue.station = stageMusicStation(w)
+		cue.gain = 0.24
+	case stateDefeat:
+		cue.station = stageMusicStation(w)
+		cue.gain = 0.22
 	default:
 		cue.station = bgmTitle
 	}
@@ -83,7 +100,11 @@ func musicCueFor(w *world, focused bool) musicCue {
 	if !focused {
 		cue.gain = min(cue.gain, 0.32)
 	}
-	if cue.station == bgmBoss {
+	// Aftermath states never keep war drums pounding under fanfares.
+	if w.state == stateStageClear || w.state == stateVictory || w.state == stateDefeat {
+		return cue
+	}
+	if cue.station == bgmBoss && w.state == stateBattle {
 		for i := range w.enemies {
 			e := &w.enemies[i]
 			if enemySpecFor(e.kind).isBoss && e.hp > 0 && e.phase >= 2 {
@@ -138,6 +159,53 @@ type musicEngine struct {
 	lastWarGain float64
 	volScale    float64 // master * BGM user volume (0..1), defaults to 1 until set
 	volScaleSet bool
+
+	// Bounded crossfade state (applied once per fixed Update step).
+	retiring [8]retiringPlayer
+	retireN  int
+	fadeLeft int
+}
+
+const musicCrossfadeSteps = 24 // ~0.4 s at 60 Hz
+
+type retiringPlayer struct {
+	p        *audio.Player
+	startVol float64
+	left     int
+}
+
+func (m *musicEngine) pushRetiring(p *audio.Player) {
+	if p == nil {
+		return
+	}
+	if m.retireN >= len(m.retiring) {
+		// Force-stop oldest fading player to keep fixed bounded slots.
+		if m.retiring[0].p != nil {
+			m.retiring[0].p.Stop()
+		}
+		copy(m.retiring[0:], m.retiring[1:m.retireN])
+		m.retireN--
+	}
+	m.retiring[m.retireN] = retiringPlayer{p: p, startVol: p.Volume(), left: musicCrossfadeSteps}
+	m.retireN++
+}
+
+func (m *musicEngine) stepRetiring() {
+	n := 0
+	for i := 0; i < m.retireN; i++ {
+		r := m.retiring[i]
+		r.left--
+		if r.p == nil || r.left <= 0 {
+			if r.p != nil {
+				r.p.Stop()
+			}
+			continue
+		}
+		r.p.SetVolume(r.startVol * float64(r.left) / musicCrossfadeSteps)
+		m.retiring[n] = r
+		n++
+	}
+	m.retireN = n
 }
 
 func (m *musicEngine) setVolumeScale(v float64) {
@@ -228,41 +296,72 @@ func (m *musicEngine) apply(cue musicCue, muted bool) {
 		wg = m.warVolume * gain
 	}
 
-	// Always apply volume/mute/ducking to whatever is currently playing BEFORE
-	// checking whether the requested station has finished synthesizing. (The
-	// previous early return caused mute/pause to be ignored during the boss
-	// synthesis window.)
-	if m.current != nil && m.started && (!m.volInit || gain != m.lastGain) {
-		m.current.SetVolume(m.baseVolume[m.station] * gain)
-	}
-	if m.warPlayer != nil && m.started && (!m.volInit || wg != m.lastWarGain) {
-		m.warPlayer.SetVolume(wg)
+	// Continue any in-progress crossfade-out players every fixed step.
+	m.stepRetiring()
+
+	// Apply volume/mute/ducking to current players BEFORE checking whether the
+	// requested target track is ready (and outside fade-in ramps).
+	if m.fadeLeft == 0 {
+		if m.current != nil && m.started && (!m.volInit || gain != m.lastGain) {
+			m.current.SetVolume(m.baseVolume[m.station] * gain)
+		}
+		if m.warPlayer != nil && m.started && (!m.volInit || wg != m.lastWarGain) {
+			m.warPlayer.SetVolume(wg)
+		}
 	}
 	m.lastGain = gain
 	m.lastWarGain = wg
 
-	// Do not burn CPU/memory synthesizing the ~22 MB boss PCM while muted; if
-	// unmuted later on the boss wave, the next apply() requests it immediately.
+	// Do not burn CPU/memory synthesizing the ~22 MB boss PCM while muted.
 	if cue.station == bgmBoss && !muted {
 		m.requestBossBuild()
 	}
-	// Keep the previous piece playing (with updated volume above) while the
-	// requested piece is still being synthesized. Boss waits for its war layer.
+	// Keep current piece (with updated volume above) while target synthesizes.
 	if m.tracks[cue.station] == nil || (cue.station == bgmBoss && m.war == nil) {
 		return
 	}
 	if !m.started || cue.station != m.station {
-		m.stop()
+		crossfade := m.started && m.current != nil
+		if crossfade {
+			// Move old players to bounded crossfade-out list rather than hard stop.
+			m.pushRetiring(m.current)
+			m.pushRetiring(m.warPlayer)
+			m.current = nil
+			m.warPlayer = nil
+		} else {
+			m.stop()
+		}
 		m.station = cue.station
 		m.started = true
 		m.volInit = true
-		m.current = m.tracks[m.station].NewPlayer().SetLoop(true).SetVolume(m.baseVolume[m.station] * gain)
+		startVol := m.baseVolume[m.station] * gain
+		if crossfade {
+			startVol = 0
+			m.fadeLeft = musicCrossfadeSteps
+		} else {
+			m.fadeLeft = 0
+		}
+		m.current = m.tracks[m.station].NewPlayer().SetLoop(true).SetVolume(startVol)
 		m.current.Play()
 		if m.station == bgmBoss {
 			m.warPlayer = m.war.NewPlayer().SetLoop(true).SetVolume(wg)
+			if crossfade {
+				m.warPlayer.SetVolume(0)
+			}
 			m.warPlayer.Play()
 		}
-		return
+	}
+	// Step fade-in for a freshly crossfaded track (scaled by current mute/gain so
+	// pressing M during a fade still silences immediately).
+	if m.fadeLeft > 0 {
+		m.fadeLeft--
+		ratio := 1 - float64(m.fadeLeft)/musicCrossfadeSteps
+		if m.current != nil {
+			m.current.SetVolume(m.baseVolume[m.station] * gain * ratio)
+		}
+		if m.warPlayer != nil {
+			m.warPlayer.SetVolume(wg * ratio)
+		}
 	}
 }
 
@@ -275,6 +374,14 @@ func (m *musicEngine) stop() {
 		m.warPlayer.Stop()
 		m.warPlayer = nil
 	}
+	for i := 0; i < m.retireN; i++ {
+		if m.retiring[i].p != nil {
+			m.retiring[i].p.Stop()
+		}
+		m.retiring[i] = retiringPlayer{}
+	}
+	m.retireN = 0
+	m.fadeLeft = 0
 	m.started = false
 	m.volInit = false
 }

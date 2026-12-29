@@ -544,6 +544,7 @@ func (g *nightGame) Update(in *game.Input) {
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)
 
 	if g.snd != nil {
+		g.snd.setEventPan(w.eventPanAverage())
 		g.snd.setVolumeScale(g.prefs.SFXVolume * g.prefs.MasterVolume)
 		g.snd.music.setVolumeScale(g.prefs.BGMVolume * g.prefs.MasterVolume)
 		g.snd.play(w.events, g.muted)

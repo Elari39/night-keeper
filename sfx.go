@@ -17,11 +17,19 @@ type sounds struct {
 	victory, defeat                      *audio.Sound
 	qte, slow, bow, crossbow             *audio.Sound
 	cast, chakram, uiTick                *audio.Sound
+	warnCharge, warnBlast                *audio.Sound
 	music                                *musicEngine
 	rng                                  *rand.Rand
 	lastUITick                           time.Time
 	volumeScale                          float64
 	volumeScaleSet                       bool
+
+	// Cross-frame active SFX voice list (bounded fixed array, zero heap alloc
+	// per frame): managed in sfx_voices.go.
+	active  [maxActiveVoices]activeVoice
+	activeN int
+	warnCD  int
+	warnPan float64
 }
 
 // synthSound renders a mono one-shot, normalizes its peak and trims both
@@ -38,7 +46,22 @@ func synthSound(d float64, f func(t float64) float64) *audio.Sound {
 	return audio.NewSound(sfxRate, 1, buf)
 }
 
-func midiHz(m int) float64 { return 440 * math.Pow(2, float64(m-69)/12) }
+// midiHzTable precomputes MIDI 0..127 frequencies once (exact math.Pow values)
+// so neither SFX sample loops nor BGM note loops recompute Pow per sample/note.
+var midiHzTable = func() [128]float64 {
+	var t [128]float64
+	for m := range t {
+		t[m] = 440 * math.Pow(2, float64(m-69)/12)
+	}
+	return t
+}()
+
+func midiHz(m int) float64 {
+	if m >= 0 && m < 128 {
+		return midiHzTable[m]
+	}
+	return 440 * math.Pow(2, float64(m-69)/12)
+}
 
 func noiseGen(seed uint64) func() float64 {
 	rng := rand.New(rand.NewPCG(seed, seed^0xa0761d6478bd642f))
@@ -70,13 +93,22 @@ func bellKey(f, t float64) float64 {
 		0.2*math.Sin(2*math.Pi*f*5.4*t)*math.Exp(-t*16)) * math.Exp(-t*3.2) * min(t/0.003, 1)
 }
 
+// melody precomputes note frequencies and onset times ONCE (never inside the
+// per-sample closure), so synthesizing a melody never allocates slices/closures
+// or computes midiHz per audio sample.
 func melody(notes []int, step, decay, gain float64) func(t float64) float64 {
+	freqs := make([]float64, len(notes))
+	starts := make([]float64, len(notes))
+	for i, m := range notes {
+		freqs[i] = midiHz(m)
+		starts[i] = float64(i) * step
+	}
 	return func(t float64) float64 {
 		var s float64
-		for i, m := range notes {
-			nt := t - float64(i)*step
+		for i := range freqs {
+			nt := t - starts[i]
 			if nt > 0 {
-				s += softPluck(midiHz(m), nt) * math.Exp(-nt*decay)
+				s += softPluck(freqs[i], nt) * math.Exp(-nt*decay)
 			}
 		}
 		return s * gain
@@ -196,6 +228,7 @@ func newSounds() *sounds {
 	})
 	// Lantern burst: sub drop, long tail, rising bells and a warm chord.
 	nb := noiseGen(1010)
+	burstSpells := melody([]int{62, 69, 74, 81, 86}, 0.07, 3.4, 0.30)
 	s.burst = synthSound(1.25, func(t float64) float64 {
 		n := nb()
 		boom := math.Sin(2*math.Pi*(54+90*math.Exp(-t*16))*t) * math.Exp(-t*4.2)
@@ -203,7 +236,7 @@ func newSounds() *sounds {
 		crack := n * math.Exp(-t*15) * 0.34
 		pad := softKey(midiHz(50), t)*0.13 + softKey(midiHz(57), t)*0.12 + softKey(midiHz(62), t)*0.11 +
 			softKey(midiHz(66), t)*0.09 + softKey(midiHz(69), t)*0.09
-		spells := melody([]int{62, 69, 74, 81, 86}, 0.07, 3.4, 0.30)(t)
+		spells := burstSpells(t)
 		bells := bellKey(midiHz(74), t-0.02)*0.22 + bellKey(midiHz(81), t-0.15)*0.2 + bellKey(midiHz(86), t-0.28)*0.16
 		return boom*0.72 + rumble + crack + pad*min(t*5, 1) + spells + bells
 	})
@@ -217,9 +250,10 @@ func newSounds() *sounds {
 	})
 	// Stage clear: rising plucked phrase with a soft bell halo.
 	ncl := noiseGen(1313)
+	clearArp := melody([]int{74, 78, 81, 86, 90}, 0.085, 2.8, 0.28)
 	s.clear = synthSound(1.35, func(t float64) float64 {
 		n := ncl()
-		arp := melody([]int{74, 78, 81, 86, 90}, 0.085, 2.8, 0.28)(t)
+		arp := clearArp(t)
 		halo := bellKey(midiHz(74), t)*0.14 + bellKey(midiHz(81), t-0.12)*0.12 + softKey(midiHz(50), t)*0.12 + softKey(midiHz(57), t)*0.11
 		return arp + halo + n*math.Exp(-t*70)*0.12
 	})
@@ -236,20 +270,22 @@ func newSounds() *sounds {
 		return growl*min(t*12, 1)*math.Exp(-t*2.7) + gong + n*math.Exp(-t*7)*0.22
 	})
 	// Victory: ascending heroic cadence with warm support.
+	victoryPhrase := melody([]int{74, 78, 81, 83, 81, 86, 90}, 0.135, 1.8, 0.25)
 	s.victory = synthSound(2.3, func(t float64) float64 {
-		m := melody([]int{74, 78, 81, 83, 81, 86, 90}, 0.135, 1.8, 0.25)(t)
+		m := victoryPhrase(t)
 		pad := softKey(midiHz(50), t)*0.12 + softKey(midiHz(57), t)*0.11 + softKey(midiHz(62), t)*0.1 + softKey(midiHz(66), t)*0.07
 		bells := bellKey(midiHz(81), t-0.75)*0.2 + bellKey(midiHz(86), t-0.90)*0.16
 		hit := math.Sin(2*math.Pi*72*t) * math.Exp(-t*10) * 0.22
 		return m*0.82 + pad*min(t*2.5, 1) + bells + hit
 	})
-	// Defeat: falling four-note sigh over a low drone.
+	// Defeat: falling four-note sigh over a low drone (note hz hoisted outside closure).
+	defeatHz := [4]float64{midiHz(69), midiHz(65), midiHz(64), midiHz(57)}
 	s.defeat = synthSound(1.85, func(t float64) float64 {
 		var x float64
-		for i, m := range []int{69, 65, 64, 57} {
+		for i := range defeatHz {
 			nt := t - float64(i)*0.27
 			if nt > 0 {
-				x += softKey(midiHz(m), nt) * math.Exp(-nt*2.2) * 0.33
+				x += softKey(defeatHz[i], nt) * math.Exp(-nt*2.2) * 0.33
 			}
 		}
 		drone := math.Sin(2*math.Pi*55*t)*0.16*math.Exp(-t*1.8) + softKey(midiHz(38), t)*0.12
@@ -310,6 +346,25 @@ func newSounds() *sounds {
 	s.uiTick = synthSound(0.075, func(t float64) float64 {
 		return softPluck(midiHz(84), t)*math.Exp(-t*46)*0.65 + math.Sin(2*math.Pi*1480*t)*math.Exp(-t*100)*0.2
 	})
+	// Enemy heavy windup cue: short rising tension tone (non-shrill, panned later).
+	nwc := noiseGen(2024)
+	var wclp float64
+	s.warnCharge = synthSound(0.16, func(t float64) float64 {
+		n := nwc()
+		wclp += (n - wclp) * 0.16
+		f := 310 + 1900*t
+		tone := math.Sin(2*math.Pi*f*t) * 0.55
+		air := (n - wclp) * 0.30
+		return (tone + air) * min(t/0.025, 1) * math.Exp(-t*8)
+	})
+	// Hazard rune detonation: low thump with brief warm debris burst.
+	nwb := noiseGen(2125)
+	s.warnBlast = synthSound(0.22, func(t float64) float64 {
+		n := nwb()
+		boom := math.Sin(2*math.Pi*(150-360*t)*t) * math.Exp(-t*16) * 0.9
+		crack := n * math.Exp(-t*42) * 0.35
+		return boom + crack
+	})
 	return s
 }
 
@@ -346,15 +401,37 @@ func (s *sounds) uiConfirm(muted bool) {
 	s.choose.NewPlayer().SetVolume(0.36 * s.effectiveVolumeScale()).SetSpeed(1.0).Play()
 }
 
-// play plays the given events, deduplicating frequent impacts in one batch.
-// The game's mute switch is checked by the caller.
-func (s *sounds) play(evs []soundEvent, muted bool) {
-	if s == nil || muted {
+func (s *sounds) setEventPan(pan float64) {
+	if s == nil {
 		return
 	}
-	volScale := s.effectiveVolumeScale()
-	if volScale <= 0 {
+	s.warnPan = min(0.85, max(-0.85, pan))
+}
+
+// play plays the given events with single-batch limits PLUS cross-frame voice
+// caps, total voice limit with priority preemption, stereo pan on positional
+// enemy warning cues, and instant silence of active voices when muted.
+func (s *sounds) play(evs []soundEvent, muted bool) {
+	if s == nil {
 		return
+	}
+	if muted {
+		s.stopAllVoices()
+		return
+	}
+	if s.warnCD > 0 {
+		s.warnCD--
+	}
+	s.pruneVoices()
+	volScale := s.effectiveVolumeScale()
+	if volScale <= 0 || len(evs) == 0 {
+		return
+	}
+	rndF := func() float64 {
+		if s.rng != nil {
+			return s.rng.Float64()
+		}
+		return 0.5
 	}
 	var played [evMenu + 1]int
 	hasQte := false
@@ -372,6 +449,9 @@ func (s *sounds) play(evs []soundEvent, muted bool) {
 		if ev == evSlow && hasQte {
 			continue
 		}
+		if ev == evWarnCharge && s.warnCD > 0 {
+			continue
+		}
 		limit := 1
 		switch ev {
 		case evHit:
@@ -380,63 +460,87 @@ func (s *sounds) play(evs []soundEvent, muted bool) {
 			limit = 2
 		case evBow, evCrossbow, evCast:
 			limit = 3
+		case evWarnBlast:
+			limit = 3
 		}
 		if played[ev] >= limit {
 			continue
 		}
+		// Cross-frame per-type voice cap (checked BEFORE creating a player).
+		if s.countActiveEvent(ev) >= voiceEventCap(ev) {
+			continue
+		}
+		prio := voicePriority(ev)
+		if !s.evictLowestFor(prio) {
+			continue
+		}
 		played[ev]++
+
 		var snd *audio.Sound
-		volume, speed := 1.0, 0.95+s.rng.Float64()*0.10
+		volume, speed := 1.0, 0.95+rndF()*0.10
 		switch ev {
 		case evSlash1:
-			snd, volume, speed = s.slash1, 0.62, 0.94+s.rng.Float64()*0.10
+			snd, volume, speed = s.slash1, 0.62, 0.94+rndF()*0.10
 		case evSlash2:
-			snd, volume, speed = s.slash2, 0.68, 0.96+s.rng.Float64()*0.08
+			snd, volume, speed = s.slash2, 0.68, 0.96+rndF()*0.08
 		case evSlash3:
-			snd, volume, speed = s.slash3, 0.82, 0.95+s.rng.Float64()*0.06
+			snd, volume, speed = s.slash3, 0.82, 0.95+rndF()*0.06
 		case evHit:
-			snd, volume, speed = s.hit, 0.66, 0.92+s.rng.Float64()*0.16
+			snd, volume, speed = s.hit, 0.62, 0.92+rndF()*0.16
 		case evHeavyHit:
-			snd, volume, speed = s.heavyHit, 0.9, 0.94+s.rng.Float64()*0.10
+			snd, volume, speed = s.heavyHit, 0.82, 0.94+rndF()*0.10
 		case evCut:
-			snd, volume, speed = s.cut, 0.62, 0.9+s.rng.Float64()*0.22
+			snd, volume, speed = s.cut, 0.58, 0.9+rndF()*0.22
 		case evKill:
-			snd, volume, speed = s.kill, 0.74, 0.94+s.rng.Float64()*0.12
+			snd, volume, speed = s.kill, 0.68, 0.94+rndF()*0.12
 		case evDash:
-			snd, volume = s.dash, 0.6
+			snd, volume = s.dash, 0.58
 		case evHurt:
-			snd, volume, speed = s.hurt, 0.86, 1
+			snd, volume, speed = s.hurt, 0.82, 1
 		case evBurst:
-			snd, volume, speed = s.burst, 0.95, 1
+			snd, volume, speed = s.burst, 0.88, 1
 		case evReady:
-			snd, volume, speed = s.ready, 0.7, 1
+			snd, volume, speed = s.ready, 0.68, 1
 		case evStageClear:
-			snd, volume, speed = s.clear, 0.84, 1
+			snd, volume, speed = s.clear, 0.80, 1
 		case evChoose:
-			snd, volume, speed = s.choose, 0.74, 1
+			snd, volume, speed = s.choose, 0.72, 1
 		case evBossPhase:
-			snd, volume, speed = s.phase, 0.78, 1
+			snd, volume, speed = s.phase, 0.76, 1
 		case evVictory:
-			snd, volume, speed = s.victory, 0.9, 1
+			snd, volume, speed = s.victory, 0.88, 1
 		case evDefeat:
-			snd, volume, speed = s.defeat, 0.84, 1
+			snd, volume, speed = s.defeat, 0.82, 1
 		case evQte:
-			snd, volume, speed = s.qte, 0.82, 1
+			snd, volume, speed = s.qte, 0.80, 1
 		case evSlow:
-			snd, volume, speed = s.slow, 0.45, 0.96+s.rng.Float64()*0.08
+			snd, volume, speed = s.slow, 0.42, 0.96+rndF()*0.08
 		case evBow:
-			snd, volume, speed = s.bow, 0.50, 0.94+s.rng.Float64()*0.12
+			snd, volume, speed = s.bow, 0.48, 0.94+rndF()*0.12
 		case evCrossbow:
-			snd, volume, speed = s.crossbow, 0.62, 0.94+s.rng.Float64()*0.12
+			snd, volume, speed = s.crossbow, 0.60, 0.94+rndF()*0.12
 		case evCast:
-			snd, volume, speed = s.cast, 0.48, 0.95+s.rng.Float64()*0.10
+			snd, volume, speed = s.cast, 0.46, 0.95+rndF()*0.10
 		case evChakram:
-			snd, volume, speed = s.chakram, 0.46, 0.95+s.rng.Float64()*0.10
+			snd, volume, speed = s.chakram, 0.44, 0.95+rndF()*0.10
+		case evWarnCharge:
+			snd, volume, speed = s.warnCharge, 0.55, 1.0
+		case evWarnBlast:
+			snd, volume, speed = s.warnBlast, 0.58, 0.96+rndF()*0.08
 		case evMenu:
 			snd, volume, speed = s.uiTick, 0.32, 1
 		}
 		if snd != nil {
-			snd.NewPlayer().SetVolume(volume * volScale).SetSpeed(speed).Play()
+			p := snd.NewPlayer().SetVolume(volume * volScale).SetSpeed(speed)
+			if ev == evWarnCharge || ev == evWarnBlast {
+				p.SetPan(s.warnPan)
+			}
+			p.Play()
+			s.active[s.activeN] = activeVoice{p: p, ev: ev, priority: prio}
+			s.activeN++
+			if ev == evWarnCharge {
+				s.warnCD = 10 // minimum ~0.16s between rising windup cues
+			}
 		}
 	}
 }
