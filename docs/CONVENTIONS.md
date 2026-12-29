@@ -20,17 +20,17 @@
 - 新的运行期文件必须放进 `assets/px`、`assets/ui` 或 `assets/fonts` 之一；新增嵌入目录时同步更新 `art.go` 的 `//go:embed` 注释与 `README.md`。
 - 素材处理脚本、原始图、提示词、回执与检查图只能放在 `design/art/`（脚本输出统一写入 `design/art/preview/`），不得进入 `assets/` 或 `docs/preview/`。
 - 脚本禁止硬编码本机绝对路径：一律基于 `Path(__file__).resolve().parent` 或 `$PSScriptRoot` 解析，外部工具如 `windres` 通过 `PATH` 或环境变量 `WINDRES` 查找。
-- 截图、试听音频只放 `docs/preview/`；交付截图由 `snapshots_test.go` 生成，不要手工覆盖。
+- 截图、试听音频只放 `docs/preview/`；交付截图由 `TestRenderSnapshots` 生成到临时目录（设置 `NIGHTKEEPER_SNAPSHOT_DIR`），**经 `ViewImage` 逐张目视确认后**再按既定文件名映射原样复制到 `docs/preview/`（禁止未目检直接批量覆盖、禁止 P 图改字），并在提交说明中记录替换原因与快照来源映射。
 
 ## Go 代码风格
 
-- 统一 `gofmt`；提交前运行 `.\scripts\check.ps1 -Short`（或至少 `gofmt -l`、`go vet ./...`）。
+- 统一 `gofmt`；提交前运行 `.\scripts\check.ps1 -Short`，并额外跑 **`go build` 非测试构建**（输出到 gitignored 的 `build/`，如 `go build -o build/nightkeeper-dev.exe .`——防止生产代码引用定义在 `_test.go` 中的辅助函数导致 `go test` 过但 `go build` 断裂，3B-1 的 `enemyByID` 教训）与 `py -3 design/art/build_fonts.py --check`（0 缺失）再提交。
 - 文件按领域拆分（如 `world.go`、`ui_setup.go`、`profile.go`），新功能优先新建同领域文件或追加到既有领域文件，避免“杂项”大文件；测试放在同包 `*_test.go`。
 - 导出标识符写 Go doc 注释；包级说明集中在 `doc.go`。
 - 逻辑与表现分离：`world` 及以下不依赖 Mygo 输入或绘制；`nightGame` / `ui_*.go` 负责适配。存档逻辑 `profile.go` 保持纯逻辑、可单测，不引用 Mygo。
 - 状态与数据流：`world.state` 只表示局内状态；横切覆层（如灯录）用 `nightGame` 字段表示，不伪造 `world` 状态。
-- 数值集中在 `loadout.go`（英雄/灯器/灯印与分级曲线）、`specs.go`（敌人 `enemySpec` 基础数值与打断/格挡规则表）、`stages.go`（关卡波次）与 `enemies.go` / `enemies_b3.go`（AI 与 `stageScaling` 关卡缩放、AI 与预警共用的 `stoneWindup` 等蓄力时长常量），不要在绘制代码里写死平衡数值或重复定义蓄力时长常量。机制灯印与动态英雄被动集中在 `rune_mech.go`，选印权重/保底/重骰集中在 `draft.go`（新代码遵循纯逻辑不 import Mygo）。
-- 界面文案使用简体中文；可点击区域的矩形统一登记在 `ui_layout.go` 的常量中，绘制与命中都引用同一常量，并由测试校验不重叠、不越界。
+- 数值集中在 `loadout.go`（英雄/灯器/灯印与分级曲线）、`specs.go`（敌人 `enemySpec` 基础数值与打断/格挡规则表）、`stages.go`（关卡波次）与 `enemies.go` / `enemies_b3.go`（AI 与 `stageScaling` 关卡缩放、AI 与预警共用的 `stoneWindup` 等蓄力时长常量），不要在绘制代码里写死平衡数值或重复定义蓄力时长常量。机制灯印与动态英雄被动集中在 `rune_mech.go`，选印权重/保底/重骰集中在 `draft.go`；局外天赋上限/灯屑经济集中在 `meta.go`，4C Ascension 表/词缀池/种子码集中在 `challenge.go`（纯逻辑不 import Mygo），灯录 Hub 数据与上限集中在 `records_meta.go`。
+- 界面文案使用简体中文；可点击区域的矩形统一登记在 `ui_layout.go` 中（函数式 `xxxRect` 常量矩形或参数化槽位矩形），绘制与命中 `targetAtLogical`/`targetAtXxx` 都引用同一函数，并由测试校验不重叠、不越界。
 - 所有渲染使用 1280×720 逻辑坐标，经 Mygo 视图变换缩放；不要在绘制代码中读取窗口像素尺寸。
 
 ## 性能约定
@@ -52,8 +52,8 @@
 
 - 精灵：`py -3 design/art/process_pixel.py`（读 `design/art/pixel_raw/`，预乘 `RGBa` LANCZOS 写 `assets/px/`；有 `main` guard 与 `--only` 定点参数，日常新增只跑 `--only <新源名>` 不重写旧立绘）。新内容 AI 生图：`py -3 design/art/gen_content_art.py --only ...`（读 `DRAWING_API_URL` / `DRAWING_API_KEY` / `DRAWING_API_MODEL`，支持 `/v1` 根路径规范化，**零网络超时/5xx 自动重试**、默认跳过已有原图防重扣，绝不打印或写入 key；联络表目检确认后才写 `assets/px`）。
 - 旧素材：`py -3 design/art/process_art.py`（读 `design/art/raw/`，写 `design/art/legacy/`）。
-- UI 素材：`py -3 design/art/gen_ui_art.py`（需外部服务与 API key，只读环境变量）→ `py -3 design/art/process_ui.py`（写 `assets/ui/` 与 `design/art/preview/ui_preview_sheet.png`）。
-- 字体子集：按 `assets/fonts/README.md` 安装临时 fontTools 后运行 `py -3 design/art/build_fonts.py`。
+- UI 素材：`py -3 design/art/gen_ui_art.py` → `py -3 design/art/process_ui.py`（写 `assets/ui/` 与 `design/art/preview/ui_preview_sheet.png`）。`gen_ui_art.py` 已去硬编码第三方端点：必须显式传 `--endpoint` 或设置 `NK_IMAGE_API_ENDPOINT`/`DRAWING_API_URL`（支持 `/v1` 根路径自动补全），Key 只从环境变量或 Windows User 注册表读取（`NK_IMAGE_API_KEY`/`DRAWING_API_KEY`/`OPENAI_API_KEY`），模型白名单同 `DRAWING_API_MODEL`；**默认 `--network-retries 0` 零网络重试**、禁止 30x 自动重定向重发 POST、HTTP 200 后下载/解码失败绝不重发付费 POST、已有原图默认跳过（`--force` 显式重做），仅保留 HTTP 400 参数降级。
+- 字体子集：按 `assets/fonts/README.md` 运行 `py -3 design/art/build_fonts.py`（或先跑只读 `--check`）；当前字体已内嵌 GB2312 一、二级全部 **6763** 个汉字 + 符号 + 项目源码字符（保留 `wght` 轴），常规新中文文案无需重新子集化，只需 `--check` 确认 0 缺失。Python 依赖版本统一见 `design/art/requirements.txt`（`pillow==12.2.0`、`fonttools==4.62.1`）。
 - 图标：`py -3 design/art/build_icon.py` 重新生成 `.ico`、窗口 PNG 并（若找到 `windres`）编译 `icon_windows_amd64.syso`；之后用 `py -3 design/art/verify_exe_icon.py` 校验 exe 内嵌图标。
 - 处理后的二进制产物与脚本的路径约定见各脚本顶部注释；移动目录后需同步更新 `README.md`、`design/art/ASSETS.md` 与脚本内的相对路径。
 
@@ -65,5 +65,5 @@
   - `perf(world): reuse projectile dead buffer and cache stats per frame`
   - `chore(repo): move art sources under design/art and add scripts/`
 - 一次提交只做一件事；目录移动与内容修改分开提交，便于 `git diff --stat -M` 审阅重命名。
-- 提交前确认：`gofmt` 干净、`go vet ./...` 通过、`go test ./...` 通过、未提交 `build/` 或临时文件、未硬编码本机路径。
-- 发布前使用 `.\scripts\build.ps1` 重新构建，并在真实窗口启动冒烟。
+- 提交前确认：`gofmt` 干净、`go vet ./...` 通过、`go build` 非测试构建通过、`go test ./...` 通过、`build_fonts.py --check` 0 缺失、未提交 `build/` 或临时文件、未硬编码本机路径、凭证与真实 key 字节零泄漏（AI 生图脚本相关提交必查）。每完成一个规划批次单独做一次 Conventional Commit（除非维护者另行要求，**只 commit 不 push、不 `--amend`、不 `--no-verify`**）。
+- 发布前使用 `.\scripts\build.ps1 -Version <版本> -Package` 重新构建打包并用 `py -3 design/art/verify_exe_icon.py build\NightKeeper.exe` 校验图标；沙箱/自动化环境不直接弹出真实 GUI 窗口（以 `go build` + 无头 `ui.Tester` 测试与包内 SHA256 复算、二进制内嵌版本字节校验代替），交付说明中提示维护者本地双击 `NightKeeper.exe` 做真实窗口冒烟。

@@ -193,3 +193,18 @@
   - 后处理：按 16:9 裁取窗口 `(0, 179)-(1448, 993)`（垂直中心偏下 0.54H 多留石板广场，少留石窟顶壁）后 LANCZOS 等比缩至 **1536×864 RGB**（与 `bg_stage1..3` 一致），不拉伸。
   - 目检：外圈石灯冢、无字石龛与微暖余烬环绕，中央约 70% 青灰石板地面平整低对比、无大火盆/符阵/文字/人物/UI，适合叠放暖金灯潮灯域与弹幕预警圈。最终文件 `assets/px/bg_stage4.png`。
 - 联络表目检图：`design/art/preview/stage4_boss_bg_sheet.png`；游戏内集成快照 `stage4_tide_battle.png`、`xuanming_wave1_telegraph.png`、`xuanming_wave2_telegraph.png` 均已渲染目检通过（两波预警以扩张金射线 vs 紫粉横杠+收缩圆环区分）。凭证字节扫描确认 0 泄漏。
+
+
+---
+
+## 第六轮：批次 P3 管线安全审计、依赖锁定与交付预览同步
+
+- **依赖锁定**：新增 `design/art/requirements.txt`，以本机 `pip show` 实测版本钉住 `pillow==12.2.0`、`fonttools==4.62.1`（fontTools 版本与 `.github/workflows/ci.yml` 固定安装版本一致）。开发环境子集字体已含 GB2312 一、二级 6763 汉字，`build_fonts.py --check` 实测检查全部 `.go` 文案 0 缺失。
+- **`gen_ui_art.py` 安全重写（已离线故障注入验证）**：
+  - 删除硬编码第三方默认端点 `DEFAULT_ENDPOINT = "https://..."`，改为强制 `--endpoint` 或环境变量/Windows HKCU `Environment` 的 `NK_IMAGE_API_ENDPOINT` / `DRAWING_API_URL`（缺失时报错退出码 2、**零网络调用**，支持 `/v1` 根路径自动规范化）；模型支持 `--model` / `DRAWING_API_MODEL` 且仅允许 `gpt-image-2.6-flare`（默认）与 `gpt-image-2.6-sunburst`；Key 仅从 `NK_IMAGE_API_KEY`/`DRAWING_API_KEY`/`OPENAI_API_KEY`（环境或 HKCU）读取，所有错误摘要经 `sanitize` 脱敏。
+  - 默认 `--network-retries 0`：超时/连接重置默认**零重试**，只有显式传 `--network-retries N` 才做有界重试；所有 POST 走 `_NoRedirectHandler` 禁止 30x 自动跟随重发（HTTP 307 测试验证只调用 1 次即失败退出）。
+  - **修复 HTTP 200 后重复付费隐患**：旧版收到 200 后若 `url` 下载或 JSON/图片解码抛异常会把 `status` 改成 502 触发重新 POST 付费请求；新版在 HTTP 200 后发生下载/解码异常一律记录脱敏错误回执并立即失败返回（离线测试注入坏 JSON 与下载失败，验证 POST 均只调用 **1 次**）。
+  - 默认跳过已有原图（防重扣，`--force` 显式重做）；`--dry-run` 无需端点或 key、不写回执/原图，只写提示词；HTTP 400 参数降级仅对明确的 background/size 拒绝保留一次。离线 9 组测试全部通过，仓库内 `.py` 已 grep 确认不含任何硬编码生图域名。
+- **`process_pixel.py` 参数补全**：保留 `main()` guard 与 `--only`/`--dry-run`/`--no-legacy`，新增 `--raw-dir`/`--out-dir`（默认仍为 `design/art/pixel_raw` 与 `assets/px`）以及 `xuanming` 原图回退查找（`gen_content_art.py` 把玄冥原图存于 `design/art/raw/xuanming_raw.png`）。已验证 `--help` 与 `--dry-run` 对 `assets/px` 与预览图**零写入**；`--dry-run` 现能解析全部 11 个立绘原图；向临时 `--out-dir` 单独输出 `xuanming.png` 与已入库 `assets/px/xuanming.png` **逐像素完全一致**。
+- **`verify_exe_icon.py` 检查**：脚本只把重构出的 ICO/PNG 写到 `design/art/preview/`（已跟踪文件重构字节一致），**从不写 `docs/preview/` 或 `assets/`**。P3 用 `build.ps1` 产出的发布 exe 实测 Windows Shell `ExtractIconExW` 图标数 = 1，重构 ICO 含全部 7 种尺寸（16/24/32/48/64/128/256）。
+- **交付预览同步**：`docs/preview/` 已按最新生产代码重新渲染 `TestRenderSnapshots`（52 张）并逐张目检后更新，替换了此前停留在旧版文案（如「三关」、旧 14 灯印构图）的 12 张旧图并新增 6 张亮点图（第 4 关灯潮战、玄冥第二波螺旋预警、天赋面板、灯录 Hub、夜行图鉴、进阶挑战面板）；所有 PNG 均与测试输出字节一致。

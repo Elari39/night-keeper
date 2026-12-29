@@ -33,6 +33,8 @@
 | 全屏切换 | `F11` 或设置内「全屏显示」行 | 进入/退出全屏；状态自动记忆 |
 | 确认 / 选择 | `Enter`、`Space` 或鼠标左键 | 标题进入整备、开始战斗、确认过关；标题/开场/过关/胜利页点击内容区空白处亦可快捷继续（黑边除外） |
 | 重试本关 / 回标题 | `R` / `T`（失败或暂停界面） | 重试回满生命并保留已持有灯印；回标题结束本轮 |
+| 灯印总览 | 整备按 `G` 或点击右栏「总览」按钮 | 打开 15 枚/页分页总览网格（覆盖全部 24 枚灯印）：`←`/`→`（`A`/`D`）翻页、`1–4` 切目标槽、点击卡片填入并自动互换重复槽位；`Esc`/`G`/`Enter` 关闭 |
+| 选印重骰 | 过关选印界面按 `R` 或点击右上「重骰」按钮 | 先扣本关 1 次免费重骰，再扣辉灯精英掉落的重骰符（单局最多 2 枚，跨关保留），重抽三张灯印牌 |
 | 灯录 Hub | 标题界面 `L` 或点击「灯录」按钮；暂停界面按 `L` | 打开四页签灯录中心（`1–4` 直选页签、`Q`/`E` 循环切页签；`←`/`→` 或底部按钮翻页；最近对局与图鉴内 `↑`/`↓`（`W`/`S`）移动选择，图鉴内 `A`/`D` 切换妖物/灯器/灯印分类）。`Esc` / `L` / `Enter` / `Space` 或点击非交互空白处关闭。标题打开返回标题，暂停打开关闭后**仍停留在暂停菜单**；点击页签、列表条目、分类或翻页按钮只执行对应交互、绝不关闭页面。 |
 | 天赋与预设面板 | 整备按 `B` 或点击顶部「天赋·预设」按钮 | 打开天赋/灯焰外观/4 槽预设面板；`1–5` 升级对应天赋，`Esc` 关闭返回整备（不会误触发整备快捷键） |
 | 进阶与种子挑战面板 | 整备按 `V` 或点击左栏「难度/种子」入口按钮 | `1–6` 或 `↑↓` 选进阶阶数（未解锁级拒绝并提示）；`N` 普通/进阶、`D` 每日挑战、`C` 编辑自定义种子、`R` 随机种子；编辑种子时 `A–Z`/`0–9` 输入、`Backspace` 删尾、`Enter` 完成、`Esc` 放弃编辑；非编辑态 `Enter` 确认返回、`Space` 立即提灯出发，`Esc` 关闭返回整备 |
@@ -247,7 +249,7 @@
 |---|---|
 | ![完美闪避与迟滞](docs/preview/qte_dodge.png) | ![过关结算](docs/preview/stage_clear.png) |
 
-| 过关后三选一 | 终将战 · 魇狂 |
+| 过关后三选一（机制灯印 + 重骰） | 第三关终阵首领 · 吞光魇魇狂 |
 |---|---|
 | ![选印界面](docs/preview/upgrade.png) | ![吞光魇战](docs/preview/battle_boss.png) |
 
@@ -255,7 +257,23 @@
 |---|---|
 | ![通关总结](docs/preview/victory.png) | ![失败界面](docs/preview/defeat.png) |
 
-另有整备界面第二套搭配预览：[`docs/preview/setup_alt.png`](docs/preview/setup_alt.png)，以及同一帧在减弱闪烁模式下的对照画面 [`docs/preview/qte_dodge_reduced.png`](docs/preview/qte_dodge_reduced.png)（保留减速标记、预警、暴击/击杀飘字与横幅文字，但不绘制速度线、泛青与滑入放大）。更多截图在 [`docs/preview/`](docs/preview/)。
+**更多关卡、首领与局外成长亮点**：
+
+| 第四关永夜灯冢 · 暖灯域与新妖/辉灯精英 | 最终首领 · 玄冥灯主二阶段错角 18° 第二波螺旋预警 |
+|---|---|
+| ![第四关灯潮战](docs/preview/stage4_tide_battle.png) | ![玄冥二阶段预警](docs/preview/xuanming_wave2_telegraph.png) |
+
+| 进阶 A0–A5 与每日/自定义种子挑战面板 | 灯芯天赋、4 槽预设与纯外观灯焰面板 |
+|---|---|
+| ![进阶与挑战面板](docs/preview/challenge_modal_ascension.png) | ![天赋与预设面板](docs/preview/talents_overlay.png) |
+
+| 灯录 Hub · 印记成就页签 | 夜行图鉴 · 妖物立绘与数值机制档案 |
+|---|---|
+| ![灯录 Hub](docs/preview/records_hub_achievements.png) | ![夜行图鉴](docs/preview/codex_enemy_detail.png) |
+
+另有整备界面第二套搭配预览：[`docs/preview/setup_alt.png`](docs/preview/setup_alt.png)（白露 + 星火杖，含左栏「难度/种子」入口），以及同一帧在减弱闪烁模式下的对照画面 [`docs/preview/qte_dodge_reduced.png`](docs/preview/qte_dodge_reduced.png)（保留减速标记、预警、暴击/击杀飘字与横幅文字，但不绘制速度线、泛青与滑入放大）。
+
+> **预览图来源与目检说明**：`docs/preview/` 中全部 PNG 均为 `TestRenderSnapshots` 渲染原图经 `ViewImage` 逐张目检后的原样复制（字节一致，零手工改图），默认 `go test` 只写测试临时目录、绝不覆盖本目录。为兼容既有链接保留的少量历史文件名与快照原名的对应关系为：`setup_alt.png`←`setup.png`、`battle_boss.png`←`stage3_boss.png`、`battle_caster.png`←`staff_battle.png`、`battle_chakram.png`←`chakram_battle.png`、`qte_dodge.png`←`battle_qte.png`、`qte_dodge_reduced.png`←`battle_qte_reduced.png`、`upgrade.png`←`upgrade_lv3_reroll.png`；其余新增亮点预览直接使用同名快照文件。更多目检快照可在本地设置 `NIGHTKEEPER_SNAPSHOT_DIR` 输出。
 
 ## 声音与打击反馈
 
@@ -341,13 +359,13 @@ go.mod / go.sum     模块定义与依赖锁定
 icon_windows_amd64.syso  windres 编译的 COFF 图标资源（go build 在 windows/amd64 自动链接进 exe）
 
 assets/             运行资源（随源码提交，其中前三项被 go:embed 打包）
-  px/                 15 个战斗精灵与三张关卡底图
+  px/                 15 张角色/妖物/首领立绘精灵与四张关卡底图（共 19 个 PNG）
   ui/                 4 张 UI 专属美术素材 + 窗口图标 PNG
   fonts/              子集化可变字体、OFL 许可与字体说明
   nightkeeper.ico     应用多尺寸图标（16/24/32/48/64/128/256），构建 .syso 的源文件
 
 scripts/            工程脚本（均可从任意工作目录执行）
-  build.ps1           发布构建：Windows GUI 子系统、无控制台窗口，默认输出 build\NightKeeper.exe
+  build.ps1           发布构建：Windows GUI 子系统、无控制台窗口；支持 -Version 注入版本号与 -Package 打包 zip+SHA256
   check.ps1           质量门禁：gofmt + go vet + go test，支持 -Short / -Race
   windows/nightkeeper.rc  windres 资源脚本（相对路径引用 assets/nightkeeper.ico）
 
@@ -362,6 +380,7 @@ design/             设计与素材来源（不参与构建、不进二进制）
 docs/               文档与交付预览
   ARCHITECTURE.md     运行时架构、状态机、存档数据流与性能要点
   CONVENTIONS.md      工程规范：目录布局、命名、格式、测试、提交与资源流水线
+LICENSE / THIRD_PARTY_NOTICES.md  MIT 主许可（Elari39）与第三方 Go 模块/内嵌字体完整许可声明（随发布包分发）
   preview/            界面预览截图与配乐试听 MP3
 
 build/              构建产物目录（不入库）
@@ -371,7 +390,7 @@ CHANGELOG.md        变更记录
 
 ## 从源码构建与测试
 
-需要 Go（开发环境为 Go 1.27.3）；其余依赖由 Go 模块管理。
+需要 Go（开发环境为 Go 1.27.3）；其余依赖由 Go 模块管理。运行期美术与字体均已嵌入二进制（完整第三方许可随附于仓库根 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。
 
 ```powershell
 .\scripts\build.ps1          # 发布构建 -> build\NightKeeper.exe
@@ -380,32 +399,55 @@ CHANGELOG.md        变更记录
 .\scripts\check.ps1 -Race    # 竞态检测（较慢，约 4–5 分钟）
 ```
 
-`scripts/build.ps1` 等价于 `go build -trimpath -ldflags '-s -w -H=windowsgui' -o build\NightKeeper.exe .`；直接运行 `go build` 而不带 `-H=windowsgui` 会重新得到带控制台窗口的版本。`-Output` 可指定其它输出路径（相对路径按仓库根解析）。也可单独运行 `go vet ./...`、`go test ./...`。工程约定与目录职责见 [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)，运行时架构见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
+`scripts/build.ps1` 默认执行 `go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=<版本>" -o build\NightKeeper.exe .`（在 PowerShell 内直接调用 `git describe --tags --always --dirty` 解析默认版本，失败回退 `0.1.0-dev`）；直接运行 `go build` 而不带 `-H=windowsgui` 会重新得到带控制台窗口的版本。版本号写入 `main.version` 并显示在**标题界面右下角小字**（如 `v1.0.0` 或 `dev`）。`-Output` 可指定其它输出路径（相对路径按仓库根解析）。
+
+发布打包（`-Package`）：
+
+```powershell
+.\scripts\build.ps1 -Version 1.0.0 -Package
+```
+
+产物位于 gitignored 的 `build/` 目录：
+- `NightKeeper.exe`（已注入版本号，Windows Shell `ExtractIconExW` 可识别 7 尺寸内嵌图标 16/24/32/48/64/128/256）；
+- `NightKeeper-1.0.0-windows-amd64.zip`：内含 `NightKeeper.exe`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`、英文说明 `PLAY.txt` 及覆盖全部载荷文件的 `SHA256SUMS.txt`；脚本打包后会**解压到临时目录逐项复算 SHA256 验证包内哈希一致**（解压临时目录自动清理）；
+- `NightKeeper-1.0.0-windows-amd64.zip.sha256`：zip 文件自身哈希的外挂校验文件（`<sha256>  <文件名>` 格式）。
+
+也可单独运行 `go vet ./...`、`go test ./...`。工程约定与目录职责见 [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)，运行时架构见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 测试覆盖：
 
 - **战斗与职业**：六件灯器的主武、三类绝技、能量与吸血、暴击与范围缩放、各敌人 AI 与 Boss 转阶段、冲锋方向在预警后固定、完美闪避判定窗口与迟滞减速/恢复、盾卫扇形与纸傀分裂、重试保留灯印。
-- **流程与真实 view**：通过 Mygo `ui.Tester` 驱动真实 `nightGame.view`，验证标题→整备→三关→过关结算→选印→通关、整备选人/选武器/四槽换印/不可重复校验、卡片与箭头的鼠标点击、失败重试、键盘与鼠标在两套窗口比例下的点击/瞄准、暂停菜单与失焦冻结等。
+- **流程与真实 view**：通过 Mygo `ui.Tester` 驱动真实 `nightGame.view`，验证标题→整备→四关→过关结算→选印→通关、整备选人/选武器/四槽换印/不可重复校验、卡片与箭头的鼠标点击、失败重试、键盘与鼠标在两套窗口比例下的点击/瞄准、暂停菜单与失焦冻结等。
 - **灯录与存档**：验证缺失/损坏/非法存档的默认值与隔离改名、原子写入与写失败回退、配装往返、守夜/胜利/失败/放弃/重试的入账与不重复计数、成就解锁顺序、设置与配装在整备改动后的落盘，以及 `L`、`Esc`、`Space` 和标题/关闭按钮的灯录开关与点击命中。
 - **界面动效与交互**：验证入场淡入、减弱闪烁、悬停/按压反馈、屏幕切换复位、生命拖尾、能量缓动、指针命中映射，以及 `F` 仅在标题/整备/暂停生效、暂停行可点击切换静音与减弱闪烁；同时校验可点击区域不重叠、不越出画布。
-- **UI 改版专项（`ui_overhaul_test.go`）**：验证内嵌字体注册与可变字重实际加粗渲染、新 UI 素材尺寸、全部新旧按钮与开关命中矩形与中心映射、点击 `F` 开关不误进整备/不出发、失败双按钮精确动作与 `(640,360)` 快捷重试、黑边点击绝不触发任何页面快捷继续、跨屏切换无幽灵按压、暂停 `Enter` 恢复与方向键选行及 `M`/`F` 不重复翻转、选印方向键焦点确认、14 枚灯印满配徽章流与文案行数预算、减弱闪烁下菜单逐像素静止、直接矢量直绘在 960×540 / 1280×720 / 1920×1080 / 1000×540 / 800×800 下输出与黑边 `#070b16` 纯净无溢出、手型光标随可点目标切换，以及音效 nil 安全与事件数组覆盖 `evMenu`。
-- **界面帧冒烟**：`TestRenderSnapshots` 用当前生产代码渲染 26 张界面快照（标题、真实 CTA 悬停按压、默认与第二套整备、武器悬停、开场、多职业战斗与暴击/击杀飘字、完美闪避普通/减弱对照、低生命满能量静音 HUD、暂停及键盘焦点行、选印与键盘焦点卡、Boss 二阶段与转阶段扫光、新敌全家福、过关、失败、通关，以及标题/整备减弱闪烁、14 灯印全满失败与通关压力快照），校验 1280×720 输出并编码到测试临时目录；默认不会覆盖 `docs/preview/` 中的交付截图，设置 `NIGHTKEEPER_SNAPSHOT_DIR` 时才会额外写入指定目录供目检（`go test -short ./...` 会跳过这项渲染）。`TestBattleFrameScalesTo960x540` 另行验证逻辑画布缩放到 960×540 后的完整输出与 16:9 / 非 16:9 黑边计算。
+- **UI 改版专项（`ui_overhaul_test.go`）**：验证内嵌字体注册与可变字重实际加粗渲染、新 UI 素材尺寸、全部新旧按钮与开关命中矩形与中心映射、点击 `F` 开关不误进整备/不出发、失败双按钮精确动作与 `(640,360)` 快捷重试、黑边点击绝不触发任何页面快捷继续、跨屏切换无幽灵按压、暂停 `Enter` 恢复与方向键选行及 `M`/`F` 不重复翻转、选印方向键焦点确认、24 枚灯印满配徽章紧凑流与文案行数预算、减弱闪烁下菜单逐像素静止、直接矢量直绘在 960×540 / 1280×720 / 1920×1080 / 1000×540 / 800×800 下输出与黑边 `#070b16` 纯净无溢出、手型光标随可点目标切换，以及音效 nil 安全与事件数组覆盖 `evMenu`。
+- **界面帧冒烟**：`TestRenderSnapshots` 用当前生产代码渲染 52 张界面快照（标题、真实 CTA 悬停按压、默认与第二套整备、武器悬停、开场、多职业战斗与暴击/击杀飘字、完美闪避普通/减弱对照、低生命满能量静音 HUD、暂停及键盘焦点行、选印与键盘焦点卡、Boss 二阶段与转阶段扫光、新敌全家福、过关、失败、通关，以及标题/整备减弱闪烁、24 灯印全满失败与通关压力快照，并覆盖天赋面板、灯录四页签 Hub、图鉴详情、第 4 关灯潮、玄冥双波预警与进阶/种子挑战面板），校验 1280×720 输出并编码到测试临时目录；默认不会覆盖 `docs/preview/` 中的交付截图，设置 `NIGHTKEEPER_SNAPSHOT_DIR` 时才会额外写入指定目录供目检（`go test -short ./...` 会跳过这项渲染）。`TestBattleFrameScalesTo960x540` 另行验证逻辑画布缩放到 960×540 后的完整输出与 16:9 / 非 16:9 黑边计算。
 - **战斗视觉回归**：验证减弱闪烁下 QTE 泛光、速度线与 Boss 扫光完全不绘制；横幅在减弱闪烁时直接满宽静止出现；Boss 二阶段半血珠位于血槽下方而不穿过中央标签；暴击/击杀飘字寿命与飘字数量上限；960×540 输出无透明像素且包含足够丰富的画面细节。
 - **开销观察（2A 校准口径）**：
   - `go test -run '^$' -bench '^Benchmark(BattleStep|StepProjectiles)$' -benchmem .`：测量**热身后连续 120 / 20 步为一窗**的 60 Hz 战斗模拟与弹体碰撞（世界/切片重建移到 `StopTimer` 窗口外摊销），不再像旧版那样每 1 步重建一次世界、把扩容冷分配算进去。
   - `go test -run '^$' -bench '^Benchmark(DrawFrameOnly|BattleFrameDraw)$' -benchmem .`：满粒子/冲击环/残影/命中/绝技环/飘字上限、约 14 名敌人 + Boss 扇形预警的战斗画面，使用**单个复用的 `ui.Tester`** 绘制（不再每次重建 Tester 与离屏画布）。`BenchmarkDrawFrameOnly` 只测 `tt.Frame()` 绘制，不含 `tt.Image()` 像素读回；`BenchmarkBattleFrameDraw` 另含每帧 `tt.Image()` 读回。两者仍属于 **Mygo 无头 CPU 软件光栅器**耗时，不代表真实窗口 GPU 帧率。
-- **本轮实测（2026-12-29，批次 2A 校准后，Ryzen 7 6800H 本机，`benchtime=1s`）**：`BenchmarkBattleStep` 约 **2.38 µs/op、0 allocs/op**；`BenchmarkStepProjectiles` 约 **1.06 µs/op、0 allocs/op**；`BenchmarkDrawFrameOnly` 约 **113.95 ms/op、62.6 KB/op、814 allocs/op**（纯软件绘制）；`BenchmarkBattleFrameDraw` 约 **112.8 ms/op、3.75 MB/op、820 allocs/op**（含 `tt.Image()` 每帧约 3.7 MB 像素读回缓冲与测试器内部分配；旧 README 报的 17.5 MB/10,000 allocs 主要是每次新建 Tester 的噪音）。可见战斗逻辑只占微秒级，满特效软件绘制的耗时大头在矢量光栅化与文字布局缓存。
+- **P3 最新实测（2026-12-29 独占机器干净复跑，AMD Ryzen 7 6800H / Windows amd64 / 16 线程，`go test -run '^$' -bench . -benchmem -count=3`，`benchtime=1s` 默认，共 3 轮全区间）**：
+  - `BenchmarkBattleStep`：**2855–3366 ns/op（约 2.86–3.37 µs/op）**，`3 B/op`，**`0 allocs/op`**（对比 2A 校准时的 2.38 µs，增加约 0.5 µs 来自 3B/4C 新妖协同、灯潮与延迟机制队列遍历，依然严格零分配）；
+  - `BenchmarkStepProjectiles`：**1701–2348 ns/op（约 1.70–2.35 µs/op）**，`1 B/op`，**`0 allocs/op`**；
+  - `BenchmarkDrawFrameOnly`（纯软件绘制）：**150.0–168.8 ms/op**，约 `61.2–61.8 KB/op`、`809–815 allocs/op`；`BenchmarkBattleFrameDraw`（含每帧 `tt.Image()` 像素读回）：**147.5–210.2 ms/op**，约 `3.75 MB/op`、`808–814 allocs/op`（无头 CPU 软件光栅器口径，不代表真实窗口 GPU 帧率）；
+  - `BenchmarkNewSoundsSynth`：约 **0.50 s/op**（全 23 音效离线 PCM 合成，后台运行不影响窗口启动）。
 - **稳态零分配断言**：`TestStepProjectilesSteadyStateAllocFree` 测远弹基线，`TestBusyProjectileCollisionAllocFree` 测 24 个穿透弹 + 24 颗敌弹互消 + 16 个目标的繁忙碰撞稳态（伤害飘字数字使用 0–999 预格式化查表字符串、弹体命中切片预留 cap 64、特效缓冲复用至上限），两者均断言 `AllocsPerRun == 0`。
-- **快速门禁与 `-short` 真实含义**：`.\scripts\check.ps1 -Short`（即 `go test -short ./...`）现在会跳过软件渲染快照（`TestRenderSnapshots`、`TestBattleFrameScalesTo960x540`）和真实多兆字节 BGM PCM 合成测试，但仍执行纯逻辑单测、全部真实 View 输入测试、带胜率/终止性断言的 Bot 平衡矩阵（三策略各 12 局，约 0.3s）与使用微型静音假 PCM builder 的音乐引擎状态机测试（毫秒级）。音乐引擎支持注入 `buildTrack`/`buildWar` builder，未就绪曲目的音量更新现在先于提前 return 执行（修复 Boss 曲合成窗口内静音/暂停压低失效），静音时也不再触发 Boss 曲合成。`-race` 需要 `CGO_ENABLED=1` 与 C 编译器（本机 mingw 位于 `C:\MinGW\w64devkit\bin`，在 Git Bash 中运行 `export PATH="/c/MinGW/w64devkit/bin:$PATH" && CGO_ENABLED=1 CC='C:/MinGW/w64devkit/bin/gcc.exe' go test -short -race ./...` 已实测通过，耗时约 42s；仅给 `CC` 全路径但不把该 `bin` 加入 `PATH` 会因找不到汇编器 `as` 失败；GitHub `windows-latest` CI 已显式设置 `CGO_ENABLED=1`）。
+- **快速门禁与 `-short` 真实含义**：`.\scripts\check.ps1 -Short`（即 `go test -short ./...`）现在会跳过软件渲染快照（`TestRenderSnapshots`、`TestBattleFrameScalesTo960x540`）和真实多兆字节 BGM PCM 合成测试，但仍执行纯逻辑单测、全部真实 View 输入测试、带胜率/终止性断言的 Bot 平衡矩阵（三策略各 12 局，约 0.3s）与使用微型静音假 PCM builder 的音乐引擎状态机测试（毫秒级）。音乐引擎支持注入 `buildTrack`/`buildWar` builder，未就绪曲目的音量更新现在先于提前 return 执行（修复 Boss 曲合成窗口内静音/暂停压低失效），静音时也不再触发 Boss 曲合成。`-race` 需要 `CGO_ENABLED=1` 与 C 编译器（本机 mingw 位于 `C:\MinGW\w64devkit\bin`，在 Git Bash 中运行 `export PATH="/c/MinGW/w64devkit/bin:$PATH" && CGO_ENABLED=1 CC='C:/MinGW/w64devkit/bin/gcc.exe' go test -short -race ./...` 已实测通过，本机含全量竞态插桩耗时约 120–155s；仅给 `CC` 全路径但不把该 `bin` 加入 `PATH` 会因找不到汇编器 `as` 失败；GitHub `windows-latest` CI 已显式设置 `CGO_ENABLED=1`）。
 - **CI 与字体门禁**：新增 `.github/workflows/ci.yml`（`windows-latest`：PR 跑字体子集 `--check`、`check.ps1 -Short`、`-short -race` 与发布构建；push/手动触发额外跑非短测全量并上传 14 天 exe 构件；只配置本地文件，是否推送远端由维护者决定）。`py -3 design/art/build_fonts.py --check`（或指定 Python 解释器运行）只读校验内嵌子集字体仍覆盖当前 `.go` 源码用到的全部中文/常用标点/ASCII 字符及 `wght` 轴，防止新增生僻文案出现豆腐块。
 - **音频与反馈**：配乐时长、立体声、响度、峰值与循环接缝；场景曲目切换；特效上限与时序回收；顿帧/震屏/各类武器事件。
 - **性能细节**：`stats()` 按（英雄、灯器、灯印等级）组合缓存并在直接改写等级/配装后失效（`TestStatsCacheMatchesCompute`）；弹体命中记录使用小切片并在回旋返程清空（`TestFriendlyProjectileHitListDeduplicates`）；Boss 曲目与战鼓层仅在首次请求时合成（`TestMusicEngineLazilyBuildsBossTrack`）。
 - **平衡冒烟与全武器自动试玩**：`TestFightBotBalance` 在短测和全量中都运行（约 0.3s），断言每局都到达胜利/失败终态，并对三策略设定胜率下限（≥2/3，基线为 12/12）与合理通关时长区间；`stageFails` 按 `len(stageDefs)` 动态分配。`TestFightBotAllWeaponsClear` 为六件灯器各跑 8 个种子、按职业保持距离走位（远程拉远环绕），实测当前六把武器均为 **8/8 通关**（残月刀/镇岳大剑约 80–110s 有效战斗时间，远程约 70–110s），断言每把武器至少能完整通关一次（同样属脚本 Bot 能力验证，不替代人类手感判断）。
-- **测试提速**：`mustArt` 通过 `sync.Once` 缓存只读 `artSet` 位图解码（此前每个 harness 测试都重新解码全部 19 张 PNG，累计浪费约 10 秒）；`juice_test.go` 的音乐时长检查直接复用同一份已合成 PCM 构造 `audio.Sound`，不再为读 Duration 重复合成一次标题曲。
+- **测试提速**：`mustArt` 通过 `sync.Once` 缓存只读 `artSet` 位图解码（此前每个 harness 测试都重新解码全部运行时 PNG，累计浪费约 10 秒）；`juice_test.go` 的音乐时长检查直接复用同一份已合成 PCM 构造 `audio.Sound`，不再为读 Duration 重复合成一次标题曲。
+
+## 许可证与第三方声明
+
+- 游戏本体代码采用 [MIT License](LICENSE)，版权署名 `Copyright (c) 2026 Elari39`。
+- 内嵌子集字体 `assets/fonts/nk-sans.ttf` / `nk-serif.ttf` 源自 Noto Sans SC / Noto Serif SC（Adobe 版权），按 **SIL Open Font License 1.1** 授权（完整许可文本见 [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)）。
+- 实际链接的全部 6 个外部 Go 模块（`mygo v0.11.1` MIT、`purego v0.11.1` Apache-2.0、`go-text/typesetting v0.3.5` BSD-3-Clause、`golang.org/x/image v0.46.0`、`golang.org/x/net v0.59.0`、`golang.org/x/text v0.43.0` BSD-3-Clause）许可证原文完整收录于 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)，并随 `build.ps1 -Package` 一并打入发布压缩包。
 
 ## 验证边界
 
-- 代码通过 `go test ./...`、`go vet ./...` 与 `scripts/build.ps1` 单文件构建；测试期间以真实渲染器离线输出并目检了本轮全部界面快照（含真实悬停按压、键盘焦点、标题/整备减弱闪烁、14 灯印满配压力快照与 4 张新生成 UI 素材联络表）。
+- 代码通过 `go test ./...`、`go vet ./...` 与 `scripts/build.ps1` 单文件构建；测试期间以真实渲染器离线输出并目检了本轮全部界面快照（含真实悬停按压、键盘焦点、标题/整备减弱闪烁、24 灯印满配压力快照、天赋/灯录 Hub/图鉴/进阶挑战覆层与 AI 素材联络表）。
 - 逻辑自动试玩覆盖全部六件灯器，均能从第一关连续打到通关；另有针对迟滞、预警固定、Boss 与流程的专项测试。自动试玩采用简单走位脚本，不能替代真人难度的判断。
 - 本次验证均基于 Mygo 无头软件渲染器（`ui.Tester`）驱动真实 `game.View` 与像素输出，**未由代理直接操控真实桌面窗口（CUA）**；真实键鼠手感、帧率、窗口缩放与高分屏 DPI 表现及音频听感仍建议以你亲自试玩为准。
 - 角色与妖物美术为生成式立绘的 256 像素级缩样版本；界面文字与 HUD 使用内嵌可变字体经 Mygo 实时矢量按显示倍率绘制，在窗口缩放与高 DPI 下均保持清晰。
