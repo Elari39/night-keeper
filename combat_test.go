@@ -533,7 +533,8 @@ func TestBossPhaseShiftFanRingAndSummonCap(t *testing.T) {
 }
 
 func TestBossDeathEntersStageClearThenVictory(t *testing.T) {
-	w := combatWorld(2)
+	lastStage := len(stageDefs) - 1
+	w := combatWorld(lastStage)
 	w.addEnemy(kindBoss, w.player.pos.add(vec{0, -150}))
 	e := &w.enemies[0]
 	w.fireBossRing(e)
@@ -555,8 +556,8 @@ func TestBossDeathEntersStageClearThenVictory(t *testing.T) {
 	if len(w.enemies) != 0 || len(w.projectiles) != 0 {
 		t.Fatalf("stage clear left enemies=%d projectiles=%d", len(w.enemies), len(w.projectiles))
 	}
-	if len(w.stageSummaries) != 1 || w.stageSummaries[0].stage != 2 || w.stageSummaries[0].kills != 1 {
-		t.Fatalf("boss clear summary = %+v, want stage 2 with one kill", w.stageSummaries)
+	if len(w.stageSummaries) != 1 || w.stageSummaries[0].stage != lastStage || w.stageSummaries[0].kills != 1 {
+		t.Fatalf("boss clear summary = %+v, want final stage with one kill", w.stageSummaries)
 	}
 	w.ContinueStageClear()
 	if w.state != stateVictory || !slices.Contains(w.events, evVictory) {

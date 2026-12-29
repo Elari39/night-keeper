@@ -231,6 +231,9 @@ func drawBossGauge(pt *ui.Painter, boss *enemy) {
 	phaseText := "一阶段"
 	if boss.phase >= 2 {
 		phaseText = "二阶段 · 魇狂"
+		if boss.kind == kindXuanming {
+			phaseText = "二阶段 · 玄冥怒潮"
+		}
 	}
 	labelMid(pt, 640, by+bh/2, ui.Span{
 		Text: fmt.Sprintf("%s · %d/%d · %s", enemySpecFor(boss.kind).name, max(0, boss.hp), boss.maxHP, phaseText),

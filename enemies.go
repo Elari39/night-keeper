@@ -17,6 +17,8 @@ const (
 	// Batch 3B-1 kinds appended before enemyKindCount (0..8 never shift).
 	kindBellPriest
 	kindCandlePuppet
+	// Batch 3B-2 boss appended before enemyKindCount (0..10 never shift).
+	kindXuanming
 	enemyKindCount // keep last; appended kinds go above this marker
 )
 
@@ -35,6 +37,7 @@ const (
 	actRingWindup
 	actBellChant
 	actIgnite
+	actSpiralWindup
 )
 
 const (
@@ -102,9 +105,11 @@ type enemy struct {
 	ringCD           float64
 	summonCD         float64
 
-	knockDir  vec
-	knockLeft float64
-	knockTime float64
+	spiralSecondTimer float64 // countdown for pending offset second spiral wave (>0 draws ray telegraph)
+	spiralSecondAngle float64 // locked angle for that pending second wave
+	knockDir          vec
+	knockLeft         float64
+	knockTime         float64
 }
 
 type pendingSpawn struct {
@@ -135,6 +140,7 @@ var stageScalingTable = [...][2]int{
 	{100, 100}, // stage index 0
 	{115, 110}, // stage index 1
 	{130, 120}, // stage index 2
+	{145, 130}, // stage index 3 (永夜灯冢)
 }
 
 func stageScaling(stage int) (hpPercent, dmgPercent int) {
@@ -147,7 +153,8 @@ func stageScaling(stage int) (hpPercent, dmgPercent int) {
 	// Beyond the table continue gently upward (never drop back to 100% like
 	// the old default case did for a hypothetical stage index 3).
 	extra := stage - (len(stageScalingTable) - 1)
-	return 130 + 15*extra, 120 + 10*extra
+	last := stageScalingTable[len(stageScalingTable)-1]
+	return last[0] + 15*extra, last[1] + 10*extra
 }
 
 func (w *world) addEnemy(kind enemyKind, pos vec) int {
@@ -156,7 +163,7 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 	}
 	spec := enemySpecFor(kind)
 	hpPercent, dmgPercent := stageScaling(w.stage)
-	pos = clampArena(pos)
+	pos = w.clampArenaP(pos)
 	id := w.nextEnemyID
 	w.nextEnemyID++
 	e := enemy{id: id, kind: kind, pos: pos, prev: pos, phase: 1}
@@ -189,6 +196,7 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 	if spec.isBoss {
 		e.fanCD = fanInterval(1)
 		e.chargeCD = chargeInterval(1)
+		e.summonCD = 6.0
 	}
 	e.hp = e.maxHP
 	w.enemies = append(w.enemies, e)
@@ -215,7 +223,7 @@ func (w *world) stepSpawns(dt float64) {
 			}
 			w.spawnQueue = w.spawnQueue[1:]
 			w.pending = append(w.pending, pendingSpawn{
-				kind: kind, pos: arenaSpawn(-math.Pi/2, inset), timer: 0.95,
+				kind: kind, pos: w.arenaSpawnP(-math.Pi/2, inset), timer: 0.95,
 			})
 			w.spawnCooldown = 0.8
 		} else {
@@ -223,7 +231,7 @@ func (w *world) stepSpawns(dt float64) {
 			for range n {
 				kind := w.spawnQueue[0]
 				w.spawnQueue = w.spawnQueue[1:]
-				pos := arenaSpawn(w.spawnAngle, 28)
+				pos := w.arenaSpawnP(w.spawnAngle, 28)
 				w.spawnAngle += 2.399963229728653
 				w.pending = append(w.pending, pendingSpawn{kind: kind, pos: pos, timer: 0.65})
 			}
@@ -305,8 +313,8 @@ func (w *world) separateEnemies() {
 				d = d.scale(1 / dist)
 			}
 			push := (minDist - dist) * 0.35
-			a.pos = clampArena(a.pos.sub(d.scale(push)))
-			b.pos = clampArena(b.pos.add(d.scale(push)))
+			a.pos = w.clampArenaP(a.pos.sub(d.scale(push)))
+			b.pos = w.clampArenaP(b.pos.add(d.scale(push)))
 		}
 	}
 }
@@ -360,7 +368,11 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 		return
 	}
 	if enemySpecFor(e.kind).isBoss {
-		w.stepBoss(e, dt)
+		if e.kind == kindXuanming {
+			w.stepBossXuanming(e, dt)
+		} else {
+			w.stepBoss(e, dt)
+		}
 		return
 	}
 	w.applyKnock(e, dt)
@@ -392,14 +404,14 @@ func (w *world) applyKnock(e *enemy, dt float64) {
 	}
 	step := e.knockLeft / e.knockTime * dt
 	step = min(step, e.knockLeft)
-	e.pos = clampArena(e.pos.add(e.knockDir.scale(step)))
+	e.pos = w.clampArenaP(e.pos.add(e.knockDir.scale(step)))
 	e.knockLeft -= step
 	e.knockTime = max(0, e.knockTime-dt)
 }
 
 func (w *world) moveEnemyBy(e *enemy, dir vec, dist float64) (hitEdge bool) {
 	next := e.pos.add(dir.scale(dist))
-	clamped := clampArena(next)
+	clamped := w.clampArenaP(next)
 	hitEdge = next.sub(clamped).len() > 1e-7
 	e.pos = clamped
 	return hitEdge
@@ -414,7 +426,7 @@ func (w *world) stepMist(e *enemy, dt float64) {
 	if d <= e.radius+playerRadius-2 {
 		return
 	}
-	e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+	e.pos = w.clampArenaP(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
 }
 
 func (w *world) stepMoth(e *enemy, dt float64) {
@@ -458,7 +470,7 @@ func (w *world) stepMoth(e *enemy, dt float64) {
 			move = move.scale(-1)
 		}
 	}
-	e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+	e.pos = w.clampArenaP(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
 }
 
 func (w *world) stepStone(e *enemy, dt float64) {
@@ -472,7 +484,7 @@ func (w *world) stepStone(e *enemy, dt float64) {
 			e.chargeHit = false
 			return
 		}
-		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+		e.pos = w.clampArenaP(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
 	case actTelegraph:
 		e.actionTimer -= dt
 		if e.actionTimer <= 0 {
@@ -554,7 +566,7 @@ func (w *world) stepCrow(e *enemy, dt float64) {
 				move = move.scale(-1)
 			}
 		}
-		e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+		e.pos = w.clampArenaP(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
 	}
 }
 
@@ -599,7 +611,7 @@ func (w *world) stepImp(e *enemy, dt float64) {
 			move = move.scale(-1)
 		}
 	}
-	e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+	e.pos = w.clampArenaP(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
 }
 
 func (w *world) stepWarden(e *enemy, dt float64) {
@@ -639,7 +651,7 @@ func (w *world) stepWarden(e *enemy, dt float64) {
 			}
 			return
 		}
-		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+		e.pos = w.clampArenaP(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
 	}
 }
 
@@ -648,7 +660,7 @@ func (w *world) stepPaper(e *enemy, dt float64) {
 	if toPlayer.len() <= e.radius+playerRadius-2 {
 		return
 	}
-	e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+	e.pos = w.clampArenaP(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
 }
 
 // spawnPaperlets splits a defeated paper effigy into up to two small scraps.
@@ -672,7 +684,7 @@ func (w *world) spawnPaperlets(at vec) {
 	}
 	for i := range need {
 		off := vec{float64(18 + i*12), float64((i*2 - 1) * 14)}
-		pos := clampArena(at.add(off))
+		pos := w.clampArenaP(at.add(off))
 		w.addEnemy(kindPaperlet, pos)
 	}
 }
@@ -788,7 +800,7 @@ func (w *world) stepBoss(e *enemy, dt float64) {
 			need := min(2, bossAddCap-adds)
 			for range need {
 				angle := w.rng.Float64() * 2 * math.Pi
-				pos := clampArena(e.pos.add(vec{math.Cos(angle) * 120, math.Sin(angle) * 120}))
+				pos := w.clampArenaP(e.pos.add(vec{math.Cos(angle) * 120, math.Sin(angle) * 120}))
 				pool := [...]enemyKind{kindMist, kindMoth, kindCrow, kindImp, kindPaper}
 				kind := pool[w.rng.IntN(len(pool))]
 				w.pending = append(w.pending, pendingSpawn{kind: kind, pos: pos, timer: 0.65})
@@ -798,7 +810,7 @@ func (w *world) stepBoss(e *enemy, dt float64) {
 		e.summonCD = 12.0
 		return
 	}
-	e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+	e.pos = w.clampArenaP(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
 }
 
 func (w *world) bossAddCount() int {
@@ -826,11 +838,16 @@ func (w *world) enterBossPhaseTwo(e *enemy) {
 	e.ringCD = 4.0
 	e.summonCD = 6.0
 	e.chargeHit = false
+	e.spiralSecondTimer = 0
 	w.shake = max(w.shake, 10)
 	w.events = append(w.events, evBossPhase)
 	w.addShockwave(e.pos, 230, 0.65, fxViolet)
 	w.addParticles(e.pos, fxViolet, 24, 300, 5)
-	w.addPopup(vec{e.pos.x, e.pos.y - e.radius - 34}, "魇狂！", popViolet)
+	label := "魇狂！"
+	if e.kind == kindXuanming {
+		label = "玄冥怒潮！"
+	}
+	w.addPopup(vec{e.pos.x, e.pos.y - e.radius - 34}, label, popViolet)
 }
 
 func (w *world) addProjectile(pos, vel vec, radius float64, damage int, life float64) {
@@ -886,7 +903,7 @@ func (w *world) fireBossFan(e *enemy) {
 	}
 	origin := e.pos.add(dir.scale(e.radius * 0.65))
 	for i := 0; i < count; i++ {
-		w.addProjectile(origin, dirs[i].scale(175), 11, 12, 6.0)
+		w.addProjectile(origin, dirs[i].scale(175), 11, e.shotDamage, 6.0)
 	}
 	w.addDirectedParticles(origin, dir, fxViolet, 6, 150, 0.8, 4)
 }
@@ -981,7 +998,7 @@ func (w *world) enemyTouch(e *enemy) {
 		if w.hurtPlayer(e.damage, e.pos) {
 			e.touchCD = 0.9
 		}
-	case kindBoss:
+	case kindBoss, kindXuanming:
 		if e.action == actPhaseShift {
 			return
 		}

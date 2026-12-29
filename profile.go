@@ -19,7 +19,7 @@ import (
 const profileVersion = 2
 
 // swiftVictorySeconds is the target time for the "疾风守夜" achievement.
-const swiftVictorySeconds = 6 * 60
+const swiftVictorySeconds = 8 * 60
 
 // runeMasterLevel is the rune level required by the "灯印满盈" achievement.
 // It is intentionally decoupled from maxUpgradeLevel so raising the rune cap
@@ -141,7 +141,7 @@ type achievementDef struct {
 }
 
 var achievementDefs = []achievementDef{
-	{ID: "first-victory", Name: "初灯长明", Desc: "首次完成三关守夜", Glyph: "灯", Goal: 1,
+	{ID: "first-victory", Name: "初灯长明", Desc: "首次完成四关守夜", Glyph: "灯", Goal: 1,
 		Current: func(st profileStats) int { return st.Wins }},
 	{ID: "no-hit", Name: "清风两袖", Desc: "无伤通过任意一关", Glyph: "净", Goal: 1,
 		Current: func(st profileStats) int { return st.NoHitStages }},
@@ -156,7 +156,7 @@ var achievementDefs = []achievementDef{
 			}
 			return 0
 		}},
-	{ID: "swift-victory", Name: "疾风守夜", Desc: "6 分钟内完成一次守夜", Glyph: "风", Goal: 1,
+	{ID: "swift-victory", Name: "疾风守夜", Desc: "8 分钟内完成一次守夜", Glyph: "风", Goal: 1,
 		Current: func(st profileStats) int {
 			if st.BestTime > 0 && st.BestTime <= swiftVictorySeconds {
 				return 1

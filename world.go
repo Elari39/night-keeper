@@ -65,9 +65,9 @@ func aimAt(from, to, fallback vec) vec {
 	return vec{1, 0}
 }
 
-func clampArena(p vec) vec {
-	dx := (p.x - arenaCX) / arenaRX
-	dy := (p.y - arenaCY) / arenaRY
+func clampArenaEllipse(p vec, rx, ry float64) vec {
+	dx := (p.x - arenaCX) / rx
+	dy := (p.y - arenaCY) / ry
 	q := dx*dx + dy*dy
 	if q <= 1 {
 		return p
@@ -76,28 +76,26 @@ func clampArena(p vec) vec {
 	return vec{arenaCX + (p.x-arenaCX)*k, arenaCY + (p.y-arenaCY)*k}
 }
 
-func arenaSpawn(angle, inset float64) vec {
+func arenaSpawnEllipse(angle, inset, rx, ry float64) vec {
 	return vec{
-		arenaCX + (arenaRX-inset)*math.Cos(angle),
-		arenaCY + (arenaRY-inset)*math.Sin(angle),
+		arenaCX + (rx-inset)*math.Cos(angle),
+		arenaCY + (ry-inset)*math.Sin(angle),
 	}
 }
 
-func insideArena(p vec) bool {
-	dx := (p.x - arenaCX) / arenaRX
-	dy := (p.y - arenaCY) / arenaRY
+func insideArenaEllipse(p vec, rx, ry float64) bool {
+	dx := (p.x - arenaCX) / rx
+	dy := (p.y - arenaCY) / ry
 	return dx*dx+dy*dy <= 1
 }
 
-// arenaRayDistance returns how far a point inside the arena ellipse travels
-// along unit direction dir before its centre reaches the ellipse boundary.
-func arenaRayDistance(origin, dir vec) float64 {
+func arenaRayDistanceEllipse(origin, dir vec, rx, ry float64) float64 {
 	d := dir.norm()
 	if d.len() < 1e-9 {
 		return 0
 	}
-	ox, oy := (origin.x-arenaCX)/arenaRX, (origin.y-arenaCY)/arenaRY
-	ux, uy := d.x/arenaRX, d.y/arenaRY
+	ox, oy := (origin.x-arenaCX)/rx, (origin.y-arenaCY)/ry
+	ux, uy := d.x/rx, d.y/ry
 	a := ux*ux + uy*uy
 	if a < 1e-18 {
 		return 0
@@ -113,6 +111,55 @@ func arenaRayDistance(origin, dir vec) float64 {
 		return 0
 	}
 	return t
+}
+
+// Package-level helpers keep the default arena geometry (540x275) for pure
+// unit tests and legacy callers; live simulation uses the per-stage methods on
+// world below so stage 4's ellipse bounds collision, spawns, bullets and lanes.
+func clampArena(p vec) vec { return clampArenaEllipse(p, arenaRX, arenaRY) }
+
+func arenaSpawn(angle, inset float64) vec { return arenaSpawnEllipse(angle, inset, arenaRX, arenaRY) }
+
+func insideArena(p vec) bool { return insideArenaEllipse(p, arenaRX, arenaRY) }
+
+func arenaRayDistance(origin, dir vec) float64 {
+	return arenaRayDistanceEllipse(origin, dir, arenaRX, arenaRY)
+}
+
+// arenaRadii returns the active stage's ellipse radii (default 540x275 for
+// stages 0..2 and out-of-range test stages).
+func (w *world) arenaRadii() (rx, ry float64) {
+	rx, ry = arenaRX, arenaRY
+	if w != nil && w.stage >= 0 && w.stage < len(stageDefs) {
+		st := stageDefs[w.stage]
+		if st.rx > 0 {
+			rx = st.rx
+		}
+		if st.ry > 0 {
+			ry = st.ry
+		}
+	}
+	return rx, ry
+}
+
+func (w *world) clampArenaP(p vec) vec {
+	rx, ry := w.arenaRadii()
+	return clampArenaEllipse(p, rx, ry)
+}
+
+func (w *world) arenaSpawnP(angle, inset float64) vec {
+	rx, ry := w.arenaRadii()
+	return arenaSpawnEllipse(angle, inset, rx, ry)
+}
+
+func (w *world) insideArenaP(p vec) bool {
+	rx, ry := w.arenaRadii()
+	return insideArenaEllipse(p, rx, ry)
+}
+
+func (w *world) arenaRayDist(origin, dir vec) float64 {
+	rx, ry := w.arenaRadii()
+	return arenaRayDistanceEllipse(origin, dir, rx, ry)
 }
 
 type gameState int
@@ -276,6 +323,11 @@ type world struct {
 	rerollTokens      int
 	rerollDropsEarned int
 
+	// 灯潮明晦 stage-4 drifting warm safe zone (position-driven, outside statsCache).
+	tidePos       vec
+	tideTime      float64
+	tideEnergyAcc float64
+
 	// ultCastSeq increments on every successful ultimate cast and tags ult
 	// hits for 续焰 (never reset by clearBattlefield while enemies also clear).
 	ultCastSeq int
@@ -408,6 +460,7 @@ func (w *world) clearBattlefield() {
 	// Transient rune/hero mechanic zones, timers, stacks and deferred shots
 	// never carry across stages, retries or wave transitions that clear the field.
 	w.mech = runeMechState{swingMul: 1}
+	w.resetLampTide()
 }
 
 // resetRun clears every trace of the previous run, including rune levels.
@@ -854,6 +907,7 @@ func (w *world) Step(in stepInput) bool {
 	// stepProjectiles has finished all loops and slice compaction. Pickups are
 	// collected here too so any energy gain flushes same tick via stepMech/flush.
 	w.stepPickups(dt)
+	w.stepLampTide(dt)
 	w.stepMech(dt)
 	w.flushPendingShots()
 	if w.bossDefeated {

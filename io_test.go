@@ -406,7 +406,7 @@ func TestViewVictoryAndDefeatKeyboardChoices(t *testing.T) {
 	h.startWithSpace()
 	w := h.g.w
 	w.levels[upEdge] = 1
-	w.stage = 2
+	w.stage = len(stageDefs) - 1
 	w.finishStage()
 	if w.state != stateStageClear {
 		t.Fatalf("final finishStage: state=%v, want stage clear", w.state)

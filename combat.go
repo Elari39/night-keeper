@@ -155,7 +155,7 @@ func (w *world) stepPlayer(in stepInput, dt float64) {
 
 	if p.dashTimer > 0 {
 		step := dashDistance / dashDuration * dt
-		p.pos = clampArena(p.pos.add(p.dashDir.scale(step)))
+		p.pos = w.clampArenaP(p.pos.add(p.dashDir.scale(step)))
 		p.dashTimer = max(0, p.dashTimer-dt)
 		p.dashTrailTimer -= dt
 		if p.dashTrailTimer <= 0 {
@@ -169,7 +169,7 @@ func (w *world) stepPlayer(in stepInput, dt float64) {
 	if p.attackTimer > 0 {
 		speed *= w.attackMoveFactor()
 	}
-	p.pos = clampArena(p.pos.add(move.scale(speed * dt)))
+	p.pos = w.clampArenaP(p.pos.add(move.scale(speed * dt)))
 
 	if p.attackTimer > 0 {
 		p.attackElapsed += dt

@@ -29,6 +29,7 @@ type artSet struct {
 	paper        *ui.Bitmap
 	bellPriest   *ui.Bitmap
 	candlePuppet *ui.Bitmap
+	xuanming     *ui.Bitmap
 
 	uiTitleBg      *ui.Bitmap
 	uiCrest        *ui.Bitmap
@@ -80,6 +81,7 @@ func loadArt() (*artSet, error) {
 		{"papereffigy.png", &a.paper},
 		{"bellpriest.png", &a.bellPriest},
 		{"candlepuppet.png", &a.candlePuppet},
+		{"xuanming.png", &a.xuanming},
 	}
 	for _, item := range names {
 		bm, err := load(item.file)

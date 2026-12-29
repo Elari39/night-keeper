@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added（批次 3B-2：第 4 关永夜灯冢、灯潮明晦与玄冥灯主）
+
+- **主线扩为 4 关与场地椭圆参数化**：`stageDef` 增加 `rx/ry`（前 3 关仍 `540×275` 几何逐像素不变，第 4 关 `500×250`）与 `lampTide` 标记；保留包级 `clampArena`/`insideArena`/`arenaSpawn`/`arenaRayDistance` 默认椭圆签名兼容纯函数测试，新增 `w.arenaRadii()`/`clampArenaP`/`arenaSpawnP`/`insideArenaP`/`arenaRayDist` 并让战斗与渲染全部走当前关场地尺寸。`stageScalingTable` 显式加第 4 行 `{145,130}`，并**修复超表外推基准写死 `{130,120}` 的隐患**（改为以表最后一行动态递增 `+15/+10`，保证未来第 5 关不会从 145 跌回不增）。「疾风守夜」阈值调整为 **8 分钟**（`swiftVictorySeconds = 8*60`），「初灯长明」Desc 与胜利页文案更新为四关主线。
+- **环境「灯潮明晦」**（`stage4_tide.go`）：闭合平滑轨迹巡游暖金灯域（半径 145、周期 26s，暂停与顿帧冻结），灯域内主武伤害 +15%（在 `rollPrimaryDamage` 乘区计算不进 `statsCacheKey`）并以 `gainEnergy` 涓流回能，站外零惩罚；地面光圈绘制明确标注「暖灯域 · 回能增伤」。
+- **新 Boss「玄冥灯主」**（`kindXuanming`=11 尾追加，`bossVariantXuanming=1`，AI 在独立 `boss_xuanming.go`，吞光魇 `stepBoss` 保持逐字节不变）：`0.95s` 锁定冲杀+落点余烬、锁定扇形、法阵召唤（上限 `bossAddCap`）、二阶段 `actSpiralWindup`（0.62s 锁定角度金色预警）**错角 18° 双波螺旋环弹**——第一波发射后第二波射线以紫粉横杠+向心收缩环预警 **0.45s 后才发射**，`spiralSecondTimer` 全程独立推进且在 `actPhaseShift` 期间清零不发弹。`qte.go` Boss 预测条件从 `bossVariant == bossVariantGloommaw` 泛化为 `spec.isBoss` 并为第 1、2 波螺旋各写精确速度/半径预测；HUD 血条与阶段标签（「二阶段 · 玄冥怒潮」）、`bgmBoss` 战鼓（`isBoss` 泛化已具备）全部自动生效。
+- **AI 美术**：生成 `xuanming.png`（1024 透明 → 384×384 RGBA 预乘 LANCZOS，人形冥官金紫造型无青色混淆）与 `bg_stage4.png`（首选 `1536x1024` 一次 200 成功，原图 1448×1086 → 16:9 裁 `(0,179)-(1448,993)` → 1536×864 RGB），先出联络表目检再入 `assets/px/`；凭证扫描零泄漏。
+- **测试与快照**：更新 4 关全流程/结算/生涯测试（第 4 关通关需第 3 关后再选印一次），Bot 三种策略在 4 关全部 **12/12 胜率、`stageFails=[0 0 0 0]`**，全量测试、`-short -race`、字体 `--check`（0 缺失）全绿；新增 `stage4_tide_battle`、`xuanming_wave1_telegraph`、`xuanming_wave2_telegraph` 快照并目检。
+
 ### Added（批次 3B-1：新妖物、矢量精英与 AI 立绘管线）
 
 - **鸣铃祭司与阴烛傀**：`enemyKind` 在 `kindPaperlet` 后尾追加 `kindBellPriest`(9)、`kindCandlePuppet`(10)，`enemyAction` 尾追加 `actBellChant`、`actIgnite`（旧枚举值不变），数值与打断/可精英属性全部登记在 `specs.go`（补齐全部 11 种 `desc` 图鉴说明），AI 在 `enemies_b3.go`。第 3 关前两阵加入新妖编队（第 1、2 关波次保持不动以维持前期曲线）。

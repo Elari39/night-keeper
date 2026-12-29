@@ -54,6 +54,8 @@ var waveElites = map[[2]int][]eliteGroup{
 	{1, 2}: {{kind: kindWarden, mod: eliteFury, count: 1}, {kind: kindPaper, mod: eliteGlow, count: 1}},
 	{2, 0}: {{kind: kindCrow, mod: eliteSwift, count: 1}},
 	{2, 1}: {{kind: kindBellPriest, mod: eliteGlow, count: 1}},
+	{3, 0}: {{kind: kindCrow, mod: eliteSwift, count: 1}, {kind: kindMist, mod: eliteGlow, count: 1}},
+	{3, 1}: {{kind: kindCandlePuppet, mod: eliteFury, count: 1}, {kind: kindBellPriest, mod: eliteGlow, count: 1}},
 }
 
 func (w *world) scheduleWaveElites(waveIndex int) {
@@ -64,7 +66,7 @@ func (w *world) scheduleWaveElites(waveIndex int) {
 	ang := w.spawnAngle + 1.7 // deterministic offset from wave angle; never touches w.rng
 	for _, g := range groups {
 		for i := 0; i < g.count; i++ {
-			pos := arenaSpawn(ang, 46)
+			pos := w.arenaSpawnP(ang, 46)
 			ang += 1.37
 			w.pending = append(w.pending, pendingSpawn{
 				kind: g.kind, pos: pos, timer: 0.9, elite: g.mod,
@@ -181,7 +183,7 @@ func (w *world) stepBellPriest(e *enemy, dt float64) {
 	if d > 1e-6 {
 		e.dir = toPlayer.scale(1 / d)
 	}
-	e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+	e.pos = w.clampArenaP(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
 }
 
 func (w *world) completeBellChant(priest *enemy) {
@@ -250,7 +252,7 @@ func (w *world) stepCandlePuppet(e *enemy, dt float64) {
 		return
 	}
 	move := aimAt(e.pos, w.player.pos, vec{1, 0})
-	e.pos = clampArena(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
+	e.pos = w.clampArenaP(e.pos.add(move.scale(e.speed * e.moveScale() * dt)))
 }
 
 func (w *world) hasHazardFrom(enemyID int) bool {
@@ -278,7 +280,7 @@ func (w *world) spawnLampDew(pos vec) {
 	if len(w.pickups) >= maxPickups {
 		return
 	}
-	w.pickups = append(w.pickups, pickup{pos: clampArena(pos), kind: pickupLampDew, life: 20.0})
+	w.pickups = append(w.pickups, pickup{pos: w.clampArenaP(pos), kind: pickupLampDew, life: 20.0})
 }
 
 // stepPickups moves lamp dew magnetically toward the keeper and collects it.

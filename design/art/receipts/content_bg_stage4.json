@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/prompts/bg_stage4.txt",
+  "raw_file": "design/art/raw/bg_stage4_raw.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1536x1024"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1448,
+  "height": 1086,
+  "mode": "RGB",
+  "alpha_min": 255,
+  "bytes": 2382450,
+  "sha256": "5a3809f0e5c27762a21606861b99cd72b9950dd625e8e45dec795fca08444b44",
+  "elapsed_seconds": 24.03,
+  "total_elapsed_seconds": 24.08,
+  "attempts": [],
+  "timestamp_utc": "2026-12-29T04:56:49.958442+00:00"
+}

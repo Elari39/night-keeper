@@ -6,7 +6,7 @@ import (
 )
 
 func TestB3NewEnemyEnumsSpecsAndArtBound(t *testing.T) {
-	if kindPaperlet != 8 || kindBellPriest != 9 || kindCandlePuppet != 10 || int(enemyKindCount) != 11 {
+	if kindPaperlet != 8 || kindBellPriest != 9 || kindCandlePuppet != 10 || kindXuanming != 11 || int(enemyKindCount) != 12 {
 		t.Fatalf("enemyKind IDs shifted or miscounted: priest=%d puppet=%d count=%d", kindBellPriest, kindCandlePuppet, enemyKindCount)
 	}
 	if actBellChant <= actRingWindup || actIgnite != actBellChant+1 {

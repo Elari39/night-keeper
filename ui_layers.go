@@ -470,9 +470,9 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		}
 		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.50), 13)
 		cx := float32(640)
-		drawChapterMark(pt, cx, 210, "三 关 尽 破", 14, cGold)
+		drawChapterMark(pt, cx, 210, "四 关 尽 破", 14, cGold)
 		labelShadow(pt, cx, 230, ui.Span{Text: "魇散灯明", Size: 44, Weight: 800, Color: cGold, LetterSpacing: 6, Font: fontSerif})
-		label(pt, cx, 292, ui.Span{Text: "吞光魇已伏诛，长夜重新有了灯火。", Size: 16, Weight: 500, Color: uiPaper, Font: fontSans})
+		label(pt, cx, 292, ui.Span{Text: "玄冥灯主已伏诛，灯冢重明，长夜重新有了灯火。", Size: 16, Weight: 500, Color: uiPaper, Font: fontSans})
 		seg(pt, 250, 322, 1030, 322, 1, ui.RGBA(203, 213, 232, 0.16))
 
 		totalQte, totalHits := 0, 0

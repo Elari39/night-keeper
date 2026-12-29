@@ -363,6 +363,7 @@ func (g *nightGame) drawArenaDepth(pt *ui.Painter) {
 // drawMotes draws slow fireflies around the edge of the arena. They are
 // computed from the deterministic step counter, never from the world RNG.
 func (g *nightGame) drawMotes(pt *ui.Painter) {
+	arenaRX, arenaRY := g.w.arenaRadii()
 	t := g.ambientTime()
 	for layer := range 2 {
 		count := 7
@@ -406,6 +407,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		g.drawShockwaves(painter)
 		g.drawTrails(painter)
 		g.drawPending(painter)
+		g.drawTideZone(painter)
 		g.drawMechZones(painter)
 		// Transition overlays dim the arena; the keeper is not part of the
 		// reward or victory tableaux and would otherwise peek between cards.
@@ -432,6 +434,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		g.drawHazards(painter)
 		g.drawTelegraphs(painter)
 		g.drawB3Overlays(painter, alpha)
+		g.drawSpiralTelegraphs(painter)
 		g.drawBossPhaseSweep(painter)
 		g.drawQteSpeedLines(painter, alpha)
 		g.drawPopups(painter)
@@ -448,6 +451,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 }
 
 func (g *nightGame) drawArenaRim(pt *ui.Painter) {
+	arenaRX, arenaRY := g.w.arenaRadii()
 	// Broken arcs replace the old full ellipse so the boundary reads as a
 	// painted frame instead of another closed range indicator.
 	segments := []struct {
@@ -510,7 +514,7 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 		if e.hp <= 0 {
 			continue
 		}
-		if e.kind == kindBoss && e.action == actFanWindup {
+		if isBossKind(e.kind) && e.action == actFanWindup {
 			// Locked-direction fan preview: the exact 5/7 lanes drawn here are
 			// the exact rays fireBossFan launches along e.dir at windup end.
 			d := e.dir.norm()
@@ -521,7 +525,11 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 			const halfSpread = 35 * math.Pi / 180
 			const reach = 250.0
 			origin := e.pos.add(d.scale(e.radius * 0.65))
-			progress := clamp01(1 - e.actionTimer/bossFanWindup)
+			fanWindup := bossFanWindup
+			if e.kind == kindXuanming {
+				fanWindup = xuanmingFanWindup
+			}
+			progress := clamp01(1 - e.actionTimer/fanWindup)
 			dirs := bossFanDirections(d, e.phase)
 			count := 5
 			if e.phase >= 2 {
@@ -549,7 +557,7 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 				float32(origin.y+math.Sin(base+halfSpread)*reach), 2.4, ui.RGBA(255, 168, 120, 0.72))
 			continue
 		}
-		if e.kind == kindBoss && e.action == actRingWindup {
+		if isBossKind(e.kind) && e.action == actRingWindup {
 			// Ten fixed rays matching e.ringOffset (no rotation during windup):
 			// clear gaps between rays are visible from the moment it starts.
 			progress := clamp01(1 - e.actionTimer/bossRingWindup)
@@ -611,12 +619,15 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 		}
 		// Truncate the lane to the arena boundary: moveEnemyBy stops a charge
 		// at the edge too, so the drawn arrow tip must match the real endpoint.
-		length := min(e.chargeSpeed*e.chargeTime, arenaRayDistance(e.pos, e.dir))
+		length := min(e.chargeSpeed*e.chargeTime, w.arenaRayDist(e.pos, e.dir))
 		thickness := 24.0
 		duration := stoneWindup
 		if enemySpecFor(e.kind).isBoss {
 			thickness = 34
 			duration = bossChargeWindup
+			if e.kind == kindXuanming {
+				duration = xuanmingChargeWindup
+			}
 		} else if e.kind == kindCrow {
 			thickness = 18
 			duration = crowWindup
@@ -893,6 +904,8 @@ func (a *artSet) bitmapForKind(k enemyKind) *ui.Bitmap {
 		return a.bellPriest
 	case kindCandlePuppet:
 		return a.candlePuppet
+	case kindXuanming:
+		return a.xuanming
 	default:
 		return a.boss
 	}
@@ -994,7 +1007,7 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			bob = math.Sin(t*1.8+float64(e.id)) * 0.8
 		case kindPaper, kindPaperlet:
 			bob = math.Sin(t*6.0+float64(e.id)*1.2) * 3.5
-		case kindBoss:
+		case kindBoss, kindXuanming:
 			bob = math.Sin(t*1.8) * 4.0
 			scaleY = 1 + 0.02*math.Sin(t*2.7)
 			aura := cViolet
@@ -1019,7 +1032,7 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			dir := aimAt(e.pos, w.player.pos, vec{1, 0})
 			glow(pt, at.x+dir.x*14, at.y+dir.y*10, 36, cViolet, float32(0.24+0.18*math.Sin(t*18)))
 		}
-		if (e.kind == kindStone || e.kind == kindBoss || e.kind == kindCrow) && e.action == actCharge {
+		if (e.kind == kindStone || isBossKind(e.kind) || e.kind == kindCrow) && e.action == actCharge {
 			seg(pt, float32(at.x-e.dir.x*46), float32(at.y-e.dir.y*46), float32(at.x), float32(at.y),
 				26, ui.RGBA(255, 124, 100, 0.20))
 		}
@@ -1036,7 +1049,7 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			tint = ui.RGBA(255, 234, 204, 1)
 		} else if e.kind == kindStone && e.action == actCharge {
 			tint = ui.RGBA(255, 206, 186, 1)
-		} else if e.kind == kindBoss && e.phase >= 2 {
+		} else if isBossKind(e.kind) && e.phase >= 2 {
 			tint = ui.RGBA(255, 222, 255, 1)
 		}
 		opts := ui.ImageOptions{FlipX: w.player.pos.x < at.x, Tint: tint}

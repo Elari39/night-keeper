@@ -2,7 +2,7 @@
 
 ## 生产概况
 
-- 工作目录：仓库根目录（除特别注明外，本文路径均相对仓库根目录）。本文记录**第一轮**基础美术（三张底图与四个旧立绘）；第二轮新增的四位守夜少女与四类妖物见文末「第二轮」章节。当前游戏运行时 `assets/px/` 中现有 17 个 PNG 文件（含批次 3B-1 新增的鸣铃祭司、阴烛傀）；`design/art/legacy/` 保留为第一轮来源档案，不再进入构建产物。
+- 工作目录：仓库根目录（除特别注明外，本文路径均相对仓库根目录）。本文记录**第一轮**基础美术（三张底图与四个旧立绘）；第二轮新增的四位守夜少女与四类妖物见文末「第二轮」章节。当前游戏运行时 `assets/px/` 中现有 19 个 PNG 文件（含批次 3B-1 新增的鸣铃祭司、阴烛傀，批次 3B-2 新增的玄冥灯主立绘与第 4 关底图）；`design/art/legacy/` 保留为第一轮来源档案，不再进入构建产物。
 - 生成工具：`img-gen` Skill（`scripts/img_gen.py`），全部 8 张成图使用默认 `generate` 路由 `l0veyou / gpt-image-2-6-full`；未使用任何 `edit` 请求；未读取或输出 `config.json` 的密钥。
 - 统一画风：东方志怪绘本方向，夜色为深靛蓝、墨青、青绿与紫黑，边缘琥珀暖灯/旧金与青色冷光对照；水彩晕染叠加厚涂、清晰轮廓。底图偏写实风景，立绘为略 Q 版、轮廓清楚的 RGBA 精灵。
 - 提示词：8 个 UTF-8 文件在 `design/art/prompts/<name>.txt`；全部明确禁止文字、字母、数字、Logo、UI、水印、边框/画框，立绘额外明确 `isolated on transparent background, real alpha channel, no background, no shadow, no checkerboard`。
@@ -178,3 +178,18 @@
 | 阴烛傀 | `pixel_prompts/candlepuppet.txt` / `pixel_raw/candlepuppet.png` / `receipts/content_candlepuppet.json` | 1254×1254 RGBA，`alpha_min=0` | 20.05s / `869b175a11d18aeb` | `assets/px/candlepuppet.png`（256×256 RGBA，全透明像素 85.61%） | 通过：蜡泪傀儡关节四肢、肩背白蜡烛群、头顶大红烛与橙金火苗、胸腔橙红烛火核心，蜡白+朱红+暖橙配色避开 QTE 青，无文字，边缘干净，48px 缩略图烛冠与尖瘦轮廓清晰 |
 
 - 联络表检查图：`design/art/preview/process_only_sheet.png`（每图左半深靛 `#101628`、右半中灰 `#8C919C` 背景对照，底部附 48px 缩略预览）。目检确认后写入 `assets/px/`，既有立绘二进制零改动。
+
+
+---
+
+## 第五轮：批次 3B-2 Boss 立绘与第 4 关底图（玄冥灯主、永夜灯冢）
+
+沿用第四轮 `gen_content_art.py` 与同一模型 `gpt-image-2.6-flare`、同一零网络重试 / 凭证零落盘纪律，两张请求均 HTTP 200 一次成功（无任何重试、无尺寸回退）。
+
+- `xuanming`（Boss 立绘）：请求 `1024x1024`、`background: "transparent"`；原图 `raw/xuanming_raw.png`（1254×1254 RGBA，`alpha_min=0`），耗时 27.41s，sha256 前 16 位 `26abc811965974bd`。提示词 `prompts/xuanming.txt`，回执 `receipts/content_xuanming.json`。
+  - 后处理：经 `process_pixel.py` 的 `process_sprite`（预乘 `RGBa` LANCZOS + ≥6% 安全边 + 清 alpha 噪点）缩至 **384×384 RGBA**（与 `gloommaw.png` 同尺寸），全透明像素占比 58.14%。
+  - 目检：人形冥官剪影（层叠黑紫金冕服、金顶高冠、苍白冥面具、黑金日轮背光、托倒置方灯 + 灯钩长杖），与吞光魇巨兽造型明确区分；主色黑紫+浓郁金火，无青色混淆 QTE；深色/中灰底无黑白杂边，全身冠到袍摆完整入画无裁切、无文字。最终文件 `assets/px/xuanming.png`。
+- `bg_stage4`（第 4 关「永夜灯冢」底图）：请求 `1536x1024` 非透明（首选尺寸直接 200 通过，未触发 `1024x1024` 回退）；原图 `raw/bg_stage4_raw.png`（1448×1086 RGB），耗时 24.03s，sha256 前 16 位 `5a3809f0e5c27762`。提示词 `prompts/bg_stage4.txt`，回执 `receipts/content_bg_stage4.json`。
+  - 后处理：按 16:9 裁取窗口 `(0, 179)-(1448, 993)`（垂直中心偏下 0.54H 多留石板广场，少留石窟顶壁）后 LANCZOS 等比缩至 **1536×864 RGB**（与 `bg_stage1..3` 一致），不拉伸。
+  - 目检：外圈石灯冢、无字石龛与微暖余烬环绕，中央约 70% 青灰石板地面平整低对比、无大火盆/符阵/文字/人物/UI，适合叠放暖金灯潮灯域与弹幕预警圈。最终文件 `assets/px/bg_stage4.png`。
+- 联络表目检图：`design/art/preview/stage4_boss_bg_sheet.png`；游戏内集成快照 `stage4_tide_battle.png`、`xuanming_wave1_telegraph.png`、`xuanming_wave2_telegraph.png` 均已渲染目检通过（两波预警以扩张金射线 vs 紫粉横杠+收缩圆环区分）。凭证字节扫描确认 0 泄漏。

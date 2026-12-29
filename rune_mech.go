@@ -121,6 +121,9 @@ func scaledProcDamage(base int, s combatStats) int {
 func (w *world) rollPrimaryDamage(base, mul float64, forceCrit bool) (int, bool) {
 	s := w.stats()
 	dmg := base * mul
+	if w.inLampTide() {
+		dmg *= lampTideDmgBonus
+	}
 	crit := false
 	if s.critChance > 0 {
 		crit = w.combatRng.Float64() < s.critChance

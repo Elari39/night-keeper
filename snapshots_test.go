@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -774,6 +775,67 @@ func TestRenderSnapshots(t *testing.T) {
 
 	g.ui.settle(g.w)
 	saveGameFrame(t, g, "battle_b3_newfoes.png")
+
+	// Batch 3B-2 review snapshots: stage 4 lamp-tomb floor with drifting warm
+	// tide zone, and Xuanming's phase-2 spiral wave 1 / wave 2 telegraphs.
+	g = newNightGame(art, false, 44)
+	w = g.w
+	w.NewRun()
+	w.loadout.hero = heroXingli
+	w.loadout.weapon = weaponBow
+	w.stage = 3
+	w.wave = 1
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.waveBreak = 1e9
+	w.resetLampTide()
+	w.showBanner("第四关 · 永夜灯冢", 1.6)
+	w.bannerTime = 1.4
+	w.player.pos = w.tidePos.add(vec{10, 20})
+	w.player.prev = w.player.pos
+	w.player.maxHP, w.player.hp = 100, 86
+	w.player.energy = 58
+	w.addEnemy(kindBellPriest, w.player.pos.add(vec{-170, -120}))
+	w.addEnemy(kindStone, w.player.pos.add(vec{-110, -90}))
+	w.addEnemy(kindCandlePuppet, w.player.pos.add(vec{180, -90}))
+	w.addEliteEnemy(kindMist, w.player.pos.add(vec{140, 80}), eliteGlow)
+	g.ui.settle(g.w)
+	saveGameFrame(t, g, "stage4_tide_battle.png")
+
+	for _, wave2 := range []bool{false, true} {
+		g = newNightGame(art, false, 45)
+		w = g.w
+		w.NewRun()
+		w.loadout.hero = heroBailu
+		w.loadout.weapon = weaponGreatsword
+		w.stage = 3
+		w.state = stateBattle
+		w.clearBattlefield()
+		w.waveBreak = 1e9
+		w.resetLampTide()
+		w.tideTime = 6.0
+		w.tidePos = w.computeTidePos(w.tideTime)
+		w.player.pos = vec{640, 505}
+		w.player.prev = w.player.pos
+		w.player.hp, w.player.maxHP = 112, 145
+		xid := w.addEnemy(kindXuanming, vec{640, 270})
+		bx := enemyByID(w, xid)
+		bx.phase = 2
+		bx.hp = bx.maxHP * 2 / 5
+		bx.ringOffset = math.Pi / 2 // rays pointing roughly down toward player band
+		if wave2 {
+			bx.action = actChase
+			bx.spiralSecondAngle = bx.ringOffset + math.Pi/xuanmingSpiralCount
+			bx.spiralSecondTimer = 0.27
+			g.ui.settle(g.w)
+			saveGameFrame(t, g, "xuanming_wave2_telegraph.png")
+		} else {
+			bx.action = actSpiralWindup
+			bx.actionTimer = xuanmingSpiralWindup * 0.55
+			g.ui.settle(g.w)
+			saveGameFrame(t, g, "xuanming_wave1_telegraph.png")
+		}
+	}
 
 	// Batch 1B telegraph previews: locked-direction boss fan windup and the
 	// fixed-ray phase-two ring windup, rendered from production draw code.

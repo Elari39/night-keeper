@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/prompts/xuanming.txt",
+  "raw_file": "design/art/raw/xuanming_raw.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 2282330,
+  "sha256": "26abc811965974bd87632d0b17f12cee373c49e00c8b92c493cb889134441121",
+  "elapsed_seconds": 27.41,
+  "total_elapsed_seconds": 27.5,
+  "attempts": [],
+  "timestamp_utc": "2026-12-29T04:56:25.872240+00:00"
+}

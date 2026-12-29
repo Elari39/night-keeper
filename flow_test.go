@@ -34,8 +34,10 @@ func countKinds(seq []enemyKind) composition {
 			c.bellPriest++
 		case kindCandlePuppet:
 			c.candlePuppet++
-		case kindBoss:
-			c.boss++
+		default:
+			if isBossKind(k) {
+				c.boss++
+			}
 		}
 	}
 	return c
@@ -56,6 +58,11 @@ func TestStageTables(t *testing.T) {
 		{
 			{mist: 2, moth: 2, crow: 2, candlePuppet: 1},
 			{stone: 2, warden: 1, paper: 1, bellPriest: 1, candlePuppet: 1},
+			{boss: 1},
+		},
+		{
+			{mist: 2, crow: 2, bellPriest: 1, paper: 2},
+			{stone: 2, candlePuppet: 2, bellPriest: 1, imp: 2, moth: 2},
 			{boss: 1},
 		},
 	}
@@ -90,13 +97,16 @@ func TestStageTables(t *testing.T) {
 			if (got.boss > 0) != wd.boss {
 				t.Errorf("stage %d wave %d boss flag/group mismatch", si, wi)
 			}
-			if wd.boss && wd.groups[len(wd.groups)-1].kind != kindBoss {
+			if wd.boss && !isBossKind(wd.groups[len(wd.groups)-1].kind) {
 				t.Errorf("stage %d wave %d boss flag without a boss group: %+v", si, wi, wd.groups)
 			}
 		}
 	}
 	if waveLabel(stageDefs[2].waves[2], 2) != "终阵 · 吞光魇" {
 		t.Errorf("boss wave label = %q", waveLabel(stageDefs[2].waves[2], 2))
+	}
+	if waveLabel(stageDefs[3].waves[2], 2) != "终阵 · 玄冥灯主" {
+		t.Errorf("stage 4 boss wave label = %q", waveLabel(stageDefs[3].waves[2], 2))
 	}
 	if waveLabel(stageDefs[0].waves[1], 1) != "第二阵" {
 		t.Errorf("normal wave label = %q", waveLabel(stageDefs[0].waves[1], 1))
@@ -301,11 +311,31 @@ func TestStageClearUpgradeAndVictoryFlow(t *testing.T) {
 	if len(w.stageSummaries) != 3 {
 		t.Fatalf("stage summaries after three clears = %d, want 3", len(w.stageSummaries))
 	}
-	if len(w.choices) != 0 {
-		t.Fatalf("final clear offered an upgrade: %v", w.choices)
-	}
 	if w.Step(stepInput{}) {
 		t.Error("stage-clear state must not keep simulating")
+	}
+	// Stage index 2 is now an intermediate stage -> draft -> stage index 3 (4th).
+	w.ContinueStageClear()
+	if w.state != stateUpgrade {
+		t.Fatalf("stage 3 clear confirm should open draft, got %v", w.state)
+	}
+	w.choices = []upgradeKind{upMove, upCrit, upEdge}
+	w.ChooseUpgrade(0)
+	if w.stage != 3 || w.state != stateIntro {
+		t.Fatalf("advance to stage 4: stage=%d state=%v", w.stage, w.state)
+	}
+	w.BeginBattle()
+	maxHPBeforeFinal := w.player.maxHP
+	w.clearBattlefield()
+	w.wave = 2
+	w.player.hp = 50
+	w.finishStage()
+	if w.state != stateStageClear || w.stage != 3 || len(w.stageSummaries) != 4 {
+		t.Fatalf("stage 4 clear: state=%v stage=%d summaries=%d", w.state, w.stage, len(w.stageSummaries))
+	}
+	wantFinalHP := min(maxHPBeforeFinal, 50+int(math.Ceil(float64(maxHPBeforeFinal)*stageClearHealFrac)))
+	if w.player.hp != wantFinalHP {
+		t.Fatalf("stage 4 clear heal = %d, want %d", w.player.hp, wantFinalHP)
 	}
 	w.ContinueStageClear()
 	if w.state != stateVictory {
@@ -327,7 +357,7 @@ func TestStageClearUpgradeAndVictoryFlow(t *testing.T) {
 	}
 }
 
-func TestThreeStageSettlementAndFinalSummary(t *testing.T) {
+func TestFourStageSettlementAndFinalSummary(t *testing.T) {
 	w := newWorld(21)
 	w.EnterSetup()
 	// 白露 base 120 + starting 铁骨 25 = 145 max HP; the 30% clear heal rounds up.
@@ -442,17 +472,51 @@ func TestThreeStageSettlementAndFinalSummary(t *testing.T) {
 	w.player.hp = 60
 	w.finishStage()
 	if w.state != stateStageClear {
-		t.Fatalf("final clear: state = %v, want stage clear (victory comes after confirmation)", w.state)
+		t.Fatalf("stage 3 clear: state = %v, want stage clear", w.state)
 	}
 	if len(w.stageSummaries) != 3 {
-		t.Fatalf("final summaries = %d, want 3", len(w.stageSummaries))
+		t.Fatalf("stage 3 summaries = %d, want 3", len(w.stageSummaries))
 	}
-	wantFinal := stageSummary{stage: 2, time: 9.5, kills: 3, qtes: 1, hits: 1}
-	if w.stageSummaries[2] != wantFinal {
-		t.Fatalf("stage 3 summary = %+v, want %+v", w.stageSummaries[2], wantFinal)
+	wantThird := stageSummary{stage: 2, time: 9.5, kills: 3, qtes: 1, hits: 1}
+	if w.stageSummaries[2] != wantThird {
+		t.Fatalf("stage 3 summary = %+v, want %+v", w.stageSummaries[2], wantThird)
 	}
 	if w.player.hp != 111 || w.player.maxHP != 170 {
-		t.Fatalf("final heal: hp=%d/%d, want 111/170 (60 + ceil(170*0.30))", w.player.hp, w.player.maxHP)
+		t.Fatalf("stage 3 heal: hp=%d/%d, want 111/170 (60 + ceil(170*0.30))", w.player.hp, w.player.maxHP)
+	}
+	// Third clear opens a fourth-stage rune draft, then stage 4 (index 3).
+	w.ContinueStageClear()
+	if w.state != stateUpgrade || len(w.choices) != 3 {
+		t.Fatalf("stage 3 draft expected after non-final clear: state=%v choices=%v", w.state, w.choices)
+	}
+	w.choices = []upgradeKind{upMove, upCrit, upEdge}
+	w.ChooseUpgrade(0)
+	if w.stage != 3 || w.state != stateIntro || w.player.hp != 111 || w.player.maxHP != 170 {
+		t.Fatalf("stage 4 intro after pick: stage=%d state=%v hp=%d/%d", w.stage, w.state, w.player.hp, w.player.maxHP)
+	}
+	w.BeginBattle()
+	if w.attempts != 4 || w.stage != 3 {
+		t.Fatalf("stage 4 begin: attempts=%d stage=%d, want 4/3", w.attempts, w.stage)
+	}
+	w.clearBattlefield()
+	w.wave = 2
+	w.stageTime = 10.2
+	w.stageKills = 5
+	w.stageQtes = 2
+	w.stageHits = 0
+	w.kills = 28
+	w.runTime = 35.6
+	w.player.hp = 80
+	w.finishStage()
+	if w.state != stateStageClear || len(w.stageSummaries) != 4 {
+		t.Fatalf("final stage 4 clear: state=%v summaries=%d", w.state, len(w.stageSummaries))
+	}
+	wantFinal := stageSummary{stage: 3, time: 10.2, kills: 5, qtes: 2, hits: 0}
+	if w.stageSummaries[3] != wantFinal {
+		t.Fatalf("stage 4 summary = %+v, want %+v", w.stageSummaries[3], wantFinal)
+	}
+	if w.player.hp != 131 || w.player.maxHP != 170 {
+		t.Fatalf("stage 4 heal: hp=%d/%d, want 131/170 (80 + ceil(170*0.30))", w.player.hp, w.player.maxHP)
 	}
 	if len(w.choices) != 0 {
 		t.Fatalf("final stage offered upgrades: %v", w.choices)
@@ -461,8 +525,8 @@ func TestThreeStageSettlementAndFinalSummary(t *testing.T) {
 	if w.state != stateVictory || !slices.Contains(w.events, evVictory) {
 		t.Fatalf("final confirm: state=%v events=%v, want victory", w.state, w.events)
 	}
-	if len(w.stageSummaries) != 3 || w.stageSummaries[0].stage != 0 || w.stageSummaries[1].stage != 1 || w.stageSummaries[2].stage != 2 {
-		t.Fatalf("final summaries = %+v, want stages 0,1,2", w.stageSummaries)
+	if len(w.stageSummaries) != 4 || w.stageSummaries[0].stage != 0 || w.stageSummaries[1].stage != 1 || w.stageSummaries[2].stage != 2 || w.stageSummaries[3].stage != 3 {
+		t.Fatalf("final summaries = %+v, want stages 0,1,2,3", w.stageSummaries)
 	}
 	totalTime, totalKills, totalQtes, totalHits := 0.0, 0, 0, 0
 	for _, sum := range w.stageSummaries {
@@ -471,10 +535,10 @@ func TestThreeStageSettlementAndFinalSummary(t *testing.T) {
 		totalQtes += sum.qtes
 		totalHits += sum.hits
 	}
-	if totalKills != w.kills || totalKills != 23 || totalQtes != 6 || totalHits != 4 {
+	if totalKills != w.kills || totalKills != 28 || totalQtes != 8 || totalHits != 4 {
 		t.Fatalf("final totals: kills=%d/%d qtes=%d hits=%d time=%v", totalKills, w.kills, totalQtes, totalHits, totalTime)
 	}
-	if w.attempts != 3 || w.retries != 0 {
+	if w.attempts != 4 || w.retries != 0 {
 		t.Fatalf("final counters: attempts=%d retries=%d", w.attempts, w.retries)
 	}
 	if w.Step(stepInput{}) {

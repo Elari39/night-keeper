@@ -208,7 +208,7 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 			}
 			continue
 		}
-		if spec.bossVariant == bossVariantGloommaw && spec.isBoss {
+		if spec.isBoss {
 			// Fan and ring telegraphs have not fired yet: model each bullet as
 			// spawning at tFire = actionTimer from now along its locked ray,
 			// and only report it if it would hit within the remaining window.
@@ -243,6 +243,16 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 							note(tFire + t*flightWindow)
 						}
 					}
+				case actSpiralWindup:
+					for i := 0; i < xuanmingSpiralCount; i++ {
+						ang := e.ringOffset + float64(i)*2*math.Pi/float64(xuanmingSpiralCount)
+						v := vec{math.Cos(ang), math.Sin(ang)}
+						origin := e.pos.add(v.scale(e.radius * 0.5))
+						end := origin.add(v.scale(xuanmingRingSpeed * flightWindow))
+						if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
+							note(tFire + t*flightWindow)
+						}
+					}
 				}
 			}
 		}
@@ -251,6 +261,29 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 				note(max(0, e.actionTimer))
 			} else if e.action == actBash && !e.chargeHit && w.wardenBashHits(e, p) {
 				note(0)
+			}
+		}
+	}
+
+	// Pending offset second-wave spiral rays on bosses: predict independently of
+	// the boss's current action state so wave 2 is never missed after `continue`.
+	for i := range w.enemies {
+		e := &w.enemies[i]
+		if e.hp <= 0 || e.spiralSecondTimer <= 0 || e.action == actPhaseShift {
+			continue
+		}
+		tFire := e.spiralSecondTimer
+		flightWindow := window - tFire
+		if flightWindow <= 0 {
+			continue
+		}
+		for k := 0; k < xuanmingSpiralCount; k++ {
+			ang := e.spiralSecondAngle + float64(k)*2*math.Pi/float64(xuanmingSpiralCount)
+			v := vec{math.Cos(ang), math.Sin(ang)}
+			origin := e.pos.add(v.scale(e.radius * 0.5))
+			end := origin.add(v.scale(xuanmingRingSpeed * flightWindow))
+			if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
+				note(tFire + t*flightWindow)
 			}
 		}
 	}

@@ -135,7 +135,7 @@ func (w *world) stepProjectiles(dt float64) {
 			}
 		}
 		pr.pos = pr.pos.add(pr.vel.scale(dt))
-		if pr.life <= 0 || !insideArena(pr.pos) {
+		if pr.life <= 0 || !w.insideArenaP(pr.pos) {
 			continue
 		}
 		w.projectiles[n] = pr

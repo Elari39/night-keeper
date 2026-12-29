@@ -13,11 +13,13 @@ type waveDef struct {
 }
 
 type stageDef struct {
-	label   string
-	name    string
-	tagline string
-	bg      string
-	waves   []waveDef
+	label    string
+	name     string
+	tagline  string
+	bg       string
+	rx, ry   float64 // arena ellipse radii (0 -> default 540/275)
+	lampTide bool    // stage 4 environmental warm lamp-tide safe zone
+	waves    []waveDef
 }
 
 var stageDefs = []stageDef{
@@ -46,6 +48,15 @@ var stageDefs = []stageDef{
 			{groups: []spawnGroup{{kindMist, 2}, {kindMoth, 2}, {kindCrow, 2}, {kindCandlePuppet, 1}}},
 			{groups: []spawnGroup{{kindStone, 2}, {kindWarden, 1}, {kindPaper, 1}, {kindBellPriest, 1}, {kindCandlePuppet, 1}}},
 			{boss: true, groups: []spawnGroup{{kindBoss, 1}}},
+		},
+	},
+	{
+		label: "第四关", name: "永夜灯冢", bg: "bg_stage4.png", rx: 500, ry: 250, lampTide: true,
+		tagline: "灯冢残焰，明晦有时。追随移动暖灯，斩杀玄冥灯主。",
+		waves: []waveDef{
+			{groups: []spawnGroup{{kindMist, 2}, {kindCrow, 2}, {kindBellPriest, 1}, {kindPaper, 2}}},
+			{groups: []spawnGroup{{kindStone, 2}, {kindCandlePuppet, 2}, {kindBellPriest, 1}, {kindImp, 2}, {kindMoth, 2}}},
+			{boss: true, groups: []spawnGroup{{kindXuanming, 1}}},
 		},
 	},
 }

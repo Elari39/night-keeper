@@ -24,7 +24,10 @@ const (
 	intBash                     // warden: telegraph or bash -> rest + guardBreak
 )
 
-const bossVariantGloommaw = 0
+const (
+	bossVariantGloommaw = 0
+	bossVariantXuanming = 1
+)
 
 type enemySpec struct {
 	name        string
@@ -137,6 +140,14 @@ var enemySpecs = [enemyKindCount]enemySpec{
 		spriteSize: 104, killFX: fxRed, barTone: hpBarAmber, pendingRadius: 36,
 		lightKnock: true, interruptMode: intWindup, eliteEligible: true,
 		desc: "近身后站定引燃 0.85 秒并在原地引爆火圈；引燃时不再碰撞伤人，重击可打断，引燃中被杀会立即进入短引信殉爆。",
+	},
+	kindXuanming: {
+		name: "玄冥灯主", hp: 820, radius: 48, speed: 76, chargeSpeed: 420, chargeTime: 0.62,
+		damage: 16, shotDamage: 14, chargeDamage: 30,
+		spriteSize: 236, killFX: fxGold, barTone: hpBarRose, pendingRadius: 80,
+		isBoss: true, bossVariant: bossVariantXuanming,
+		chargeThreat: true, holdGround: true, spawnInset: 42,
+		desc: "第四关首领。锁定冲杀并留下落点余烬、扇形弹幕与援军召唤；半血进入玄冥怒潮，释放错开 18° 的双波螺旋环弹（第二波预警线先亮 0.45s 再发射）。",
 	},
 }
 
