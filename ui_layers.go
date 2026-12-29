@@ -168,7 +168,13 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 		})
 	}
 	label(pt, 640, 548, ui.Span{Text: "↑/↓ 或 W/S 选择 · Enter 执行当前项", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
-	label(pt, 640, 572, ui.Span{Text: "Esc/P 继续 · M 静音 · F 减弱闪烁", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+	bottomHint := "Esc/P 继续 · M 静音 · F 减弱闪烁"
+	bottomColor := uiPaperFade
+	if hint := g.saveWarningHint(); hint != "" {
+		bottomHint = hint
+		bottomColor = uiDanger
+	}
+	label(pt, 640, 572, ui.Span{Text: bottomHint, Size: 13, Weight: 500, Color: bottomColor, Font: fontSans})
 }
 
 func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
@@ -294,7 +300,13 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 		nextLabel = "三关已尽：择印后查阅本轮灯录"
 	}
 	label(pt, cx, 636, ui.Span{Text: nextLabel, Size: 17, Weight: 700, Color: cGoldSoft, Font: fontSans})
-	label(pt, cx, 666, ui.Span{Text: "灯印保留至本轮结束；更高等级会即时影响下一场战斗", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+	footText := "灯印保留至本轮结束；更高等级会即时影响下一场战斗"
+	footColor := uiPaperFade
+	if g.noticeText != "" && g.steps < g.noticeUntil {
+		footText = g.noticeText
+		footColor = uiLamp
+	}
+	label(pt, cx, 666, ui.Span{Text: footText, Size: 13, Weight: 500, Color: footColor, Font: fontSans})
 }
 
 func (g *nightGame) drawStageClearLayer(pt *ui.Painter) {

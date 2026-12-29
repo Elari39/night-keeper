@@ -71,6 +71,22 @@ func weaponInterval(kind weaponKind) float64 {
 	}
 }
 
+// autoAimRange is the J-key keyboard auto-aim search radius for a weapon.
+// Melee keeps its original ~190px radius; ranged weapons get a search radius
+// that matches their actual effective reach instead of 190px.
+func autoAimRange(kind weaponKind) float64 {
+	switch kind {
+	case weaponBow, weaponCrossbow:
+		return 640
+	case weaponStaff:
+		return 580
+	case weaponChakram:
+		return 520
+	default:
+		return 190
+	}
+}
+
 func weaponWindup(kind weaponKind) float64 {
 	switch kind {
 	case weaponBow:
@@ -111,6 +127,11 @@ func (w *world) burstDamage() int {
 	return int(math.Round(42 * w.stats().ultDamageMul))
 }
 
+// sunArrowCutBudget is how many enemy bullets 贯日箭 can clear before it
+// dissipates; it pierces enemies indefinitely (pierce=-1) and never refunds
+// lantern energy.
+const sunArrowCutBudget = 8
+
 func (w *world) stepPlayer(in stepInput, dt float64) {
 	p := &w.player
 	s := w.stats()
@@ -136,7 +157,9 @@ func (w *world) stepPlayer(in stepInput, dt float64) {
 	} else if l < 1e-9 {
 		move = vec{}
 	}
-	if move.len() > 0 {
+	// Moving does not override attack facing while attacking (e.g. backing
+	// away from an enemy while firing toward it keeps aiming at the target).
+	if move.len() > 0 && p.attackTimer <= 0 && !in.attackHeld {
 		p.facing = move.norm()
 	}
 
@@ -297,6 +320,9 @@ func (w *world) firePrimary(dir vec) {
 			damage: dmg, crit: crit,
 			life: 0.82 * s.primaryRangeMul, shape: projArrow,
 			knock: 10, stun: 0.05, gainEnergy: true,
+			// Light homing: gentle curve within a shorter lock range so the
+			// bow keeps its fast, direct feel and stays distinct from staff.
+			homing: true, homingRange: 520, turnRate: 2.2,
 		})
 		w.addDirectedParticles(origin, dir, fxCyan, 3, 130, 0.4, 2)
 		w.events = append(w.events, evBow)
@@ -527,7 +553,7 @@ func (w *world) tryUltimate(dir vec) {
 		w.addFriendlyProjectile(projectile{
 			pos: origin, vel: dir.scale(930), radius: radius * s.ultSizeMul,
 			damage: dmg, crit: crit,
-			life: 1.15, shape: projSunArrow, pierce: -1,
+			life: 1.15, shape: projSunArrow, pierce: -1, cutBudget: sunArrowCutBudget,
 			knock: knock, stun: 0.5, interrupt: true,
 		})
 		w.addShockwave(p.pos, 95*s.ultSizeMul, 0.25, fxGold)

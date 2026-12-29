@@ -15,19 +15,20 @@
 
 - Mygo 每帧驱动 `view` 的 `Update(dt)` 与 `Draw`。`nightGame.Update` 先采样输入（键鼠、窗口尺寸、失焦），再按当前状态分发。
 - 鼠标坐标先经视图变换换算为 1280×720 逻辑坐标，再交由 `ui_layout.go` 的 `targetAtLogical` 命中矩形；`game.go` 负责把点击翻译成状态转移并播放菜单音效。
-- 失焦自动暂停战斗；暂停时提供重试、放弃本局（计入灯录）与返回标题等操作。
-- 逻辑层不直接读取键盘鼠标：`world` 通过 `battleInput` 结构接收已解码的意图，因此可以在测试中脱离真实窗口驱动。
+- 失焦自动暂停战斗；暂停时提供继续、重试本关、返回标题（放弃本轮并结算未入账片段）、静音与减弱闪烁操作。
+- 逻辑层不直接读取键盘鼠标：`world` 通过 `stepInput` 结构接收已解码的意图，因此可以在测试中脱离真实窗口驱动。
+- `world.Step` 在入口处锁存闪步/绝技边沿到固定步缓冲（`inputBufferSeconds = 0.12`）：顿帧（`hitstop`）期间缓冲仍按固定步递减，恢复模拟后立即尝试消费；超过缓冲仍未触发会置 `dashDenyFX`/`burstDenyFX` 供 HUD 提示原因。暂停与清场会清空缓冲；黑边区域的鼠标左/右键不会触发攻击、绝技或切换鼠标瞄准。J 键自动瞄准半径按武器区分（`autoAimRange`：近战 190、弓/弩 640、星火杖 580、月轮 520）。
 
 ## 状态机
 
 `world.state` 的取值与流转（`stateTitle`、`stateSetup`、`stateIntro`、`stateBattle`、`stateStageClear`、`stateUpgrade`、`stateVictory`、`stateDefeat`）：
 
 ```
-stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ stateIntro ──开场结束──▶ stateBattle
+stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ stateIntro ──确认入场──▶ stateBattle
                                                                               │
                         ┌──────────── 波次全部清空 ───────────────────────────┤
                         ▼                                                     ▼
-              stateStageClear（过关面板，可继续/回标题）             stateDefeat（可重试/回标题）
+              stateStageClear（过关面板，确认继续）               stateDefeat（可重试/回标题）
                         │                                                     │
           ┌─────────────┴─────────────┐                            重试：回到当前关卡 stateBattle
           ▼                           ▼
@@ -38,25 +39,25 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 ```
 
 - 非最终关在 `stateStageClear` 确认后进入 `stateUpgrade`；若全部灯印已满级（`pickUpgrades` 为空）则直接进入下一关 `stateIntro`。选印通过 `ChooseUpgrade(choice)` 完成，`advanceStage` 负责切到下一关。
-- 灯录（战绩、成就）是 `nightGame` 之上的覆层 `recordsOpen`，不是 `world` 状态；它可在标题与暂停时打开，打开期间冻结世界更新。
-- 暂停是 `world.paused` 标志而非独立状态，`stateBattle` 下才生效；重试（`RetryStage`）保留当前灯印与关卡进度。
+- 灯录（战绩、成就）是 `nightGame` 之上的覆层 `recordsOpen`，不是 `world` 状态；当前版本在标题状态通过 `L` / 点击「灯录」打开，由 `Esc` / `L` / `Enter` / `Space` 或点击关闭。
+- 暂停是 `world.paused` 标志而非独立状态，`stateBattle` 下才生效；重试（`RetryStage`）保留灯印并回满生命，但本关从第 1 阵重新出怪、清零本关计数器并增加 `retries` 与 `attempts`。
 
 ## 局内模拟（world）
 
-- **配置**：`loadout` 选择英雄与灯器；开局四印固定为 `upBlade`、`upEdge`、`upCrit`、`upCadence`（见 `loadout.go` 的 `defaultLoadout` / `startingRunes`）。
+- **配置**：`loadout` 选择英雄与灯器；默认开局四印为 `defaultLoadout()` 中的 `upEdge`（锋刃）、`upEnergy`（聚灯）、`upDash`（轻羽）、`upHealth`（铁骨），各 Lv.1，也可在整备改成任意四枚不同灯印。
 - **数值**：`stats()` 根据英雄、灯器与当前灯印等级计算 `combatStats`，并以 `statsCacheKey`（英雄、灯器、灯印等级定长数组）缓存结果，键变化时自动重算，无需手动失效。
-- **关卡**：`stages.go` 定义三关波次表与数值缩放；`prepareStage` → `BeginBattle` → `startWave` → 清空后 `finishStage` → `ContinueStageClear`。
-- **战斗**：`combat.go` 处理玩家移动、主武、绝技、闪步、受击与吸血；`enemies.go` 是敌人与 Boss 的 AI 和阶段；`projectiles.go` 统一敌我弹体（追踪、穿透、回旋、溅射、清弹命中记录）；`qte.go` 负责完美闪避窗口与迟滞；`fx.go` 提供短时特效。
-- **选印**：`pickUpgrades` 从全部灯印中抽取至多 3 个未满级项；`ChooseUpgrade` 提升对应 `levels` 等级（`upHealth` 同步增加当前生命）并推进关卡。
-- **结算数据**：每次本局结束（通关、失败或暂停中放弃）由 `nightGame.onRunEnded` 汇总为 `runOutcome`（胜利、到达关卡、时长、击杀、完美闪避、重试次数、最高灯印等级）交给 `prof.recordRunEnd` 入账到灯录。
+- **关卡**：`stages.go` 定义三关波次表，`enemies.go` 的 `stageScaling` 提供关卡生命/伤害缩放；`prepareStage` → `BeginBattle` → `startWave` → 清空后 `finishStage` → `ContinueStageClear`。
+- **战斗**：`combat.go` 处理玩家移动、主武与三类绝技（击杀回血在 `world.killEnemy` 按 `stats().killHeal` 结算）；`enemies.go` 是敌人与 Boss 的 AI 和阶段（Boss 扇形使用 `actFanWindup` 锁定 `e.dir` 蓄力 `bossFanWindup` 后发射，二阶段环弹使用 `actRingWindup` 固定 `ringOffset` 蓄力后发射）；`projectiles.go` 统一敌我弹体（`homing` 追踪、`pierce` 额外贯穿数、`cutBudget` 清弹预算与 `gainEnergy` 清弹回能开关——普通主武弹清弹 1:1 互换并按 `gainEnergy` 回能，绝技弹清弹不回能，贯日箭凭 `cutBudget = sunArrowCutBudget`（8）可连续清除最多 8 颗敌弹且不返能量）；`qte.go` 负责完美闪避窗口与迟滞（含对已发射弹体、落雷、冲锋、盾卫砸击以及 Boss 扇形/环弹未来发射弹道的预测）；`fx.go` 提供短时特效（含 `qteFlash` 与拒绝提示计时衰减、按优先级淘汰的飘字池）。
+- **选印**：`pickUpgrades` 从全部灯印中抽取至多 3 个未满级项；`ChooseUpgrade` 提升对应 `levels` 等级（`upHealth` 同步增加当前生命）并推进关卡；进入选印默认 `upgradeFocus = -1` 防止连续按确认误选，无焦点按确认会给出操作提示。
+- **结算数据**：采用「尝试片段增量入账」。`nightGame` 记录当前尝试已入账游标（`segCommittedKills/Qtes/Time`），在任何清零或跨越前（过关 `stateStageClear`、进入失败 `stateDefeat`、手动 `retryStage()`、放弃 `abandonRunToTitle()`、胜利 `onRunEnded(true)`）只把 `stageKills / stageQtes / stageTime` 的未入账增量交给 `prof.recordRunProgress` 或尾段 `prof.recordRunEnd` 入账一次；重试清零的是本关计数器而非生涯已入账量，因此多次失败重试绝不会重复累加。`Runs` 只在 `stateSetup → stateIntro` 增加一次，`Wins` 只在进入 `stateVictory` 增加一次，`Defeats` 统计真正进入 `stateDefeat` 的次数（`百折不回` 仅看胜利时 `Defeats > 0`），`BestTime` 取各成功关卡 `stageSummary.time` 之和（不含失败重打、暂停、选印与顿帧）。
 
 ## 存档与灯录（profile）
 
-- `profile.go` 是纯逻辑且不依赖 Mygo：`profile` 结构包含设置（静音、减弱闪烁）、上次配装、累计统计、成就列表、最佳战绩与历史记录。
-- 读写使用原子写入（临时文件 + 改名）并做版本校验；缺失、损坏或非法字段回退到默认值，损坏文件会隔离改名后继续运行。
-- 一局只入账一次：`recordRunTransitions` 通过前后状态迁移判断入场（`stateIntro` 计一次开始守夜，首次进入 `stateStageClear` / `stateVictory` / `stateDefeat` 时记账），放弃本局走 `abandonRunToTitle` 显式入账；重试不重复计守夜次数。
-- 成就由 `achievementDefs` 中的 `current(profile)` 进度函数与目标值判定，解锁后持久化。
-- `ui_records.go` 绘制灯录覆层（统计磁贴、成就卡片、历史与操作按钮），输入与开关由 `game.go` / `profile_game.go` 处理。
+- `profile.go` 是纯逻辑且不依赖 Mygo：`profile` 结构包含 `Version`、`Settings`（静音、减弱闪烁）、`Loadout`/`HasLoadout`、`Stats`（生涯统计、最佳纪录、`MaxedRune` 与 `Defeats` 等持久化标量）。
+- 写入通过 `writeProfileAtomic`（同目录临时文件 + `Sync` + 原子改名）。`profileStore` 以 `persisted`（上次成功落盘快照）和 `dirty` 追踪落盘状态，`mutate` 在同一把锁内完成复制、修改与提交；写盘失败会保留 `dirty` 并在后续相同值提交或每 2 秒定时 `retrySave` 时重试，同时把错误提示显示在灯录/暂停页。非 `ENOENT` 读取失败、隔离改名失败以及文件 `Version` 高于当前版本都会设置 `writeProtected`：会话内仍可游玩，但绝不覆盖磁盘原文件（未来版本也不会被改名隔离）。当前版本的损坏/非法文件通过 `os.Rename` 移到带时间戳的 `profile.json.corrupt-YYYYMMDD-HHMMSS` 备份（不删除历史备份），再按默认值开始；预留低版本显式迁移分支。
+- 入账状态迁移见上节「结算数据」：守夜次数只在入场时计一次，重试不计新守夜，累计产出按片段增量只记一次。
+- 成就由 `achievementDefs` 中的 `Current(profileStats)` 进度函数与目标值即时派生，不单独存成就列表（`MaxedRune` 本身是 Stats 的持久化字段）。
+- `ui_records.go` 绘制灯录覆层（8 个统计磁贴与成就卡片），输入与开关由 `game.go` / `profile_game.go` 处理；标题/灯录读取生涯统计用零分配 `statsSnapshot()`。
 
 ## 渲染与界面
 

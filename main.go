@@ -1,18 +1,40 @@
 package main
 
 import (
+	"io"
 	"io/fs"
 	"log"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
+// setupStartupLogging routes log output to both stderr and a file beside the
+// profile. The release binary uses the Windows GUI subsystem (no console), so
+// a plain log.Fatal on startup would otherwise close invisibly to the player.
+func setupStartupLogging() {
+	dir := "."
+	if p := defaultProfilePath(); p != "" {
+		dir = filepath.Dir(p)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "nightkeeper.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	log.SetOutput(io.MultiWriter(os.Stderr, f))
+}
+
 func main() {
+	setupStartupLogging()
 	art, err := loadArt()
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("载入美术资源失败: %v", err)
 	}
 	g := newNightGame(art, true, uint64(time.Now().UnixNano()))
 	g.attachProfile(newProfileStore(defaultProfilePath()))
@@ -36,6 +58,6 @@ func main() {
 		}
 	})
 	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
+		log.Fatalf("窗口运行失败: %v", err)
 	}
 }

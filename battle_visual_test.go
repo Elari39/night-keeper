@@ -151,8 +151,29 @@ func TestPopupStylesLifecycleAndCap(t *testing.T) {
 	if len(w.popups) != maxPopups {
 		t.Fatalf("popup count = %d, want capped at %d", len(w.popups), maxPopups)
 	}
-	if w.popups[0].text != "5" || w.popups[len(w.popups)-1].text != fmt.Sprint(maxPopups+4) {
-		t.Fatalf("popup cap kept wrong entries: first=%q last=%q", w.popups[0].text, w.popups[len(w.popups)-1].text)
+	// Priority eviction: crit ("38") and kill ("击破") survive the flood of
+	// plain numbers, while oldest plain numbers ("12", "0".."6") are evicted.
+	if w.popups[0].text != "38" || w.popups[0].style != popupCrit ||
+		w.popups[1].text != "击破" || w.popups[len(w.popups)-1].text != fmt.Sprint(maxPopups+4) {
+		t.Fatalf("popup priority cap kept wrong entries: [0]=%q [1]=%q last=%q",
+			w.popups[0].text, w.popups[1].text, w.popups[len(w.popups)-1].text)
+	}
+
+	// Player damage (red -N) is top priority and survives even when every
+	// other slot is flooded with damage numbers.
+	w2 := newWorld(74)
+	w2.addPopup(vec{100, 100}, "-18", popRed)
+	for i := range maxPopups * 3 {
+		w2.addPopup(vec{}, fmt.Sprint(i), popGold)
+	}
+	foundHurt := false
+	for _, pu := range w2.popups {
+		if pu.text == "-18" {
+			foundHurt = true
+		}
+	}
+	if !foundHurt {
+		t.Fatal("player damage popup was evicted by ordinary damage popups")
 	}
 }
 

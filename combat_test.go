@@ -473,27 +473,38 @@ func TestBossPhaseShiftFanRingAndSummonCap(t *testing.T) {
 		t.Fatalf("phase shift did not finish into chase: action=%v timer=%v", e.action, e.actionTimer)
 	}
 
-	e.fanWindup = 0
-	e.fanCD, e.chargeCD = 999, 999
-	e.ringCD, e.summonCD = 0, 0
+	// Ring volley now has an explicit telegraph (actRingWindup) before any
+	// projectile spawns, and ringCD starts when the volley fires.
+	e.action = actChase
+	e.fanCD, e.chargeCD, e.summonCD = 999, 999, 999
+	e.ringCD = 0
 	w.projectiles, w.pending = nil, nil
 	w.stepBoss(e, stepTime)
-	if len(w.projectiles) != 10 {
-		t.Fatalf("phase 2 ring projectiles = %d, want 10", len(w.projectiles))
+	if e.action != actRingWindup || len(w.projectiles) != 0 || len(w.pending) != 0 {
+		t.Fatalf("ring telegraph start: action=%v proj=%d pending=%d, want ringWindup/0/0",
+			e.action, len(w.projectiles), len(w.pending))
 	}
-	if len(w.pending) != 2 {
-		t.Fatalf("phase 2 summon pending = %d, want 2", len(w.pending))
+	for i := 0; i < 60 && e.action == actRingWindup; i++ {
+		w.stepBoss(e, stepTime)
 	}
-	if math.Abs(e.ringCD-8.0) > 1e-9 || math.Abs(e.summonCD-12.0) > 1e-9 {
-		t.Fatalf("phase 2 cooldowns: ring=%v summon=%v, want 8/12", e.ringCD, e.summonCD)
+	if e.action != actChase || len(w.projectiles) != 10 || math.Abs(e.ringCD-8.0) > 1e-9 {
+		t.Fatalf("ring after telegraph = action=%v proj=%d ringCD=%v, want chase/10/8.0",
+			e.action, len(w.projectiles), e.ringCD)
+	}
+
+	// Summons run in clean chase with their own CD and cap of 4 adds.
+	w.projectiles, w.pending = nil, nil
+	e.action = actChase
+	e.fanCD, e.chargeCD, e.ringCD = 999, 999, 999
+	e.summonCD = 0
+	w.stepBoss(e, stepTime)
+	if len(w.pending) != 2 || math.Abs(e.summonCD-12.0) > 1e-9 {
+		t.Fatalf("phase 2 summon pending = %d summonCD=%v, want 2 and 12.0", len(w.pending), e.summonCD)
 	}
 	e.summonCD = 0
 	w.stepBoss(e, stepTime)
 	if len(w.pending) != 4 {
 		t.Fatalf("second summon should bring pending adds to cap 4, got %d", len(w.pending))
-	}
-	if len(w.projectiles) != 10 {
-		t.Fatalf("ring fired again while on cooldown: %d projectiles", len(w.projectiles))
 	}
 	e.summonCD = 0
 	w.stepBoss(e, stepTime)

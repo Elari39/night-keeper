@@ -98,6 +98,13 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		eAccent = cGold
 	}
 	drawPanel(pt, right, 18, panelGlass, eAccent, 0)
+	if w.burstDenyFX > 0 {
+		a := float32(0.85)
+		if !g.ui.reduced {
+			a = float32(0.45 + 0.5*min(1, w.burstDenyFX/0.32))
+		}
+		pt.Stroke(ur(right.x-2, right.y-2, right.w+4, right.h+4), uiDanger.Alpha(a), 19, 2.4)
+	}
 	energyRatio := clamp01(g.ui.energy / float64(energyMax))
 	energyGhost := clamp01(g.ui.energyUp)
 	ex, ey := 924.0, 57.0
@@ -127,6 +134,9 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	}
 	pt.Fill(ur(enX+3, enY+2, max(0, enW*energyRatio-6), 2), ui.RGBA(255, 255, 255, 0.20), 1)
 	pt.Stroke(ur(enX, enY, enW, enH), ui.RGBA(255, 230, 190, 0.22), 6, 1)
+	if w.burstDenyFX > 0 {
+		labelMid(pt, enX+enW/2, 88, ui.Span{Text: "灯能未满 · 主武命中/斩弹可充能", Size: 12, Weight: 600, Color: uiDanger, Font: fontSans})
+	}
 
 	// ---- Quiet bottom legend capsules; center stays open for the keeper ----
 	hint := boxRect{x: 24, y: 680, w: 552, h: 32}
@@ -142,6 +152,9 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		dashAccent = uiInkLine
 	}
 	drawPanel(pt, dash, 16, panelGlass, dashAccent, 0)
+	if w.dashDenyFX > 0 {
+		pt.Stroke(ur(dash.x-2, dash.y-2, dash.w+4, dash.h+4), uiDanger.Alpha(0.8), 18, 2)
+	}
 	textLeftMid(pt, 1032, 696, ui.Span{Text: "闪步", Size: 15, Weight: 700, Color: uiPaper, Font: fontSans}, false)
 	ringX, ringY, ringR := 1094.0, 696.0, 11.0
 	drawProgress := 1.0
@@ -154,7 +167,9 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		strokeArc(pt, ringX, ringY, ringR, -math.Pi/2, -math.Pi/2+2*math.Pi*drawProgress, 3.0, uiSpirit.Alpha(0.92))
 	}
 	fillCircle(pt, ringX, ringY, 2.6, ringAccentFor(!g.ui.reduced, pl.dashCooldown <= 0, uiSpirit, t))
-	if pl.dashCooldown > 0 {
+	if w.dashDenyFX > 0 {
+		textRightMid(pt, 1238, 696, ui.Span{Text: "冷却中", Size: 14, Weight: 700, Color: uiDanger, Font: fontSans})
+	} else if pl.dashCooldown > 0 {
 		textRightMid(pt, 1238, 696, ui.Span{Text: fmt.Sprintf("%.1fs", pl.dashCooldown), Size: 14, Weight: 600, Color: uiPaperDim, Font: fontSans})
 	} else {
 		textRightMid(pt, 1238, 696, ui.Span{Text: "就绪", Size: 14, Weight: 700, Color: uiSpirit, Font: fontSans})

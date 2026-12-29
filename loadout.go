@@ -95,13 +95,13 @@ var weaponDefs = [weaponCount]weaponDef{
 	},
 	{
 		name: "风铃弓", class: classBow, tagline: "风过铃响，箭随灯至",
-		primary:  "按住连射追踪箭矢，每箭 11 伤害，出手轻快。",
-		ultimate: "贯日箭：沿瞄准方向射出穿透箭，清开路径上的弹幕。",
+		primary:  "按住连射轻追踪箭矢，每箭 11 伤害，出手轻快。",
+		ultimate: "贯日箭：穿透箭，沿途最多清 8 颗敌弹。",
 	},
 	{
 		name: "逐星弩", class: classBow, tagline: "一矢贯星，重弩破阵",
-		primary:  "重型弩矢 30 伤害，可穿透两名敌人并击退。",
-		ultimate: "贯日箭：更宽、更强击退的贯穿箭。",
+		primary:  "重型弩矢 30 伤害，穿透两名敌人（共至多命中 3 名）并击退。",
+		ultimate: "贯日箭：更宽贯穿箭，沿途最多清 8 颗敌弹。",
 	},
 	{
 		name: "星火杖", class: classCaster, tagline: "星火寻敌，灯环照夜",

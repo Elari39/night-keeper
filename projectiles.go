@@ -28,21 +28,30 @@ type projectile struct {
 	age            float64
 	friendly       bool
 	shape          projectileShape
-	pierce         int
-	hitEnemies     []int
-	knock, stun    float64
-	interrupt      bool
-	splashRadius   float64
-	splashFrac     float64
-	gainEnergy     bool
-	homing         bool
-	turnRate       float64
-	outTimer       float64
-	returning      bool
-	crit           bool
+	pierce         int // extra enemy bodies pierced after the first hit (-1 = unlimited; crossbow 2 hits up to 3 enemies)
+	// cutBudget controls how many enemy bullets this friendly shot can erase:
+	//   0  -> ordinary trade: cuts one bullet and expires (damage 1-for-1).
+	//  >0  -> cuts up to cutBudget bullets, then expires (sun arrow = 8).
+	//  <0  -> keeps flying while erasing bullets without a per-bullet count limit.
+	// Energy is never granted on cuts unless gainEnergy is true.
+	cutBudget    int
+	hitEnemies   []int
+	knock, stun  float64
+	interrupt    bool
+	splashRadius float64
+	splashFrac   float64
+	gainEnergy   bool
+	homing       bool
+	homingRange  float64 // 0 uses the default staff search radius (900)
+	turnRate     float64
+	outTimer     float64
+	returning    bool
+	crit         bool
 }
 
-func (w *world) addFriendlyProjectile(p projectile) *projectile {
+// addFriendlyProjectile appends a friendly shot to the world's slice. It does
+// not return a pointer into w.projectiles, which a later append can reallocate.
+func (w *world) addFriendlyProjectile(p projectile) {
 	w.nextProjID++
 	p.id = w.nextProjID
 	p.friendly = true
@@ -53,7 +62,6 @@ func (w *world) addFriendlyProjectile(p projectile) *projectile {
 		p.hitEnemies = make([]int, 0, 4)
 	}
 	w.projectiles = append(w.projectiles, p)
-	return &w.projectiles[len(w.projectiles)-1]
 }
 
 // hasHit reports whether this projectile already damaged the enemy with the
@@ -93,8 +101,12 @@ func (w *world) stepProjectiles(dt float64) {
 		pr.prev = pr.pos
 		pr.age += dt
 		pr.life -= dt
-		if pr.friendly && pr.shape == projOrb && pr.homing && !pr.returning {
-			if at, ok := w.nearestEnemy(pr.pos, 900); ok {
+		if pr.friendly && pr.homing && !pr.returning {
+			searchRange := pr.homingRange
+			if searchRange <= 0 {
+				searchRange = 900
+			}
+			if at, ok := w.nearestEnemy(pr.pos, searchRange); ok {
 				pr.vel = turnToward(pr.vel, aimAt(pr.pos, at, pr.vel), pr.turnRate*dt)
 			}
 		}
@@ -137,7 +149,9 @@ func (w *world) stepProjectiles(dt float64) {
 	}
 	dead := w.projDead
 
-	// 2. Friendly shots cancel enemy bullets on contact.
+	// 2. Friendly shots cancel enemy bullets on contact. Primary shots still
+	// trade 1-for-1; ultimates (gainEnergy=false) never refund energy, and a
+	// positive cutBudget (sun arrow) keeps piercing a bounded number of bullets.
 	for i := range w.projectiles {
 		f := &w.projectiles[i]
 		if !f.friendly || dead[i] {
@@ -149,14 +163,25 @@ func (w *world) stepProjectiles(dt float64) {
 				continue
 			}
 			if f.pos.sub(e.pos).len() < f.radius+e.radius {
-				dead[i] = true
 				dead[j] = true
 				at := lerpVec(f.pos, e.pos, 0.5)
-				w.gainEnergy(energyPerCut)
+				if f.gainEnergy {
+					w.gainEnergy(energyPerCut)
+				}
 				w.events = append(w.events, evCut)
 				w.addSparks(at, vec{0.3, -1}, fxCyan, 5, 360, 0.8, 16)
 				w.addImpact(at, vec{0.2, -1}, false, fxCyan)
-				break
+				if f.cutBudget == 0 {
+					dead[i] = true
+					break
+				}
+				if f.cutBudget > 0 {
+					f.cutBudget--
+					if f.cutBudget == 0 {
+						dead[i] = true
+						break
+					}
+				}
 			}
 		}
 	}

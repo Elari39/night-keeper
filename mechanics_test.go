@@ -639,22 +639,34 @@ func TestLanternImpWindupSpawnsDelayedHazard(t *testing.T) {
 		t.Fatalf("interrupted imp hit = hp%d knock %v/%v, want hp%d knock 30/0.1", e2.hp, e2.knockLeft, e2.knockTime, e2.maxHP-5)
 	}
 
-	// Body contact hurts a non-winding, off-cooldown imp once and knocks it
-	// away; the windup itself is not a contact hit.
+	// Body contact uses its own touchCD (independent of spell cooldown): a
+	// non-winding imp hurts once and knocks away without touching cooldown;
+	// windup itself is not a contact hit, and an imp on 2.6s spell cooldown
+	// can STILL deal body contact damage.
 	w3 := newBattleWorld(t, 192, weaponBlade, heroFeiyue)
 	e3 := enemyByID(w3, w3.addEnemy(kindImp, w3.player.pos.add(vec{10, 0})))
 	e3.cooldown = 0
+	e3.touchCD = 0
 	e3.action = actChase
 	w3.enemyTouch(e3)
-	if w3.player.hp != 100-8 || math.Abs(e3.cooldown-0.8) > 1e-9 || e3.knockLeft != 60 || e3.knockTime != 0.18 {
-		t.Fatalf("imp contact = hp%d cooldown %v knock %v/%v, want 92 / 0.8 / 60/0.18", w3.player.hp, e3.cooldown, e3.knockLeft, e3.knockTime)
+	if w3.player.hp != 100-8 || math.Abs(e3.touchCD-0.8) > 1e-9 || e3.cooldown != 0 || e3.knockLeft != 60 || e3.knockTime != 0.18 {
+		t.Fatalf("imp contact = hp%d touchCD %v cooldown %v knock %v/%v, want 92 / 0.8 / 0 / 60/0.18", w3.player.hp, e3.touchCD, e3.cooldown, e3.knockLeft, e3.knockTime)
 	}
 	w3.player.invuln = 0
-	e3.cooldown = 0
+	e3.touchCD = 0
 	e3.action = actWindup
 	w3.enemyTouch(e3)
 	if w3.player.hp != 92 {
 		t.Fatalf("imp contact hurt during windup: hp=%d", w3.player.hp)
+	}
+	// Spell cooldown of 2.6s from casting must not make the imp body-harmless.
+	e3.action = actChase
+	e3.cooldown = 2.6
+	e3.touchCD = 0
+	w3.player.invuln = 0
+	w3.enemyTouch(e3)
+	if w3.player.hp != 92-8 || math.Abs(e3.cooldown-2.6) > 1e-9 || math.Abs(e3.touchCD-0.8) > 1e-9 {
+		t.Fatalf("imp on spell cooldown contact = hp%d cooldown %v touchCD %v, want 84 / 2.6 / 0.8", w3.player.hp, e3.cooldown, e3.touchCD)
 	}
 }
 

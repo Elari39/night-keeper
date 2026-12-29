@@ -10,11 +10,18 @@ import (
 // newly unlocked achievement stays on screen.
 const achievementToastSteps = 240
 
+// saveRetryIntervalSteps throttles automatic retries after a failed save.
+const saveRetryIntervalSteps = 120 // 2 seconds at 60 Hz
+
 // attachProfile binds a store to the game and applies saved preferences and
 // loadout. main wires the real user profile; tests attach their own temp store
 // so a run never touches the player's files.
 func (g *nightGame) attachProfile(s *profileStore) {
 	g.prof = s
+	g.segCommittedKills = 0
+	g.segCommittedQtes = 0
+	g.segCommittedTime = 0
+	g.runDefeats = 0
 	if s == nil {
 		return
 	}
@@ -26,28 +33,98 @@ func (g *nightGame) attachProfile(s *profileStore) {
 	}
 }
 
-// syncProfile persists the current settings and setup loadout. The store skips
-// disk writes when nothing changed, so calling it every Update is cheap.
+// syncProfile persists settings and setup loadout ONLY when they differ from
+// the store's current values, and periodically retries a failed write. An idle
+// frame does zero mutations, zero clones and zero allocations; a fresh profile
+// also stays HasLoadout=false until the player actually edits the loadout.
 func (g *nightGame) syncProfile() {
 	if g.prof == nil {
 		return
 	}
-	g.prof.setSettings(profileSettings{Muted: g.muted, ReducedFlash: g.ui.reduced})
-	if g.w.loadout.valid() {
+	wantSettings := profileSettings{Muted: g.muted, ReducedFlash: g.ui.reduced}
+	if wantSettings != g.prof.settings() {
+		g.prof.setSettings(wantSettings)
+	}
+	if g.w.loadout.valid() && !g.prof.loadoutMatches(g.w.loadout) {
 		g.prof.setLoadout(loadoutToProfileLoadout(g.w.loadout))
+	}
+	if g.prof.hasPendingWrite() && g.steps-g.lastSaveRetryStep >= saveRetryIntervalSteps {
+		g.lastSaveRetryStep = g.steps
+		_ = g.prof.retrySave()
 	}
 }
 
-// abandonRunToTitle ends the active run (from the pause menu) and folds its
-// kills, time and perfect dodges into the profile before the world resets.
+func (g *nightGame) resetSegmentBaseline() {
+	g.segCommittedKills = 0
+	g.segCommittedQtes = 0
+	g.segCommittedTime = 0
+}
+
+// currentSegmentDelta returns the part of the live attempt counters that has
+// not yet been folded into lifetime totals. Only stage-local counters are used
+// (never cumulative w.kills / w.runTime), so a stage retry can never double-count.
+func (g *nightGame) currentSegmentDelta() runSegment {
+	return runSegment{
+		Seconds: max(0, g.w.stageTime-g.segCommittedTime),
+		Kills:   max(0, g.w.stageKills-g.segCommittedKills),
+		Qtes:    max(0, g.w.stageQtes-g.segCommittedQtes),
+		Stage:   g.w.stage + 1,
+	}
+}
+
+func (g *nightGame) markSegmentCommitted() {
+	g.segCommittedKills = g.w.stageKills
+	g.segCommittedQtes = g.w.stageQtes
+	g.segCommittedTime = g.w.stageTime
+}
+
+// commitCurrentSegment folds uncommitted live-attempt kills/qtes/time into the
+// profile. Committed pieces are never added again, even if stageSummaries or
+// stage counters remain visible on later screens.
+func (g *nightGame) commitCurrentSegment(extraDefeat bool) []achievementDef {
+	if g.prof == nil {
+		return nil
+	}
+	d := g.currentSegmentDelta()
+	if extraDefeat {
+		d.Defeats = 1
+	}
+	if d.Kills == 0 && d.Qtes == 0 && d.Seconds <= 0 && d.Defeats == 0 && d.Stage <= g.prof.statsSnapshot().BestStage {
+		return nil
+	}
+	defs := g.prof.recordRunProgress(d)
+	g.markSegmentCommitted()
+	return defs
+}
+
+func (g *nightGame) beginBattle() {
+	g.w.BeginBattle()
+	g.resetSegmentBaseline()
+}
+
+// retryStage commits the unfinished attempt before RetryStage resets its
+// stage-local counters. Manual retries increment w.retries but never count as
+// a defeat for 百折不回.
+func (g *nightGame) retryStage() {
+	g.announceAchievements(g.commitCurrentSegment(false))
+	g.w.RetryStage()
+	g.resetSegmentBaseline()
+}
+
+// abandonRunToTitle ends the active run (from pause or the defeat screen) and
+// folds only the uncommitted tail into the profile before the world resets.
+// Runs is never incremented again; Wins only changes on real victory.
 func (g *nightGame) abandonRunToTitle() {
 	g.onRunEnded(false)
+	g.runDefeats = 0
 	g.w.ToTitle()
+	g.resetSegmentBaseline()
 }
 
 // recordRunTransitions folds state changes that finish or advance a run into
-// the profile. It must run after input handling but before the world is reset
-// by anything other than abandonRunToTitle.
+// the profile. It runs after input handling; transitions that reset stage
+// counters (retry, BeginBattle, ToTitle) go through the helpers above so their
+// segment is committed beforehand.
 func (g *nightGame) recordRunTransitions(prev gameState) {
 	w := g.w
 	switch {
@@ -55,16 +132,23 @@ func (g *nightGame) recordRunTransitions(prev gameState) {
 		if g.prof != nil {
 			g.prof.recordRunStart()
 		}
+		g.runDefeats = 0
+		g.resetSegmentBaseline()
 	case w.state == stateStageClear && prev != stateStageClear:
 		if g.prof == nil || len(w.stageSummaries) == 0 {
 			return
 		}
+		segDefs := g.commitCurrentSegment(false)
 		last := w.stageSummaries[len(w.stageSummaries)-1]
-		g.announceAchievements(g.prof.recordStageClear(last.stage, last.hits == 0))
+		clearDefs := g.prof.recordStageClear(last.stage, last.hits == 0)
+		g.announceAchievements(append(segDefs, clearDefs...))
 	case w.state == stateVictory && prev != stateVictory:
 		g.onRunEnded(true)
 	case w.state == stateDefeat && prev != stateDefeat:
-		g.onRunEnded(false)
+		g.runDefeats++
+		// A defeat records this failed attempt's progress once; it does NOT
+		// close the run, so a later retry or victory never re-adds it.
+		g.announceAchievements(g.commitCurrentSegment(true))
 	}
 }
 
@@ -78,30 +162,58 @@ func (g *nightGame) maxRuneLevel() int {
 	return highest
 }
 
-// onRunEnded records a finished or abandoned run. It reads world fields before
-// the world is reset; victory runs already have every stage in stageSummaries,
-// while a defeat or pause-abandon still carries the current stage's counters.
+// clearBattleSeconds sums the successful stage summary times. BestTime uses
+// this instead of w.runTime so failed attempts and manual restarts do not
+// inflate a player's fastest clear record (and hitstop is already excluded).
+func (w *world) clearBattleSeconds() float64 {
+	var total float64
+	for _, s := range w.stageSummaries {
+		if s.time > 0 {
+			total += s.time
+		}
+	}
+	return total
+}
+
+// onRunEnded closes the run at Victory or abandon. Only the still-uncommitted
+// tail of the live attempt is passed in runOutcome; earlier segments were
+// already recorded via recordRunProgress and therefore contribute zero here.
 func (g *nightGame) onRunEnded(victory bool) {
 	if g.prof == nil {
 		return
 	}
 	w := g.w
-	qtes := 0
-	for _, s := range w.stageSummaries {
-		qtes += s.qtes
-	}
-	if w.state == stateBattle || w.state == stateDefeat {
-		qtes += w.stageQtes
-	}
+	tail := g.currentSegmentDelta()
 	g.announceAchievements(g.prof.recordRunEnd(runOutcome{
-		Victory:  victory,
-		Stage:    w.stage + 1,
-		Seconds:  w.runTime,
-		Kills:    w.kills,
-		Qtes:     qtes,
-		Retries:  w.retries,
-		MaxLevel: g.maxRuneLevel(),
+		Victory:      victory,
+		Stage:        w.stage + 1,
+		Seconds:      tail.Seconds,
+		ClearSeconds: w.clearBattleSeconds(),
+		Kills:        tail.Kills,
+		Qtes:         tail.Qtes,
+		Retries:      w.retries,
+		Defeats:      g.runDefeats,
+		MaxLevel:     g.maxRuneLevel(),
 	}))
+	g.markSegmentCommitted()
+}
+
+// saveWarningHint returns a short non-intrusive message when saves are failing
+// or write protection is active; empty when healthy.
+func (g *nightGame) saveWarningHint() string {
+	if g.prof == nil {
+		return ""
+	}
+	err, loadNotice, dirty, protected := g.prof.statusInfo()
+	switch {
+	case protected:
+		return "灯录受保护：本次改动仅在内存，不会覆盖原文件"
+	case err != nil && dirty:
+		return "灯录暂未写入磁盘（稍后自动重试）"
+	case loadNotice != "" && err == nil:
+		return loadNotice
+	}
+	return ""
 }
 
 // announceAchievements flashes a toast for the first newly unlocked badge and

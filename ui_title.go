@@ -133,7 +133,7 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 	recHover, recPressed := g.ui.hoverOf(recTarget)
 	recText := "灯录"
 	if g.prof != nil {
-		recText = fmt.Sprintf("灯录 %d/%d", unlockedAchievementCount(g.prof.snapshot().Stats), len(achievementDefs))
+		recText = fmt.Sprintf("灯录 %d/%d", unlockedAchievementCount(g.prof.statsSnapshot()), len(achievementDefs))
 	}
 	slideY(pt, (1-ctaIn)*10, func() {
 		drawSecondaryButton(pt, titleRecordsRect(), recText, "L", recHover, recPressed, 0, cGold)

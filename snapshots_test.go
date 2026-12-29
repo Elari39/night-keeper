@@ -71,6 +71,17 @@ func saveGameFrame(t *testing.T, g *nightGame, name string) {
 	}
 }
 
+// impShotPreview adds a few ambient bullets to a boss telegraph snapshot so
+// visual layering (telegraphs above bullets, bullet cores above particles) is
+// visible in the review PNG without affecting tests that run without snapshots.
+func (w *world) addTelegraphSnapshotExtras() {
+	for i := range 5 {
+		off := vec{float64(-180 + i*90), float64(-40 + (i%2)*90)}
+		w.addProjectile(w.player.pos.add(off), aimAt(w.player.pos.add(off), w.player.pos, vec{1, 0}).scale(110), 10, 12, 4)
+	}
+	w.addSparks(w.player.pos, vec{1, -0.4}, fxGold, 24, 320, 1.4, 20)
+}
+
 func mustArt(t testing.TB) *artSet {
 	t.Helper()
 	art, err := loadArt()
@@ -655,4 +666,76 @@ func TestRenderSnapshots(t *testing.T) {
 	w.runTime = 512.8
 	w.retries = 2
 	saveGameFrame(t, g, "victory_max_chips.png")
+
+	// Batch 1B telegraph previews: locked-direction boss fan windup and the
+	// fixed-ray phase-two ring windup, rendered from production draw code.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.bossStarted = true
+	w.showBanner("扇面预警 · 方向锁定", 1.6)
+	w.bannerTime = 1.2
+	pl = &w.player
+	pl.pos = vec{640, 470}
+	pl.prev = pl.pos
+	pl.hp = 96
+	bossID = w.addEnemy(kindBoss, vec{640, 250})
+	boss = &w.enemies[bossID]
+	boss.phase = 1
+	boss.action = actFanWindup
+	boss.actionTimer = 0.2
+	boss.dir = aimAt(boss.pos, pl.pos, vec{0, 1})
+	w.addTelegraphSnapshotExtras()
+	g.steps = 120
+	saveGameFrame(t, g, "boss_fan_telegraph.png")
+
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 2
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 2
+	w.bossStarted = true
+	w.showBanner("魇狂 · 环弹预警", 1.6)
+	w.bannerTime = 1.2
+	pl = &w.player
+	pl.pos = vec{720, 460}
+	pl.prev = pl.pos
+	pl.hp = 88
+	bossID = w.addEnemy(kindBoss, vec{640, 350})
+	boss = &w.enemies[bossID]
+	boss.phase = 2
+	boss.hp = 240
+	boss.action = actRingWindup
+	boss.actionTimer = 0.24
+	boss.ringOffset = 0.19
+	w.addTelegraphSnapshotExtras()
+	g.steps = 122
+	saveGameFrame(t, g, "boss_ring_telegraph.png")
+
+	// Lamp imp windup: target circle (95px) locked on the spot below keeper
+	// while keeper has already stepped away from it.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.stage = 1
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 1
+	w.bannerTime = 0
+	pl = &w.player
+	pl.pos = vec{520, 430}
+	pl.prev = pl.pos
+	impID := w.addEnemy(kindImp, vec{790, 360})
+	impE := &w.enemies[impID]
+	impE.action = actWindup
+	impE.actionTimer = 0.14
+	impE.targetPos = vec{560, 430}
+	g.steps = 124
+	saveGameFrame(t, g, "imp_landing_telegraph.png")
 }

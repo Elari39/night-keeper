@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // profileVersion is the on-disk schema version. A file written by a newer
@@ -47,8 +48,9 @@ type profileStats struct {
 	TotalQtes      int     `json:"totalQtes"`
 	TotalSeconds   float64 `json:"totalSeconds"`
 	NoHitStages    int     `json:"noHitStages"`
-	WinsAfterRetry int     `json:"winsAfterRetry"`
-	MaxedRune      bool    `json:"maxedRune"` // any run raised a rune to level 2
+	WinsAfterRetry int     `json:"winsAfterRetry"` // victories after at least one real defeat (manual R restarts do not count)
+	MaxedRune      bool    `json:"maxedRune"`      // any run raised a rune to maxUpgradeLevel
+	Defeats        int     `json:"defeats"`        // times the keeper actually reached stateDefeat (omitted in v1 saves -> 0)
 }
 
 // profile is the complete persisted state.
@@ -94,7 +96,7 @@ var achievementDefs = []achievementDef{
 			}
 			return 0
 		}},
-	{ID: "never-give-up", Name: "百折不回", Desc: "经历失败重试后完成守夜", Glyph: "毅", Goal: 1,
+	{ID: "never-give-up", Name: "百折不回", Desc: "失败重试后通关（手动重开不计）", Glyph: "毅", Goal: 1,
 		Current: func(st profileStats) int { return st.WinsAfterRetry }},
 }
 
@@ -142,7 +144,7 @@ func validProfileLoadout(pl profileLoadout) bool {
 
 func validProfileStats(st profileStats) bool {
 	if st.Runs < 0 || st.Wins < 0 || st.TotalKills < 0 || st.TotalQtes < 0 ||
-		st.NoHitStages < 0 || st.WinsAfterRetry < 0 {
+		st.NoHitStages < 0 || st.WinsAfterRetry < 0 || st.Defeats < 0 {
 		return false
 	}
 	if st.BestStage < 0 || st.BestStage > len(stageDefs) {
@@ -214,22 +216,27 @@ func unlockedAchievementCount(st profileStats) int {
 	return n
 }
 
-// profileLoad reports what happened while reading the profile file.
+// profileLoad reports what happened while reading the profile file. When
+// WriteProtected is true, the store may play and keep session state in memory,
+// but must never write defaults over the existing file on disk.
 type profileLoad struct {
-	Profile     profile
-	Existed     bool
-	Quarantined bool
-	Err         error
+	Profile        profile
+	Existed        bool
+	Quarantined    bool
+	WriteProtected bool
+	Err            error
 }
 
 // profileCorruptSuffix marks a file that could not be parsed or failed
-// validation. It is kept beside the profile so a player can inspect or delete
-// it, and the next save starts from clean defaults.
+// validation. Backups are written beside the profile with a unique timestamp
+// suffix so earlier backups are never deleted.
 const profileCorruptSuffix = ".corrupt"
 
 // loadProfile reads path. A missing file yields defaults without error. A
-// corrupt or invalid file is moved aside to path+".corrupt" and defaults are
-// returned so the game always starts.
+// corrupt or invalid current-version file is atomically moved aside to a
+// timestamped .corrupt-* backup and defaults are returned so the game starts.
+// Unreadable files, failed renames and profiles written by a NEWER version set
+// WriteProtected instead, so subsequent saves can never overwrite them.
 func loadProfile(path string) profileLoad {
 	def := defaultProfile()
 	if path == "" {
@@ -240,28 +247,59 @@ func loadProfile(path string) profileLoad {
 		if errors.Is(err, os.ErrNotExist) {
 			return profileLoad{Profile: def}
 		}
-		return profileLoad{Profile: def, Err: fmt.Errorf("读取灯录失败: %w", err)}
+		return profileLoad{Profile: def, Existed: true, WriteProtected: true, Err: fmt.Errorf("读取灯录失败: %w", err)}
 	}
 	var p profile
-	if err := json.Unmarshal(data, &p); err != nil || !validProfile(p) {
-		qerr := quarantineProfile(path)
-		if qerr != nil {
-			return profileLoad{Profile: def, Existed: true, Err: qerr}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return quarantineProfile(path, def)
+	}
+	if p.Version > profileVersion {
+		return profileLoad{
+			Profile:        def,
+			Existed:        true,
+			WriteProtected: true,
+			Err:            fmt.Errorf("灯录版本 %d 高于当前支持的 %d，已保护原文件不被覆盖", p.Version, profileVersion),
 		}
-		return profileLoad{Profile: def, Existed: true, Quarantined: true}
+	}
+	if p.Version < profileVersion {
+		// Future schema versions must pass through explicit migrateProfile
+		// steps here rather than silently treating older saves as corrupt.
+		return quarantineProfile(path, def)
+	}
+	if !validProfile(p) {
+		return quarantineProfile(path, def)
 	}
 	return profileLoad{Profile: p, Existed: true}
 }
 
-func quarantineProfile(path string) error {
-	corrupt := path + profileCorruptSuffix
-	if err := os.Remove(corrupt); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("隔离损坏的灯录失败: %w", err)
+func quarantineProfile(path string, def profile) profileLoad {
+	_, err := renameToUniqueBackup(path)
+	if err != nil {
+		// The original is still at path: keep write protection so the defaults
+		// used for this session never replace it.
+		return profileLoad{Profile: def, Existed: true, WriteProtected: true, Err: err}
+	}
+	return profileLoad{Profile: def, Existed: true, Quarantined: true}
+}
+
+func renameToUniqueBackup(path string) (string, error) {
+	base := path + profileCorruptSuffix
+	stamp := time.Now().Format("20060102-150405")
+	corrupt := base + "-" + stamp
+	for i := 1; ; i++ {
+		_, err := os.Stat(corrupt)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("检查灯录备份文件失败: %w", err)
+		}
+		corrupt = fmt.Sprintf("%s-%s-%d", base, stamp, i)
 	}
 	if err := os.Rename(path, corrupt); err != nil {
-		return fmt.Errorf("隔离损坏的灯录失败: %w", err)
+		return "", fmt.Errorf("隔离损坏的灯录失败: %w", err)
 	}
-	return nil
+	return corrupt, nil
 }
 
 // writeProfileAtomic writes JSON through a synced temp file in the same
@@ -308,34 +346,76 @@ func writeProfileAtomic(path string, p profile) error {
 
 var errInvalidProfile = errors.New("灯录数据无效")
 
+var errProfileWriteProtected = errors.New("灯录受防覆盖保护，本次改动仅保留在当前会话")
+
 // profileStore owns the in-memory profile and serialises writes to disk.
 // A store with an empty path keeps everything in memory, which is what tests
-// and headless runs use.
+// and headless runs use. `persisted` tracks the last snapshot known to be on
+// disk; `dirty` stays true until a write succeeds so identical later commits
+// still retry failed writes. `writeAtomic` is injectable for fault tests.
 type profileStore struct {
-	mu      sync.Mutex
-	path    string
-	p       profile
-	lastErr error
+	mu             sync.Mutex
+	path           string
+	p              profile
+	persisted      profile
+	dirty          bool
+	writeProtected bool
+	lastErr        error
+	loadNotice     string
+	writeAtomic    func(string, profile) error
 }
 
 func newProfileStore(path string) *profileStore {
 	res := loadProfile(path)
-	s := &profileStore{path: path, p: cloneProfile(res.Profile)}
+	p := cloneProfile(res.Profile)
+	s := &profileStore{
+		path:           path,
+		p:              p,
+		persisted:      cloneProfile(p),
+		writeProtected: res.WriteProtected,
+	}
 	if res.Quarantined {
-		// The corrupt copy is the only error worth remembering; the active
-		// profile is already back to healthy defaults.
-		s.lastErr = nil
-	} else {
+		s.loadNotice = "原灯录已损坏，已另存为 .corrupt 备份并重新记录"
+	} else if res.Err != nil {
+		s.loadNotice = res.Err.Error()
 		s.lastErr = res.Err
 	}
 	return s
 }
 
-// snapshot returns a deep copy safe for callers to mutate.
+// snapshot returns a deep copy safe for callers to mutate. Prefer statsSnapshot
+// or settings on frame paths where Loadout.Skills does not need copying.
 func (s *profileStore) snapshot() profile {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return cloneProfile(s.p)
+}
+
+func (s *profileStore) statsSnapshot() profileStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.p.Stats
+}
+
+func (s *profileStore) settings() profileSettings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.p.Settings
+}
+
+func (s *profileStore) loadoutMatches(l loadout) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pl := s.p.Loadout
+	if pl.Hero != int(l.hero) || pl.Weapon != int(l.weapon) || len(pl.Skills) != len(l.skills) {
+		return false
+	}
+	for i, k := range l.skills {
+		if pl.Skills[i] != int(k) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *profileStore) lastError() error {
@@ -344,37 +424,86 @@ func (s *profileStore) lastError() error {
 	return s.lastErr
 }
 
-// commit validates and stores p, writing to disk only when it changed. Memory
-// is updated even if the disk write fails so the current session keeps its
-// progress; the error is retained for diagnostics.
+// statusInfo returns the current persistent-state health for non-intrusive UI
+// warnings without allocating a deep copy.
+func (s *profileStore) statusInfo() (err error, loadNotice string, dirty, protected bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastErr, s.loadNotice, s.dirty, s.writeProtected
+}
+
+// hasPendingWrite reports whether unsaved in-memory state should be retried.
+func (s *profileStore) hasPendingWrite() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dirty && s.path != "" && !s.writeProtected
+}
+
 func (s *profileStore) commit(p profile) error {
 	p = cloneProfile(p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commitLocked(p)
+}
+
+func (s *profileStore) commitLocked(p profile) error {
 	p.Version = profileVersion
 	if !validProfile(p) {
 		return errInvalidProfile
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if profilesEqual(s.p, p) {
-		return nil
-	}
 	s.p = p
 	if s.path == "" {
+		s.dirty = false
+		s.lastErr = nil
 		return nil
 	}
-	err := writeProfileAtomic(s.path, p)
-	s.lastErr = err
-	return err
+	if s.writeProtected {
+		s.dirty = true
+		s.lastErr = errProfileWriteProtected
+		return s.lastErr
+	}
+	if !s.dirty && profilesEqual(s.persisted, p) {
+		return nil
+	}
+	writeFn := s.writeAtomic
+	if writeFn == nil {
+		writeFn = writeProfileAtomic
+	}
+	if err := writeFn(s.path, p); err != nil {
+		s.dirty = true
+		s.lastErr = err
+		return err
+	}
+	s.persisted = cloneProfile(p)
+	s.dirty = false
+	s.lastErr = nil
+	return nil
 }
 
-// mutate applies fn to a copy of the profile under the store lock, then
-// commits it. fn may mutate the copy and may return a value.
+// retrySave re-attempts an unsaved in-memory snapshot (for the timed retry in
+// Update). It never writes when clean, in-memory-only or write-protected.
+func (s *profileStore) retrySave() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.hasPendingWriteLocked() {
+		return s.lastErr
+	}
+	return s.commitLocked(cloneProfile(s.p))
+}
+
+func (s *profileStore) hasPendingWriteLocked() bool {
+	return s.dirty && s.path != "" && !s.writeProtected
+}
+
+// mutate applies fn to a copy of the profile and commits it under ONE lock
+// acquisition, so concurrent updates cannot be lost between clone and commit
+// and fn never runs outside the store's serialisation boundary.
 func (s *profileStore) mutate(fn func(p *profile)) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	p := cloneProfile(s.p)
 	fn(&p)
-	s.mu.Unlock()
-	_ = s.commit(p)
+	_ = s.commitLocked(p)
 }
 
 func (s *profileStore) setSettings(v profileSettings) {
@@ -393,6 +522,42 @@ func (s *profileStore) setLoadout(pl profileLoadout) {
 
 func (s *profileStore) recordRunStart() {
 	s.mutate(func(p *profile) { p.Stats.Runs++ })
+}
+
+// runSegment is one not-yet-committed slice of active play (an attempt that was
+// just cleared, died, manually restarted or abandoned). Committing segments by
+// delta rather than passing cumulative run totals prevents retry inflation.
+type runSegment struct {
+	Seconds float64
+	Kills   int
+	Qtes    int
+	Stage   int // 1-based deepest stage represented by this segment (0 = don't touch BestStage)
+	Defeats int // real stateDefeat entries represented by this segment (0 or 1)
+}
+
+func (s *profileStore) recordRunProgress(seg runSegment) []achievementDef {
+	var unlocked []achievementDef
+	s.mutate(func(p *profile) {
+		before := unlockedSet(p.Stats)
+		st := &p.Stats
+		if seg.Stage > st.BestStage {
+			st.BestStage = min(seg.Stage, len(stageDefs))
+		}
+		if seg.Defeats > 0 {
+			st.Defeats += seg.Defeats
+		}
+		if seg.Kills > 0 {
+			st.TotalKills += seg.Kills
+		}
+		if seg.Qtes > 0 {
+			st.TotalQtes += seg.Qtes
+		}
+		if seg.Seconds > 0 && !math.IsNaN(seg.Seconds) && !math.IsInf(seg.Seconds, 0) {
+			st.TotalSeconds += seg.Seconds
+		}
+		unlocked = newlyUnlocked(before, *st)
+	})
+	return unlocked
 }
 
 // recordStageClear updates the run ledger when a stage is cleared and returns
@@ -414,19 +579,26 @@ func (s *profileStore) recordStageClear(stageIndex int, flawless bool) []achieve
 }
 
 // runOutcome is the end-of-run summary handed to the profile. Stage is the
-// number of the deepest stage reached (1-based).
+// number of the deepest stage reached (1-based). Kills/Qtes/Seconds carry ONLY
+// the final still-uncommitted segment delta when the game has already recorded
+// earlier segments via recordRunProgress (direct callers without segment
+// tracking pass the whole run, which also works). ClearSeconds is the sum of
+// successful stage summary times for BestTime (falls back to Seconds).
 type runOutcome struct {
-	Victory  bool
-	Stage    int
-	Seconds  float64
-	Kills    int
-	Qtes     int
-	Retries  int
-	MaxLevel int
+	Victory      bool
+	Stage        int
+	Seconds      float64
+	ClearSeconds float64
+	Kills        int
+	Qtes         int
+	Retries      int
+	Defeats      int
+	MaxLevel     int
 }
 
-// recordRunEnd folds a finished (or abandoned) run into lifetime stats and
-// returns any achievements that just became true.
+// recordRunEnd folds the final segment of a finished (or abandoned) run into
+// lifetime stats and returns any achievements that just became true. A manual
+// pause R restart is NOT a defeat: 百折不回 only counts o.Defeats > 0.
 func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
 	var unlocked []achievementDef
 	s.mutate(func(p *profile) {
@@ -449,11 +621,15 @@ func (s *profileStore) recordRunEnd(o runOutcome) []achievementDef {
 		}
 		if o.Victory {
 			st.Wins++
-			if o.Seconds > 0 && !math.IsNaN(o.Seconds) && !math.IsInf(o.Seconds, 0) &&
-				(st.BestTime == 0 || o.Seconds < st.BestTime) {
-				st.BestTime = o.Seconds
+			best := o.ClearSeconds
+			if best <= 0 {
+				best = o.Seconds
 			}
-			if o.Retries > 0 {
+			if best > 0 && !math.IsNaN(best) && !math.IsInf(best, 0) &&
+				(st.BestTime == 0 || best < st.BestTime) {
+				st.BestTime = best
+			}
+			if o.Defeats > 0 {
 				st.WinsAfterRetry++
 			}
 		}

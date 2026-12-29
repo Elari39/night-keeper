@@ -1,6 +1,9 @@
 package main
 
-import "math"
+import (
+	"fmt"
+	"math"
+)
 
 type fxColor uint8
 
@@ -115,18 +118,41 @@ func (w *world) addPopup(pos vec, text string, color popupColor) {
 	w.addPopupStyled(pos, text, color, popupPlain)
 }
 
-func (w *world) addPopupStyled(pos vec, text string, color popupColor, style popupStyle) {
-	if len(w.popups) >= maxPopups {
-		copy(w.popups, w.popups[1:])
-		w.popups = w.popups[:maxPopups-1]
+// popupPriority ranks what matters most in a full popup pool: player damage
+// (red -N) outranks crits/kills, which outrank ordinary damage numbers and
+// heals. Higher priority popups are evicted last when the cap is reached.
+func popupPriority(pu popup) int {
+	if pu.color == popRed {
+		return 3
 	}
+	if pu.style == popupCrit || pu.style == popupKill {
+		return 2
+	}
+	return 1
+}
+
+func (w *world) addPopupStyled(pos vec, text string, color popupColor, style popupStyle) {
 	life := 0.72
 	if style == popupCrit || style == popupKill {
 		life = 0.92
 	}
-	w.popups = append(w.popups, popup{
-		pos: pos, text: text, life: life, maxLife: life, color: color, style: style,
-	})
+	np := popup{pos: pos, text: text, life: life, maxLife: life, color: color, style: style}
+	if len(w.popups) < maxPopups {
+		w.popups = append(w.popups, np)
+		return
+	}
+	// Find the oldest popup of the lowest priority tier (min index wins ties)
+	// and evict that one in place, never allocating.
+	evict := 0
+	worst := popupPriority(w.popups[0])
+	for i := 1; i < len(w.popups); i++ {
+		if pr := popupPriority(w.popups[i]); pr < worst {
+			worst = pr
+			evict = i
+		}
+	}
+	copy(w.popups[evict:], w.popups[evict+1:])
+	w.popups[len(w.popups)-1] = np
 }
 
 // showBanner records the full duration so the HUD can contract, hold and fade
@@ -259,6 +285,18 @@ func (w *world) addBurstFX(pos vec, radius, life float64, color fxColor) {
 // stepFX advances purely visual effects and transient announcements.
 func (w *world) stepFX(dt float64) {
 	w.bannerTime = max(0, w.bannerTime-dt)
+	w.qteFlash = max(0, w.qteFlash-dt)
+	w.shieldFeedbackCD = max(0, w.shieldFeedbackCD-dt)
+	w.dashDenyFX = max(0, w.dashDenyFX-dt)
+	w.burstDenyFX = max(0, w.burstDenyFX-dt)
+	if w.healPopupT > 0 {
+		w.healPopupT -= dt
+		if w.healPopupT <= 0 && w.healPopupAcc > 0 {
+			w.addPopup(vec{w.player.pos.x, w.player.pos.y - 42}, fmt.Sprintf("+%d", w.healPopupAcc), popCyan)
+			w.healPopupAcc = 0
+			w.healPopupT = 0
+		}
+	}
 	w.shake = max(0, w.shake-34*dt)
 	if w.kickTime > 0 {
 		w.kick = w.kick.scale(math.Exp(-13 * dt))

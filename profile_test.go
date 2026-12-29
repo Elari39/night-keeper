@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -34,7 +36,6 @@ func TestProfileCorruptOrInvalidFileIsQuarantined(t *testing.T) {
 	}{
 		{"garbage", "{not json"},
 		{"empty", ""},
-		{"future version", `{"version":99,"settings":{"muted":true},"stats":{}}`},
 		{"bad hero", `{"version":1,"hasLoadout":true,"loadout":{"hero":99,"weapon":0,"skills":[0,1,2,3]}}`},
 		{"bad weapon", `{"version":1,"hasLoadout":true,"loadout":{"hero":0,"weapon":-1,"skills":[0,1,2,3]}}`},
 		{"duplicate rune", `{"version":1,"hasLoadout":true,"loadout":{"hero":0,"weapon":0,"skills":[0,0,2,3]}}`},
@@ -61,7 +62,11 @@ func TestProfileCorruptOrInvalidFileIsQuarantined(t *testing.T) {
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatalf("original corrupt profile still present: %v", err)
 			}
-			saved, err := os.ReadFile(path + profileCorruptSuffix)
+			backups, err := filepath.Glob(path + profileCorruptSuffix + "-*")
+			if err != nil || len(backups) != 1 {
+				t.Fatalf("expected exactly one timestamped corrupt backup, got %v (err=%v)", backups, err)
+			}
+			saved, err := os.ReadFile(backups[0])
 			if err != nil {
 				t.Fatalf("corrupt copy missing: %v", err)
 			}
@@ -84,6 +89,132 @@ func TestProfileCorruptOrInvalidFileIsQuarantined(t *testing.T) {
 	}
 }
 
+func TestProfileFutureVersionIsProtectedNotQuarantined(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "profile.json")
+	original := `{"version":99,"settings":{"muted":true},"stats":{},"customFutureField":123}`
+	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := loadProfile(path)
+	if !res.WriteProtected || res.Quarantined || res.Err == nil {
+		t.Fatalf("future version should be write-protected without quarantine: %+v", res)
+	}
+	s := newProfileStore(path)
+	// Multiple session changes (settings, loadout, run stats) must never
+	// overwrite the newer-version file on disk.
+	s.setSettings(profileSettings{Muted: false, ReducedFlash: true})
+	s.setLoadout(loadoutToProfileLoadout(defaultLoadout()))
+	s.recordRunStart()
+	s.recordRunProgress(runSegment{Kills: 12, Qtes: 2, Seconds: 30, Stage: 2})
+	if s.lastError() == nil {
+		t.Fatal("expected protected-store write attempts to report an error")
+	}
+	if _, _, dirty, protected := s.statusInfo(); !dirty || !protected || s.hasPendingWrite() {
+		t.Fatalf("protected store should keep dirty session changes but never auto-write: dirty=%v protected=%v auto=%v", dirty, protected, s.hasPendingWrite())
+	}
+	if p := s.snapshot(); p.Settings.ReducedFlash != true || p.Stats.Runs != 1 || p.Stats.TotalKills != 12 {
+		t.Fatalf("session memory should still play with changes: %+v", p)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("original profile disappeared: %v", err)
+	}
+	if string(after) != original {
+		t.Fatalf("protected original was overwritten:\n got %s\nwant %s", after, original)
+	}
+	if backups, _ := filepath.Glob(path + profileCorruptSuffix + "*"); len(backups) != 0 {
+		t.Fatalf("future-version file must not be renamed aside: %v", backups)
+	}
+}
+
+func TestProfileQuarantineKeepsPreviousBackups(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "profile.json")
+	for i, body := range []string{"{first broken", "{second broken"} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res := loadProfile(path)
+		if !res.Quarantined || res.WriteProtected || res.Err != nil {
+			t.Fatalf("quarantine %d failed: %+v", i, res)
+		}
+	}
+	backups, err := filepath.Glob(path + profileCorruptSuffix + "-*")
+	if err != nil || len(backups) != 2 {
+		t.Fatalf("want 2 preserved backups (never deleting older ones), got %v (err=%v)", backups, err)
+	}
+	seen := map[string]bool{}
+	for _, b := range backups {
+		data, err := os.ReadFile(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[string(data)] = true
+	}
+	if !seen["{first broken"] || !seen["{second broken"] {
+		t.Fatalf("backup contents wrong: %v", seen)
+	}
+}
+
+func TestProfileWriteFailureRetriesIdenticalCommit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "profile.json")
+	s := newProfileStore(path)
+	failuresLeft := 2
+	attempts := 0
+	s.writeAtomic = func(p string, prof profile) error {
+		attempts++
+		if failuresLeft > 0 {
+			failuresLeft--
+			return errors.New("injected disk failure")
+		}
+		return writeProfileAtomic(p, prof)
+	}
+
+	want := profileSettings{Muted: true, ReducedFlash: true}
+	// Three IDENTICAL commits: the first two fail on disk and must NOT be
+	// swallowed by an equality check; the third retries and succeeds.
+	s.setSettings(want)
+	s.setSettings(want)
+	if s.lastError() == nil || !s.hasPendingWrite() {
+		t.Fatalf("after failed writes store should report dirty error: err=%v", s.lastError())
+	}
+	s.setSettings(want)
+	if s.lastError() != nil || s.hasPendingWrite() {
+		t.Fatalf("after recovery store should be clean: err=%v", s.lastError())
+	}
+	if attempts != 3 {
+		t.Fatalf("write attempts = %d, want 3 (no equality short-circuit while dirty)", attempts)
+	}
+	if loaded := loadProfile(path); loaded.Err != nil || loaded.Profile.Settings != want {
+		t.Fatalf("reloaded after recovery = %+v", loaded)
+	}
+}
+
+func TestProfileMutateIsAtomicUnderConcurrency(t *testing.T) {
+	s := newProfileStore("") // memory-only store
+	var wg sync.WaitGroup
+	const goroutines = 8
+	const perG = 60
+	for range goroutines {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range perG {
+				s.mutate(func(p *profile) {
+					p.Stats.TotalKills++
+					p.Stats.TotalSeconds += 1
+				})
+			}
+		}()
+	}
+	wg.Wait()
+	if st := s.statsSnapshot(); st.TotalKills != goroutines*perG || st.TotalSeconds != goroutines*perG {
+		t.Fatalf("lost concurrent updates: %+v, want %d", st, goroutines*perG)
+	}
+}
+
 func TestProfileRoundTripAndAtomicReplace(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "profile.json")
@@ -93,7 +224,7 @@ func TestProfileRoundTripAndAtomicReplace(t *testing.T) {
 	s.setLoadout(loadout)
 	s.recordRunStart()
 	s.recordStageClear(0, true)
-	s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 123.5, Kills: 77, Qtes: 5, Retries: 1, MaxLevel: 2})
+	s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 123.5, Kills: 77, Qtes: 5, Retries: 1, Defeats: 1, MaxLevel: 2})
 	if err := s.lastError(); err != nil {
 		t.Fatalf("store error: %v", err)
 	}
@@ -169,14 +300,17 @@ func TestProfileWriteFailureKeepsSessionState(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newProfileStore(path)
-	// Loading a directory yields defaults with an error; saving into it must
-	// fail as well, but the in-memory profile still reflects the session.
+	// Loading a directory fails with a non-ENOENT read error, which enables
+	// write protection so a directory (or unreadable file) is never clobbered.
 	s.recordRunStart()
-	if s.lastError() == nil {
-		t.Skip("filesystem allowed replacing a directory with a file")
+	if s.lastError() == nil || !s.writeProtected {
+		t.Fatalf("loading a directory should write-protect the store: err=%v protected=%v", s.lastError(), s.writeProtected)
 	}
 	if p := s.snapshot(); p.Stats.Runs != 1 {
 		t.Fatalf("in-memory progress lost after write failure: %+v", p.Stats)
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		t.Fatalf("original directory path disturbed: info=%v err=%v", info, err)
 	}
 }
 
@@ -210,7 +344,7 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 		t.Fatalf("stage ledger = %+v", st)
 	}
 
-	first := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 300, Kills: 60, Qtes: 10, Retries: 1, MaxLevel: 2}))
+	first := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 300, Kills: 60, Qtes: 10, Retries: 1, Defeats: 1, MaxLevel: 2}))
 	wantFirst := []string{"first-victory", "rune-master", "swift-victory", "never-give-up"}
 	if !slices.Equal(first, wantFirst) {
 		t.Fatalf("first victory unlocked %v, want %v", first, wantFirst)
@@ -223,7 +357,9 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 
 	// Slower second victory still adds kills/qtes and reaches the 100/25
 	// milestones, but does not replace the best time.
-	second := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 420, Kills: 40, Qtes: 15, Retries: 0, MaxLevel: 1}))
+	// Retries > 0 with Defeats == 0 (manual pause R restarts only) must NOT
+	// increment WinsAfterRetry or re-unlock 百折不回.
+	second := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 420, Kills: 40, Qtes: 15, Retries: 2, MaxLevel: 1}))
 	wantSecond := []string{"hundred-kills", "qte-adept"}
 	if !slices.Equal(second, wantSecond) {
 		t.Fatalf("second victory unlocked %v, want %v", second, wantSecond)
@@ -245,7 +381,7 @@ func TestProfileRunLedgerAndAchievements(t *testing.T) {
 	}
 
 	// Faster third victory with retries updates best time and retry wins.
-	if got := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 240, Kills: 10, Qtes: 1, Retries: 2, MaxLevel: 1})); len(got) != 0 {
+	if got := ids(s.recordRunEnd(runOutcome{Victory: true, Stage: 3, Seconds: 240, Kills: 10, Qtes: 1, Retries: 3, Defeats: 2, MaxLevel: 1})); len(got) != 0 {
 		t.Fatalf("third victory unlocked %v", got)
 	}
 	st = s.snapshot().Stats

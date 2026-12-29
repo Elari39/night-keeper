@@ -26,6 +26,9 @@ const (
 	actRest
 	actPhaseShift
 	actBash
+	// Appended after existing actions so prior numeric values never shift.
+	actFanWindup
+	actRingWindup
 )
 
 const (
@@ -33,6 +36,21 @@ const (
 	bossBodyDPS   = 14
 	bossChargeDmg = 26
 	bossAddCap    = 4
+)
+
+// Telegraph/windup durations and recovery intervals live in ONE place so AI,
+// telegraph rendering and QTE prediction can never drift apart.
+const (
+	stoneWindup      = 0.75
+	crowWindup       = 0.50
+	wardenWindup     = 0.55
+	impWindup        = 0.35
+	bossChargeWindup = 0.85
+	bossFanWindup    = 0.48
+	bossRingWindup   = 0.55
+
+	crowAttackCooldown   = 1.0
+	wardenAttackCooldown = 1.1
 )
 
 type enemy struct {
@@ -51,24 +69,29 @@ type enemy struct {
 
 	action      enemyAction
 	actionTimer float64
-	cooldown    float64
-	stun        float64
-	flash       float64
-	chargeTime  float64
-	guardBreak  float64
+	// cooldown is the action/skill cooldown (and mist/paper bump pause).
+	// touchCD is separate for lamp imps so casting never suppresses body
+	// contact and body contact never rewrites spell cooldown.
+	cooldown   float64
+	touchCD    float64
+	stun       float64
+	flash      float64
+	chargeTime float64
+	guardBreak float64
 
 	slowT        float64
 	slowDur      float64
 	slowStrength float64
 
-	phase     int
-	dir       vec
-	chargeHit bool
-	fanWindup float64
-	fanCD     float64
-	chargeCD  float64
-	ringCD    float64
-	summonCD  float64
+	phase      int
+	dir        vec
+	targetPos  vec // locked hazard/landing position captured at windup start
+	chargeHit  bool
+	ringOffset float64 // angle offset fixed when actRingWindup starts
+	fanCD      float64
+	chargeCD   float64
+	ringCD     float64
+	summonCD   float64
 
 	knockDir  vec
 	knockLeft float64
@@ -94,7 +117,6 @@ func (e *enemy) moveScale() float64 {
 func (e *enemy) cancelAttack() {
 	e.dir = vec{}
 	e.chargeHit = false
-	e.fanWindup = 0
 }
 
 // stageScaling returns whole-number percentages so half values (for example
@@ -326,6 +348,9 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 	if e.cooldown > 0 {
 		e.cooldown = max(0, e.cooldown-dt)
 	}
+	if e.touchCD > 0 {
+		e.touchCD = max(0, e.touchCD-dt)
+	}
 	if e.flash > 0 {
 		e.flash = max(0, e.flash-dt)
 	}
@@ -339,13 +364,15 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 			e.slowStrength = 0
 		}
 	}
-	if e.kind == kindBoss {
-		w.stepBoss(e, dt)
-		return
-	}
+	// Decay stun before the boss early-return so a future debuff on a boss can
+	// never latch stun on forever.
 	if e.stun > 0 {
 		e.stun = max(0, e.stun-dt)
 		w.applyKnock(e, dt)
+		return
+	}
+	if e.kind == kindBoss {
+		w.stepBoss(e, dt)
 		return
 	}
 	w.applyKnock(e, dt)
@@ -447,12 +474,12 @@ func (w *world) stepStone(e *enemy, dt float64) {
 	case actChase:
 		if w.player.pos.sub(e.pos).len() <= 320 {
 			e.action = actTelegraph
-			e.actionTimer = 0.75
+			e.actionTimer = stoneWindup
 			e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
 			e.chargeHit = false
 			return
 		}
-		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * dt)))
+		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
 	case actTelegraph:
 		e.actionTimer -= dt
 		if e.actionTimer <= 0 {
@@ -503,6 +530,7 @@ func (w *world) stepCrow(e *enemy, dt float64) {
 		if e.actionTimer <= 0 {
 			e.action = actChase
 			e.actionTimer = 0
+			e.cooldown = crowAttackCooldown
 		}
 	default:
 		e.action = actChase
@@ -510,7 +538,7 @@ func (w *world) stepCrow(e *enemy, dt float64) {
 		d := toPlayer.len()
 		if e.cooldown <= 0 && d <= 500 {
 			e.action = actTelegraph
-			e.actionTimer = 0.5
+			e.actionTimer = crowWindup
 			e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
 			e.chargeHit = false
 			return
@@ -540,7 +568,10 @@ func (w *world) stepImp(e *enemy, dt float64) {
 	if e.action == actWindup {
 		e.actionTimer -= dt
 		if e.actionTimer <= 0 {
-			w.spawnHazard(w.player.pos, 95, 0.9, e.shotDamage)
+			// Lock the rune to the target captured when the windup began, so
+			// the telegraph circle and the actual hazard are identical.
+			target := e.targetPos
+			w.spawnHazard(target, 95, 0.9, e.shotDamage)
 			e.action = actChase
 			e.actionTimer = 0
 			e.cooldown = 2.6
@@ -550,8 +581,9 @@ func (w *world) stepImp(e *enemy, dt float64) {
 	}
 	if e.cooldown <= 0 {
 		e.action = actWindup
-		e.actionTimer = 0.35
+		e.actionTimer = impWindup
 		e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
+		e.targetPos = w.player.pos
 		return
 	}
 	toPlayer := w.player.pos.sub(e.pos)
@@ -598,6 +630,7 @@ func (w *world) stepWarden(e *enemy, dt float64) {
 		if e.actionTimer <= 0 {
 			e.action = actChase
 			e.actionTimer = 0
+			e.cooldown = wardenAttackCooldown
 		}
 	default:
 		e.action = actChase
@@ -606,7 +639,7 @@ func (w *world) stepWarden(e *enemy, dt float64) {
 		if toPlayer.len() <= 100 {
 			if e.cooldown <= 0 {
 				e.action = actTelegraph
-				e.actionTimer = 0.55
+				e.actionTimer = wardenWindup
 				e.dir = aimAt(e.pos, w.player.pos, vec{1, 0})
 				e.chargeHit = false
 			}
@@ -664,6 +697,9 @@ func chargeInterval(phase int) float64 {
 	return 6.0
 }
 
+// stepBoss runs one explicit action at a time (no stacked fan/ring/charge
+// windups): active actions run to completion and return; new attacks, ring
+// volleys and summons are only started from actChase with clear telegraphs.
 func (w *world) stepBoss(e *enemy, dt float64) {
 	if e.action == actPhaseShift {
 		e.actionTimer -= dt
@@ -705,57 +741,68 @@ func (w *world) stepBoss(e *enemy, dt float64) {
 			e.action = actChase
 			e.actionTimer = 0
 		}
+		return
+	case actFanWindup:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			// e.dir was locked when the windup started; fire along it.
+			w.fireBossFan(e)
+			e.fanCD = fanInterval(e.phase)
+			e.action = actChase
+			e.actionTimer = 0
+		}
+		return
+	case actRingWindup:
+		e.actionTimer -= dt
+		if e.actionTimer <= 0 {
+			w.fireBossRing(e)
+			e.action = actChase
+			e.actionTimer = 0
+		}
+		return
 	case actChase:
 	default:
 		e.action = actChase
+		e.actionTimer = 0
 	}
 
-	if e.phase >= 2 {
-		if e.summonCD <= 0 {
-			if adds := w.bossAddCount(); adds < bossAddCap {
-				need := min(2, bossAddCap-adds)
-				for range need {
-					angle := w.rng.Float64() * 2 * math.Pi
-					pos := clampArena(e.pos.add(vec{math.Cos(angle) * 120, math.Sin(angle) * 120}))
-					pool := [...]enemyKind{kindMist, kindMoth, kindCrow, kindImp, kindPaper}
-					kind := pool[w.rng.IntN(len(pool))]
-					w.pending = append(w.pending, pendingSpawn{kind: kind, pos: pos, timer: 0.65})
-				}
-				w.addShockwave(e.pos, 140, 0.45, fxViolet)
-			}
-			e.summonCD = 12.0
-		}
-		if e.ringCD <= 0 {
-			w.fireBossRing(e)
-			e.ringCD = 8.0
-		}
-	}
-
-	if e.fanWindup > 0 {
-		e.fanWindup -= dt
-		if e.fanWindup <= 0 {
-			e.fanWindup = 0
-			w.fireBossFan(e)
-			e.fanCD = fanInterval(e.phase)
-		}
-		return
-	}
+	// Free chase state: start at most one readable action per frame.
 	if e.chargeCD <= 0 {
 		e.action = actTelegraph
-		e.actionTimer = 0.85
+		e.actionTimer = bossChargeWindup
 		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
 		e.chargeCD = chargeInterval(e.phase)
 		e.chargeHit = false
-		e.fanWindup = 0
+		return
+	}
+	if e.phase >= 2 && e.ringCD <= 0 {
+		e.action = actRingWindup
+		e.actionTimer = bossRingWindup
+		e.ringOffset = w.rng.Float64() * 2 * math.Pi
 		return
 	}
 	if e.fanCD <= 0 {
-		e.fanWindup = 0.40
+		e.action = actFanWindup
+		e.actionTimer = bossFanWindup
+		e.dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
 		return
 	}
-	if e.action == actChase {
-		e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
+	if e.phase >= 2 && e.summonCD <= 0 {
+		if adds := w.bossAddCount(); adds < bossAddCap {
+			need := min(2, bossAddCap-adds)
+			for range need {
+				angle := w.rng.Float64() * 2 * math.Pi
+				pos := clampArena(e.pos.add(vec{math.Cos(angle) * 120, math.Sin(angle) * 120}))
+				pool := [...]enemyKind{kindMist, kindMoth, kindCrow, kindImp, kindPaper}
+				kind := pool[w.rng.IntN(len(pool))]
+				w.pending = append(w.pending, pendingSpawn{kind: kind, pos: pos, timer: 0.65})
+			}
+			w.addShockwave(e.pos, 140, 0.45, fxViolet)
+		}
+		e.summonCD = 12.0
+		return
 	}
+	e.pos = clampArena(e.pos.add(aimAt(e.pos, w.player.pos, vec{1, 0}).scale(e.speed * e.moveScale() * dt)))
 }
 
 func (w *world) bossAddCount() int {
@@ -777,7 +824,6 @@ func (w *world) enterBossPhaseTwo(e *enemy) {
 	e.phase = 2
 	e.action = actPhaseShift
 	e.actionTimer = 1.0
-	e.fanWindup = 0
 	e.dir = vec{}
 	e.fanCD = 1.2
 	e.chargeCD = 2.5
@@ -807,35 +853,57 @@ func (w *world) fireMothShot(e *enemy) {
 	w.addDirectedParticles(origin, dir, fxViolet, 3, 110, 0.5, 3)
 }
 
-func (w *world) fireBossFan(e *enemy) {
-	dir := aimAt(e.pos, w.player.pos, vec{-1, 0})
-	base := math.Atan2(dir.y, dir.x)
+// bossFanDirections returns the 5 (phase 1) or 7 (phase 2) unit ray directions
+// of a fan centred on dir. Returned by value into a stack array (no heap alloc).
+func bossFanDirections(dir vec, phase int) [7]vec {
 	count := 5
-	if e.phase >= 2 {
+	if phase >= 2 {
 		count = 7
 	}
+	d := dir.norm()
+	if d.len() < 1e-6 {
+		d = vec{-1, 0}
+	}
+	base := math.Atan2(d.y, d.x)
 	const halfSpread = 35 * math.Pi / 180
-	origin := e.pos.add(dir.scale(e.radius * 0.65))
-	for i := range count {
+	var out [7]vec
+	for i := 0; i < count; i++ {
 		off := 0.0
 		if count > 1 {
 			off = (float64(i) - float64(count-1)/2) * (2 * halfSpread / float64(count-1))
 		}
 		ang := base + off
-		v := vec{math.Cos(ang), math.Sin(ang)}
-		w.addProjectile(origin, v.scale(175), 11, 12, 6.0)
+		out[i] = vec{math.Cos(ang), math.Sin(ang)}
+	}
+	return out
+}
+
+func (w *world) fireBossFan(e *enemy) {
+	dir := e.dir.norm()
+	if dir.len() < 1e-6 {
+		dir = aimAt(e.pos, w.player.pos, vec{-1, 0})
+	}
+	dirs := bossFanDirections(dir, e.phase)
+	count := 5
+	if e.phase >= 2 {
+		count = 7
+	}
+	origin := e.pos.add(dir.scale(e.radius * 0.65))
+	for i := 0; i < count; i++ {
+		w.addProjectile(origin, dirs[i].scale(175), 11, 12, 6.0)
 	}
 	w.addDirectedParticles(origin, dir, fxViolet, 6, 150, 0.8, 4)
 }
 
 func (w *world) fireBossRing(e *enemy) {
 	count := 10
-	offset := w.rng.Float64() * 2 * math.Pi
+	offset := e.ringOffset
 	for i := range count {
 		ang := offset + float64(i)*2*math.Pi/float64(count)
 		v := vec{math.Cos(ang), math.Sin(ang)}
 		w.addProjectile(e.pos.add(v.scale(e.radius*0.5)), v.scale(150), 11, 12, 6.0)
 	}
+	e.ringCD = 8.0
 	w.addShockwave(e.pos, 150, 0.4, fxViolet)
 }
 
@@ -876,11 +944,11 @@ func (w *world) enemyTouch(e *enemy) {
 			}
 		}
 	case kindImp:
-		if !overlap || e.stun > 0 || e.cooldown > 0 || e.action == actWindup {
+		if !overlap || e.stun > 0 || e.touchCD > 0 || e.action == actWindup {
 			return
 		}
 		if w.hurtPlayer(e.damage, e.pos) {
-			e.cooldown = 0.8
+			e.touchCD = 0.8
 			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
 			e.knockLeft = 60
 			e.knockTime = 0.18

@@ -162,6 +162,44 @@ func (w *world) qteThreatTime(window float64) (float64, bool) {
 			}
 			continue
 		}
+		if e.kind == kindBoss {
+			// Fan and ring telegraphs have not fired yet: model each bullet as
+			// spawning at tFire = actionTimer from now along its locked ray,
+			// and only report it if it would hit within the remaining window.
+			tFire := max(0, e.actionTimer)
+			flightWindow := window - tFire
+			if flightWindow > 0 {
+				switch e.action {
+				case actFanWindup:
+					d := e.dir.norm()
+					if d.len() < 1e-6 {
+						d = aimAt(e.pos, p, vec{-1, 0})
+					}
+					origin := e.pos.add(d.scale(e.radius * 0.65))
+					dirs := bossFanDirections(d, e.phase)
+					count := 5
+					if e.phase >= 2 {
+						count = 7
+					}
+					for i := 0; i < count; i++ {
+						end := origin.add(dirs[i].scale(175 * flightWindow))
+						if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
+							note(tFire + t*flightWindow)
+						}
+					}
+				case actRingWindup:
+					for i := range 10 {
+						ang := e.ringOffset + float64(i)*2*math.Pi/10
+						v := vec{math.Cos(ang), math.Sin(ang)}
+						origin := e.pos.add(v.scale(e.radius * 0.5))
+						end := origin.add(v.scale(150 * flightWindow))
+						if t, ok := segmentCircleFirst(origin, end, p, 11+playerRadius); ok {
+							note(tFire + t*flightWindow)
+						}
+					}
+				}
+			}
+		}
 		if e.kind == kindWarden {
 			if e.action == actTelegraph && e.actionTimer <= window && w.wardenBashHits(e, p) {
 				note(max(0, e.actionTimer))

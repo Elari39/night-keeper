@@ -426,6 +426,9 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		}
 		g.drawParticles(painter)
 		g.drawImpacts(painter)
+		// Redraw hostile bullet cores above sparks/novas so a bright explosion
+		// never hides an enemy bullet; telegraphs still sit above these cores.
+		g.drawEnemyProjectileCores(painter, alpha)
 		// Warnings sit above ground texture and all ambient/particle layers so
 		// a busy nova can never dim the shape or timing of an incoming attack.
 		g.drawHazards(painter)
@@ -508,6 +511,70 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 		if e.hp <= 0 {
 			continue
 		}
+		if e.kind == kindBoss && e.action == actFanWindup {
+			// Locked-direction fan preview: the exact 5/7 lanes drawn here are
+			// the exact rays fireBossFan launches along e.dir at windup end.
+			d := e.dir.norm()
+			if d.len() < 1e-6 {
+				d = vec{0, -1}
+			}
+			base := math.Atan2(d.y, d.x)
+			const halfSpread = 35 * math.Pi / 180
+			const reach = 250.0
+			origin := e.pos.add(d.scale(e.radius * 0.65))
+			progress := clamp01(1 - e.actionTimer/bossFanWindup)
+			dirs := bossFanDirections(d, e.phase)
+			count := 5
+			if e.phase >= 2 {
+				count = 7
+			}
+			glow(pt, e.pos.x+d.x*40, e.pos.y+d.y*40, 74, ui.RGB(255, 132, 96), float32(0.14+0.12*progress))
+			for i := 0; i < count; i++ {
+				v := dirs[i]
+				end := origin.add(v.scale(reach))
+				fillEnd := origin.add(v.scale(reach * progress))
+				seg(pt, float32(origin.x), float32(origin.y), float32(end.x), float32(end.y),
+					9, ui.RGBA(255, 120, 96, float32(0.07+0.08*progress)))
+				seg(pt, float32(origin.x), float32(origin.y), float32(end.x), float32(end.y),
+					1.5, ui.RGBA(255, 174, 128, 0.46))
+				if progress > 0.01 {
+					seg(pt, float32(origin.x), float32(origin.y), float32(fillEnd.x), float32(fillEnd.y),
+						5, ui.RGBA(255, 148, 108, float32(0.18+0.14*progress)))
+				}
+			}
+			strokeArc(pt, origin.x, origin.y, reach, base-halfSpread, base+halfSpread, 3.2,
+				ui.RGBA(255, 158, 112, float32(0.62+0.20*progress)))
+			seg(pt, float32(origin.x), float32(origin.y), float32(origin.x+math.Cos(base-halfSpread)*reach),
+				float32(origin.y+math.Sin(base-halfSpread)*reach), 2.4, ui.RGBA(255, 168, 120, 0.72))
+			seg(pt, float32(origin.x), float32(origin.y), float32(origin.x+math.Cos(base+halfSpread)*reach),
+				float32(origin.y+math.Sin(base+halfSpread)*reach), 2.4, ui.RGBA(255, 168, 120, 0.72))
+			continue
+		}
+		if e.kind == kindBoss && e.action == actRingWindup {
+			// Ten fixed rays matching e.ringOffset (no rotation during windup):
+			// clear gaps between rays are visible from the moment it starts.
+			progress := clamp01(1 - e.actionTimer/bossRingWindup)
+			outerR := e.radius + 104.0
+			strokeCircle(pt, e.pos.x, e.pos.y, outerR, 2.4, ui.RGBA(255, 146, 196, float32(0.48+0.24*progress)))
+			strokeCircle(pt, e.pos.x, e.pos.y, e.radius+12+(outerR-e.radius-12)*(1-progress), 1.8,
+				ui.RGBA(255, 204, 170, float32(0.36+0.32*progress)))
+			glow(pt, e.pos.x, e.pos.y, 108, ui.RGB(236, 124, 196), float32(0.12+0.10*progress))
+			for i := range 10 {
+				ang := e.ringOffset + float64(i)*2*math.Pi/10
+				v := vec{math.Cos(ang), math.Sin(ang)}
+				a := e.pos.add(v.scale(e.radius * 0.85))
+				b := e.pos.add(v.scale(outerR))
+				seg(pt, float32(a.x), float32(a.y), float32(b.x), float32(b.y), 2.4,
+					ui.RGBA(255, 162, 204, float32(0.46+0.28*progress)))
+				if progress > 0.01 {
+					fillB := a.add(v.scale((outerR - e.radius*0.85) * progress))
+					seg(pt, float32(a.x), float32(a.y), float32(fillB.x), float32(fillB.y), 5,
+						ui.RGBA(255, 120, 170, 0.26))
+				}
+				fillCircle(pt, b.x, b.y, 2.8, ui.RGBA(255, 214, 228, 0.72))
+			}
+			continue
+		}
 		if e.kind == kindWarden && e.action == actTelegraph && e.dir.len() > 1e-6 {
 			base := math.Atan2(e.dir.y, e.dir.x)
 			reach := 110 + e.radius
@@ -543,7 +610,9 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 		if e.dir.len() < 1e-6 {
 			continue
 		}
-		length := e.chargeSpeed * e.chargeTime
+		// Truncate the lane to the arena boundary: moveEnemyBy stops a charge
+		// at the edge too, so the drawn arrow tip must match the real endpoint.
+		length := min(e.chargeSpeed*e.chargeTime, arenaRayDistance(e.pos, e.dir))
 		thickness := 24.0
 		duration := stoneWindup
 		if e.kind == kindBoss {
@@ -591,33 +660,29 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 	for i := range w.enemies {
 		e := &w.enemies[i]
 		if e.hp > 0 && e.kind == kindImp && e.action == actWindup {
-			r := 30 + 6*pulse
 			progress := clamp01(1 - e.actionTimer/impWindup)
-			glow(pt, e.pos.x, e.pos.y-10, 58, ui.RGB(255, 134, 86), float32(0.19+0.08*pulse))
-			strokeCircle(pt, e.pos.x, e.pos.y, r, 2, ui.RGBA(255, 140, 102, 0.34))
-			// Countdown arc closes as the windup completes; little outward
-			// diamonds mark the danger radius without adding a new fill.
+			// Caster aura marks WHO is casting; the 95px circle on targetPos
+			// marks WHERE the 0.9s rune will land once windup completes.
+			glow(pt, e.pos.x, e.pos.y-10, 52, ui.RGB(255, 134, 86), float32(0.18+0.06*pulse))
+			strokeCircle(pt, e.pos.x, e.pos.y, e.radius*0.85, 1.6, ui.RGBA(255, 160, 110, 0.45))
+
+			tx, ty, r := e.targetPos.x, e.targetPos.y, 95.0
+			glow(pt, tx, ty, r*0.95, ui.RGB(255, 118, 84), float32(0.07+0.09*progress))
+			strokeCircle(pt, tx, ty, r, 2.4, ui.RGBA(255, 132, 102, float32(0.52+0.20*pulse)))
+			strokeCircle(pt, tx, ty, r*(1-0.72*progress), 1.8, ui.RGBA(255, 198, 142, float32(0.45+0.30*progress)))
 			if progress > 0.01 {
-				strokeArc(pt, e.pos.x, e.pos.y, r+5, -math.Pi/2, -math.Pi/2+2*math.Pi*progress, 4, ui.RGBA(255, 214, 160, 0.85))
+				strokeArc(pt, tx, ty, r-6, -math.Pi/2, -math.Pi/2+2*math.Pi*progress, 4, ui.RGBA(255, 214, 160, 0.88))
 			}
 			twinkle := g.ambientTime()*0.9 + float64(i)*0.8
 			for k := range 4 {
 				a := twinkle + float64(k)*math.Pi/2
-				x := e.pos.x + math.Cos(a)*(r+14)
-				y := e.pos.y + math.Sin(a)*(r+14)
-				fillCircle(pt, x, y, 2.2, ui.RGBA(255, 190, 132, 0.58))
+				x := tx + math.Cos(a)*(r-12)
+				y := ty + math.Sin(a)*(r-12)
+				fillCircle(pt, x, y, 2.4, ui.RGBA(255, 196, 136, 0.68))
 			}
 		}
 	}
 }
-
-const (
-	stoneWindup      = 0.75
-	crowWindup       = 0.50
-	wardenWindup     = 0.55
-	impWindup        = 0.35
-	bossChargeWindup = 0.85
-)
 
 func (g *nightGame) drawHazards(pt *ui.Painter) {
 	w := g.w
@@ -725,7 +790,12 @@ func (g *nightGame) drawQteSpeedLines(pt *ui.Painter, alpha float64) {
 
 func (g *nightGame) drawPending(pt *ui.Painter) {
 	w := g.w
-	t := g.steps / 60
+	// Use the simulation clock (which freezes on pause/hitstop) instead of
+	// g.steps, and freeze ambient motion altogether in reduced flashing.
+	t := w.stageTime
+	if g.ui.reduced {
+		t = 0.37
+	}
 	for _, ps := range w.pending {
 		radius := 34.0
 		life := 0.65
@@ -746,7 +816,7 @@ func (g *nightGame) drawPending(pt *ui.Painter) {
 			col = cGold
 		}
 		prog := 1 - clamp01(ps.timer/life)
-		pulse := 0.5 + 0.5*math.Sin(t*15+float64(ps.pos.x)*0.03)
+		pulse := 0.5 + 0.5*math.Sin(t*7+float64(ps.pos.x)*0.03)
 		glow(pt, ps.pos.x, ps.pos.y, radius*1.5, col, float32(0.16+0.18*prog))
 		glow(pt, ps.pos.x, ps.pos.y, radius*0.65, cViolet, float32(0.28+0.20*pulse))
 		strokeCircle(pt, ps.pos.x, ps.pos.y, radius*(0.75+0.32*prog), 2.5, col.Alpha(float32(0.40+0.35*prog)))
@@ -1142,10 +1212,10 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 		}
 	}
 
-	// Blink only during the brief hurt flash. The longer post-hit and
-	// lantern-burst i-frames keep the keeper readable while the HUD and FX
-	// still show that the hit was absorbed.
-	blink := pl.hurtFlash > 0 && int(pl.hurtFlash*24)%2 == 0
+	// Blink only during the brief hurt flash, and NEVER in reduced-flashing
+	// mode (photosensitive players get the steady warm-red tint instead).
+	// The longer post-hit and lantern-burst i-frames keep the keeper readable.
+	blink := !g.ui.reduced && pl.hurtFlash > 0 && int(pl.hurtFlash*24)%2 == 0
 	if !blink {
 		size := 100.0
 		bob := 0.0
@@ -1418,6 +1488,33 @@ func (g *nightGame) drawParticles(pt *ui.Painter) {
 	}
 }
 
+// drawEnemyProjectileCores redraws just the crisp silhouettes of hostile
+// bullets above particle layers (without stacking a second glow halo).
+func (g *nightGame) drawEnemyProjectileCores(pt *ui.Painter, alpha float64) {
+	for i := range g.w.projectiles {
+		pr := &g.w.projectiles[i]
+		if pr.friendly {
+			continue
+		}
+		at := lerpVec(pr.prev, pr.pos, alpha)
+		fillCircle(pt, at.x, at.y, pr.radius*1.44, ui.RGBA(12, 7, 28, 0.88))
+		strokeCircle(pt, at.x, at.y, pr.radius*1.28, 2.2, ui.RGBA(255, 186, 226, 0.92))
+		fillCircle(pt, at.x, at.y, pr.radius*0.72, ui.RGB(225, 194, 255))
+		fillCircle(pt, at.x, at.y, pr.radius*0.34, cCream)
+	}
+}
+
+// popupMinY keeps floating numbers clear of the top HUD panels, and below
+// the Boss gauge (bottom ~142 with phase-two bead) while a Boss is alive.
+func popupMinY(w *world) float64 {
+	for i := range w.enemies {
+		if w.enemies[i].kind == kindBoss && w.enemies[i].hp > 0 {
+			return 158
+		}
+	}
+	return 118
+}
+
 func (g *nightGame) drawPopups(pt *ui.Painter) {
 	type placedPopup struct {
 		pu popup
@@ -1427,6 +1524,7 @@ func (g *nightGame) drawPopups(pt *ui.Painter) {
 	// Stack-backed list keeps per-frame allocations at zero.
 	var placedBuf [maxPopups]placedPopup
 	placed := placedBuf[:0]
+	minY := popupMinY(g.w)
 	for _, pu := range g.w.popups {
 		px, py := pu.pos.x, pu.pos.y
 		// Presentation-only anti-clump and safe-area clamping; world popups
@@ -1442,7 +1540,7 @@ func (g *nightGame) drawPopups(pt *ui.Painter) {
 			}
 		}
 		px = max(64, min(canvasW-64, px))
-		py = max(118, min(604, py))
+		py = max(minY, min(604, py))
 		placed = append(placed, placedPopup{pu: pu, x: px, y: py})
 	}
 

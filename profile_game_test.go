@@ -1,7 +1,7 @@
 package main
 
 import (
-	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -163,198 +163,245 @@ func TestRecordsOverlayInputAndPointer(t *testing.T) {
 	}
 }
 
-func TestProfileRecordsVictoryAbandonAndDefeat(t *testing.T) {
-	h := newHarness(t, 21, 1280, 720)
-	store, _ := attachTestProfile(t, h)
+func TestIdleProfileSyncDoesNotWriteOrAllocate(t *testing.T) {
+	h := newHarness(t, 31, 1280, 720)
+	store, path := attachTestProfile(t, h)
+
+	// A fresh profile sits on the title screen untouched: no file should be
+	// created and HasLoadout must stay false.
+	h.ticks(10)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("idle startup must not create a profile file: err=%v", err)
+	}
+	if store.snapshot().HasLoadout {
+		t.Fatal("idle startup must not flip HasLoadout to true")
+	}
+	if allocs := testing.AllocsPerRun(50, func() { h.g.syncProfile() }); allocs != 0 {
+		t.Fatalf("idle syncProfile allocations = %v, want 0", allocs)
+	}
+
+	// Editing the loadout in setup writes once and marks HasLoadout=true.
+	h.key(ui.KeySpace)
+	if h.g.w.state != stateSetup {
+		t.Fatalf("Space on title: state=%v, want setup", h.g.w.state)
+	}
+	h.key(ui.KeyD)
+	loaded := loadProfile(path)
+	if loaded.Err != nil || !loaded.Existed || !loaded.Profile.HasLoadout ||
+		loaded.Profile.Loadout.Hero != int(h.g.w.loadout.hero) {
+		t.Fatalf("after setup edit profile = %+v (err=%v)", loaded.Profile, loaded.Err)
+	}
+}
+
+// dieOnNextTouch forces a real enemy-contact death that happens inside Step,
+// so nightGame.recordRunTransitions observes the stateBattle -> stateDefeat edge.
+func dieOnNextTouch(h *harness) {
+	t := h.t
+	t.Helper()
 	w := h.g.w
-	stats := func() profileStats { return store.snapshot().Stats }
-
-	if got := stats().Runs; got != 0 {
-		t.Fatalf("Runs before starting = %d, want 0", got)
-	}
-	h.startWithSpace()
-	h.quietBattle()
-	if got := stats().Runs; got != 1 {
-		t.Fatalf("Runs after entering the first run = %d, want 1", got)
-	}
-
-	// Stage 0: flawless clear records the stage and unlocks 清风两袖.
-	w.stage = 0
-	w.stageTime, w.stageKills, w.stageQtes, w.stageHits = 10, 5, 2, 0
-	w.bossDefeated = true
-	h.tick()
-	if w.state != stateStageClear {
-		t.Fatalf("stage 0 bossDefeated: state=%v, want stage clear", w.state)
-	}
-	if s := stats(); s.BestStage != 1 || s.NoHitStages != 1 || s.Wins != 0 || s.TotalQtes != 0 {
-		t.Fatalf("after stage 0: %+v", s)
-	}
-	if h.g.toastTitle != "清风两袖" || h.g.toastAt != h.g.steps {
-		t.Fatalf("toast after stage 0 = %q at %v (steps %v)", h.g.toastTitle, h.g.toastAt, h.g.steps)
-	}
-
-	// Confirm the stage clear and pick the first draft card to reach stage 1.
-	h.key(ui.KeySpace)
-	if w.state != stateUpgrade {
-		t.Fatalf("confirm stage 0 clear: state=%v, want upgrade", w.state)
-	}
-	h.key(ui.Key1)
-	if w.state != stateIntro || w.stage != 1 {
-		t.Fatalf("choose upgrade: state=%v stage=%d, want intro stage 1", w.state, w.stage)
-	}
-	h.key(ui.KeySpace)
-	h.quietBattle()
-
-	// Stage 1: taking a hit keeps NoHitStages at 1.
-	w.stageTime, w.stageKills, w.stageQtes, w.stageHits = 8, 7, 1, 1
-	w.bossDefeated = true
-	h.tick()
-	if s := stats(); s.BestStage != 2 || s.NoHitStages != 1 {
-		t.Fatalf("after stage 1: %+v", s)
-	}
-	h.key(ui.KeySpace)
-	if w.state != stateUpgrade {
-		t.Fatalf("confirm stage 1 clear: state=%v, want upgrade", w.state)
-	}
-	h.key(ui.Key1)
-	if w.state != stateIntro || w.stage != 2 {
-		t.Fatalf("choose second upgrade: state=%v stage=%d, want intro stage 2", w.state, w.stage)
-	}
-	h.key(ui.KeySpace)
-	h.quietBattle()
-
-	// Final stage clear does not end the run until the player confirms.
-	w.stageTime, w.stageKills, w.stageQtes, w.stageHits = 5, 3, 4, 0
-	w.bossDefeated = true
-	w.levels[upEdge] = 2
-	w.runTime = 300
-	w.retries = 1
-	w.kills = 15
-	h.tick()
-	if w.state != stateStageClear {
-		t.Fatalf("final stage clear: state=%v", w.state)
-	}
-	if s := stats(); s.BestStage != 3 || s.NoHitStages != 2 || s.Wins != 0 || s.TotalKills != 0 || s.TotalQtes != 0 || s.MaxedRune {
-		t.Fatalf("final clear before confirm should not finish the run: %+v", s)
-	}
-	before := h.g.toastAt
-
-	// Confirming the final clear records the victory and flashes all new badges.
-	h.key(ui.KeySpace)
-	if w.state != stateVictory {
-		t.Fatalf("confirm final clear: state=%v, want victory", w.state)
-	}
-	s := stats()
-	if s.Runs != 1 || s.Wins != 1 || s.BestStage != 3 || s.NoHitStages != 2 {
-		t.Fatalf("victory counters: %+v", s)
-	}
-	if math.Abs(s.BestTime-300) > 0.05 || math.Abs(s.TotalSeconds-300) > 0.05 {
-		t.Fatalf("victory times: best=%v total=%v, want ~300", s.BestTime, s.TotalSeconds)
-	}
-	if s.TotalKills != 15 || s.TotalQtes != 7 || !s.MaxedRune || s.WinsAfterRetry != 1 {
-		t.Fatalf("victory totals: %+v", s)
-	}
-	unlocked := unlockedAchievementCount(s)
-	if unlocked != 5 {
-		t.Fatalf("unlocked after victory = %d, want 5 (%+v)", unlocked, unlockedSet(s))
-	}
-	if h.g.toastTitle != "初灯长明 等 4 项印记" || h.g.toastAt != h.g.steps || h.g.toastAt == before {
-		t.Fatalf("victory toast = %q at %v (before %v steps %v)", h.g.toastTitle, h.g.toastAt, before, h.g.steps)
-	}
-	// Further ticks on the same screen must not record the run twice.
-	h.ticks(3)
-	if after := stats(); after.Runs != 1 || after.Wins != 1 || after.TotalKills != 15 || after.TotalSeconds != s.TotalSeconds {
-		t.Fatalf("victory screen ticks changed stats: %+v", after)
-	}
-
-	// Second run: abandon from the pause menu mid-stage-2; partial stage data
-	// (summaries plus the live stage counters) is folded in exactly once.
-	h.key(ui.KeyT)
-	if w.state != stateTitle {
-		t.Fatalf("T on victory: state=%v, want title", w.state)
-	}
-	h.startWithSpace()
-	h.quietBattle()
-	if got := stats().Runs; got != 2 {
-		t.Fatalf("Runs after second run start = %d, want 2", got)
-	}
-	w.stage = 1
-	w.stageQtes = 3
-	w.stageKills = 4
-	w.stageHits = 1
-	w.kills = 4
-	w.runTime = 12
-	w.stageSummaries = []stageSummary{{stage: 0, time: 6, kills: 2, qtes: 1, hits: 0}}
-	h.key(ui.KeyEscape)
-	if !w.paused {
-		t.Fatal("Esc did not pause the battle")
-	}
-	h.key(ui.KeyT)
-	if w.state != stateTitle || w.paused {
-		t.Fatalf("T in pause menu: state=%v paused=%v, want clean title", w.state, w.paused)
-	}
-	s = stats()
-	if s.Runs != 2 || s.Wins != 1 || s.BestStage != 3 || s.NoHitStages != 2 || !s.MaxedRune || s.WinsAfterRetry != 1 {
-		t.Fatalf("after abandon: %+v", s)
-	}
-	if s.TotalKills != 19 || s.TotalQtes != 11 {
-		t.Fatalf("after abandon totals: kills=%d qtes=%d, want 19/11", s.TotalKills, s.TotalQtes)
-	}
-	if math.Abs(s.BestTime-300) > 0.05 || math.Abs(s.TotalSeconds-312) > 0.05 {
-		t.Fatalf("after abandon times: best=%v total=%v, want 300/~312", s.BestTime, s.TotalSeconds)
-	}
-	if unlockedAchievementCount(s) != 5 {
-		t.Fatalf("abandon unlocked %d, want still 5 (%+v)", unlockedAchievementCount(s), unlockedSet(s))
-	}
-	h.ticks(2)
-	if after := stats(); after.Runs != 2 || after.TotalKills != 19 || after.TotalQtes != 11 {
-		t.Fatalf("title ticks after abandon changed stats: %+v", after)
-	}
-
-	// Third run: die during a tick, confirm the defeat is recorded once, and R
-	// retries without counting a new run.
-	h.startWithSpace()
-	h.quietBattle()
-	if got := stats().Runs; got != 3 {
-		t.Fatalf("Runs after third run start = %d, want 3", got)
-	}
 	w.player.hp = 1
 	w.player.invuln = 0
 	w.player.dashTimer = 0
 	w.player.dashInvuln = 0
-	w.kills = 2
-	w.stageQtes = 2
-	w.runTime = 7
-	w.stage = 0
-	w.addEnemy(kindMist, w.player.pos.add(vec{26, 0}))
-	dead := false
-	for i := 0; i < 400; i++ {
+	w.addEnemy(kindMist, w.player.pos.add(vec{8, 0}))
+	for i := 0; i < 120 && w.state == stateBattle; i++ {
 		h.tick()
-		if w.state == stateDefeat {
-			dead = true
-			break
-		}
 	}
-	if !dead {
-		t.Fatalf("could not die during battle ticks: hp=%d state=%v enemies=%d", w.player.hp, w.state, len(w.enemies))
+	if w.state != stateDefeat {
+		t.Fatalf("expected death in battle: state=%v hp=%d", w.state, w.player.hp)
 	}
-	s = stats()
-	if s.Runs != 3 || s.Wins != 1 || s.TotalKills != 21 || s.TotalQtes != 13 {
-		t.Fatalf("after defeat: %+v", s)
+}
+
+// clearViaTransition finishes the current stage inside a real Update tick.
+func clearViaTransition(h *harness) {
+	h.t.Helper()
+	w := h.g.w
+	w.bossDefeated = true
+	w.hitstop = 0
+	h.tick()
+	if w.state != stateStageClear {
+		h.t.Fatalf("expected StageClear: state=%v", w.state)
 	}
-	if math.Abs(s.TotalSeconds-319) > 5 {
-		t.Fatalf("TotalSeconds after defeat = %v, want about 319", s.TotalSeconds)
+}
+
+func TestProfileRetryNeverDoubleCountsLifetimeStats(t *testing.T) {
+	h := newHarness(t, 22, 1280, 720)
+	store, _ := attachTestProfile(t, h)
+	w := h.g.w
+	stats := func() profileStats { return store.statsSnapshot() }
+
+	h.startWithSpace()
+	h.quietBattle()
+	if s := stats(); s.Runs != 1 || s.TotalKills != 0 {
+		t.Fatalf("start of run stats: %+v", s)
 	}
-	h.ticks(2)
-	if after := stats(); after.Runs != 3 || after.TotalKills != 21 || after.TotalQtes != 13 {
-		t.Fatalf("defeat ticks changed stats: %+v", after)
+
+	// Attempt 1 on stage 0 fails after 10 kills, 2 QTEs and >=20s battle time.
+	w.stageKills, w.stageQtes, w.stageTime = 10, 2, 20
+	h.ticks(3)
+	dieOnNextTouch(h)
+	s1 := stats()
+	seg1Sec := h.g.segCommittedTime
+	if s1.TotalKills != 10 || s1.TotalQtes != 2 || s1.Defeats != 1 || s1.Runs != 1 || s1.Wins != 0 ||
+		s1.TotalSeconds != seg1Sec {
+		t.Fatalf("after first defeat: %+v (seg1Sec=%v)", s1, seg1Sec)
 	}
+
+	// R retry must not re-add attempt 1 and is not a defeat.
 	h.key(ui.KeyR)
-	if w.state != stateBattle {
-		t.Fatalf("R on defeat: state=%v, want battle", w.state)
+	if w.state != stateBattle || w.stageKills != 0 || w.stageTime != 0 {
+		t.Fatalf("R retry state/counters: state=%v kills=%d time=%v", w.state, w.stageKills, w.stageTime)
 	}
-	h.ticks(2)
-	if after := stats(); after.Runs != 3 || after.Wins != 1 || after.TotalKills != 21 {
-		t.Fatalf("retry changed run counters: %+v", after)
+	h.ticks(5)
+	if s := stats(); s.TotalKills != 10 || s.TotalSeconds != s1.TotalSeconds || s.Defeats != 1 {
+		t.Fatalf("R on already-recorded defeat changed stats: before=%+v after=%+v", s1, s)
+	}
+
+	// Attempt 2 also fails: 8 kills, 1 QTE, >=15s battle time.
+	w.stageKills, w.stageQtes, w.stageTime = 8, 1, 15
+	dieOnNextTouch(h)
+	s2 := stats()
+	seg2Sec := h.g.segCommittedTime
+	if s2.TotalKills != 18 || s2.TotalQtes != 3 || s2.Defeats != 2 || s2.Runs != 1 ||
+		s2.TotalSeconds != s1.TotalSeconds+seg2Sec {
+		t.Fatalf("after second defeat (double-count?): got %+v, want kills=18 qtes=3 sec=%v defeats=2",
+			s2, s1.TotalSeconds+seg2Sec)
+	}
+
+	// Attempt 3 succeeds on stage 0 with 5 kills, 1 QTE.
+	h.key(ui.KeyR)
+	h.quietBattle()
+	w.stageKills, w.stageQtes, w.stageTime = 5, 1, 12
+	clearViaTransition(h)
+	s3 := stats()
+	seg3Sec := h.g.segCommittedTime
+	if s3.TotalKills != 23 || s3.TotalQtes != 4 || s3.TotalSeconds != s2.TotalSeconds+seg3Sec ||
+		s3.NoHitStages != 1 || s3.Wins != 0 {
+		t.Fatalf("stage 0 clear after retries: got %+v, prev=%+v seg3Sec=%v", s3, s2, seg3Sec)
+	}
+
+	// Advance to stage 1 and stage 2 and clear them with known counters.
+	nextStage := func(kills, qtes int) profileStats {
+		t.Helper()
+		h.key(ui.KeySpace) // StageClear -> Upgrade
+		h.key(ui.Key1)     // Upgrade -> next Intro
+		h.key(ui.KeySpace) // Intro -> Battle (resets attempt baseline)
+		h.quietBattle()
+		before := stats()
+		w.stageKills, w.stageQtes, w.stageTime = kills, qtes, 8
+		clearViaTransition(h)
+		after := stats()
+		if after.TotalKills != before.TotalKills+kills || after.TotalQtes != before.TotalQtes+qtes {
+			t.Fatalf("stage clear segment delta wrong: before=%+v after=%+v added=(%d,%d)", before, after, kills, qtes)
+		}
+		return after
+	}
+	// We are on stage 0's StageClear after attempt 3; nextStage advances to
+	// stage 1's Battle, sets 4 kills, and clears stage 1 back to its StageClear.
+	nextStage(4, 2)
+	h.key(ui.KeySpace) // StageClear -> Upgrade
+	h.key(ui.Key1)     // -> Intro stage 2
+	h.key(ui.KeySpace) // -> Battle stage 2
+	h.quietBattle()
+	if w.stage != 2 || w.state != stateBattle {
+		t.Fatalf("expected battle on stage index 2, got stage=%d state=%v", w.stage, w.state)
+	}
+	beforeLastClear := stats()
+	w.stageKills, w.stageQtes, w.stageTime = 3, 1, 6
+	clearViaTransition(h)
+	sLastClear := stats()
+	if sLastClear.TotalKills != beforeLastClear.TotalKills+3 || sLastClear.Wins != 0 {
+		t.Fatalf("final stage clear before confirm: before=%+v after=%+v", beforeLastClear, sLastClear)
+	}
+
+	// Confirm final StageClear -> Victory: only run-level counters change;
+	// lifetime kills/qtes/seconds must NOT be added a second time.
+	h.key(ui.KeySpace)
+	if w.state != stateVictory {
+		t.Fatalf("final clear confirm: state=%v, want victory", w.state)
+	}
+	sv := stats()
+	var wantBest float64
+	for _, sum := range w.stageSummaries {
+		wantBest += sum.time
+	}
+	if sv.Runs != 1 || sv.Wins != 1 || sv.WinsAfterRetry != 1 || sv.Defeats != 2 ||
+		sv.TotalKills != sLastClear.TotalKills || sv.TotalQtes != sLastClear.TotalQtes ||
+		sv.TotalSeconds != sLastClear.TotalSeconds || sv.BestTime != wantBest {
+		t.Fatalf("victory ledger mismatch:\n got %+v\nwant BestTime=%v totals from last clear=%+v", sv, wantBest, sLastClear)
+	}
+	// Failed-attempt times must NOT be inside BestTime, and BestStage reaches 3.
+	if sv.BestStage != 3 || !(sv.BestTime < sv.TotalSeconds-10) {
+		t.Fatalf("BestTime should exclude failed attempt durations: BestTime=%v TotalSeconds=%v", sv.BestTime, sv.TotalSeconds)
+	}
+	h.ticks(5)
+	if after := stats(); after != sv {
+		t.Fatalf("ticks on Victory screen changed stats: %+v -> %+v", sv, after)
+	}
+}
+
+func TestProfileManualRetryDoesNotUnlockNeverGiveUp(t *testing.T) {
+	h := newHarness(t, 25, 1280, 720)
+	store, _ := attachTestProfile(t, h)
+	w := h.g.w
+	h.startWithSpace()
+	h.quietBattle()
+
+	// Stage 0 clear (10 kills), then pause and press R to practice the stage
+	// (manual restart, never died), then clear and beat stages 2 and 3.
+	w.stageKills, w.stageQtes = 10, 2
+	clearViaTransition(h)
+	h.key(ui.KeySpace) // -> Upgrade
+	h.key(ui.Key1)     // -> Intro stage 1
+	h.key(ui.KeySpace) // -> Battle stage 1
+	h.quietBattle()
+
+	w.stageKills, w.stageQtes = 7, 1
+	h.key(ui.KeyEscape)
+	if !w.paused {
+		t.Fatal("Esc did not pause")
+	}
+	h.key(ui.KeyR) // manual restart on stage 1 after 7 kills
+	if w.state != stateBattle || w.paused || w.stage != 1 {
+		t.Fatalf("pause R did not restart current stage: state=%v paused=%v stage=%d", w.state, w.paused, w.stage)
+	}
+	h.quietBattle()
+	if s := store.statsSnapshot(); s.TotalKills != 17 || s.Defeats != 0 {
+		t.Fatalf("manual R segment commit: kills=%d defeats=%d, want 17/0", s.TotalKills, s.Defeats)
+	}
+
+	// Clear stage 1 and stage 2 (boss), confirm victory.
+	w.stageKills, w.stageQtes = 6, 0
+	clearViaTransition(h)
+	h.key(ui.KeySpace)
+	h.key(ui.Key1)
+	h.key(ui.KeySpace)
+	h.quietBattle()
+	w.stageKills, w.stageQtes = 3, 0
+	clearViaTransition(h)
+	h.key(ui.KeySpace)
+	if w.state != stateVictory {
+		t.Fatalf("expected victory, got %v", w.state)
+	}
+	s := store.statsSnapshot()
+	if s.Runs != 1 || s.Wins != 1 || s.TotalKills != 26 || s.TotalQtes != 3 ||
+		s.WinsAfterRetry != 0 || s.Defeats != 0 {
+		t.Fatalf("manual-retry victory stats: %+v", s)
+	}
+	if unlockedSet(s)["never-give-up"] {
+		t.Fatal("never-give-up unlocked without a real defeat")
+	}
+
+	// Next run: abandon from pause via T must not create a second run record
+	// for the same run nor count manual retries as defeats.
+	h.key(ui.KeyT) // Victory -> Title
+	h.startWithSpace()
+	h.quietBattle()
+	w.stageKills = 4
+	h.key(ui.KeyEscape)
+	h.key(ui.KeyT) // abandon to title
+	s = store.statsSnapshot()
+	if w.state != stateTitle || s.Runs != 2 || s.Wins != 1 || s.TotalKills != 30 {
+		t.Fatalf("abandon run stats: state=%v stats=%+v (want Runs=2 Wins=1 Kills=30)", w.state, s)
 	}
 }

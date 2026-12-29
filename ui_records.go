@@ -18,15 +18,21 @@ var recordsAchievementAccents = [7]ui.Color{cGold, uiJade, uiLamp, uiSpirit, uiG
 func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 	var st profileStats
 	if g.prof != nil {
-		st = g.prof.snapshot().Stats
+		st = g.prof.statsSnapshot()
 	}
 	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(4, 8, 21, 0.86), 0)
 	glow(pt, 640, 24, 420, uiLamp, 0.10)
 	drawPanel(pt, recordsPanelRect(), 18, panelRaised, cGold, 0)
 
 	// Header with title, subtitle, unlock tally and return button.
+	subtitle := "守夜人的战绩与印记 · 随每次守夜自动记录"
+	subColor := uiPaperDim
+	if hint := g.saveWarningHint(); hint != "" {
+		subtitle = hint
+		subColor = uiDanger
+	}
 	textLeft(pt, 186, 58, ui.Span{Text: "灯录", Size: 38, Weight: 800, Color: uiPaper, Font: fontSerif, LetterSpacing: 6}, true)
-	textLeftMid(pt, 314, 86, ui.Span{Text: "守夜人的战绩与印记 · 随每次守夜自动记录", Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
+	textLeftMid(pt, 314, 86, ui.Span{Text: subtitle, Size: 15, Weight: 500, Color: subColor, Font: fontSans}, false)
 	unlocked := unlockedAchievementCount(st)
 	textRightMid(pt, 922, 78, ui.Span{Text: fmt.Sprintf("印记 %d / %d", unlocked, len(achievementDefs)), Size: 16, Weight: 700, Color: cGold, Font: fontSans})
 	closeHover, closePressed := g.ui.hoverOf(uiTarget{kind: targetRecordsClose})

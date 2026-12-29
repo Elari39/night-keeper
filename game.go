@@ -45,6 +45,16 @@ type nightGame struct {
 	toastTitle  string
 	toastDesc   string
 	toastAt     float64
+	noticeText  string
+	noticeUntil float64
+
+	// Attempt-ledger cursors: how much of the CURRENT attempt's stageKills,
+	// stageQtes and stageTime has already been folded into lifetime totals.
+	segCommittedKills int
+	segCommittedQtes  int
+	segCommittedTime  float64
+	runDefeats        int // real stateDefeat entries in the current run
+	lastSaveRetryStep float64
 }
 
 func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
@@ -130,7 +140,9 @@ func (g *nightGame) readBattleInput(in *game.Input) stepInput {
 	}
 
 	jHeld := in.Down(ui.KeyJ)
-	mouseHeld := in.PointerDown(0)
+	// Letterbox clicks outside the 16:9 logical canvas must never trigger a
+	// weapon, switch mouse aim or spend a full-charge ultimate.
+	mouseHeld := g.hasPointer && in.PointerDown(0)
 	attackHeld := jHeld || mouseHeld
 	if mouseHeld {
 		g.aim = aimMouse
@@ -143,7 +155,7 @@ func (g *nightGame) readBattleInput(in *game.Input) stepInput {
 		if d := g.pointer.sub(g.w.player.pos); d.len() > 1e-6 {
 			dir = d.norm()
 		}
-	} else if at, ok := g.w.nearestEnemy(g.w.player.pos, 190); ok {
+	} else if at, ok := g.w.nearestEnemy(g.w.player.pos, autoAimRange(g.w.loadout.weapon)); ok {
 		dir = aimAt(g.w.player.pos, at, dir)
 	}
 	if dir.len() < 1e-9 {
@@ -154,7 +166,7 @@ func (g *nightGame) readBattleInput(in *game.Input) stepInput {
 		attackHeld:   attackHeld,
 		attackDir:    dir,
 		dashPressed:  in.Pressed(ui.KeySpace),
-		burstPressed: in.Pressed(ui.KeyK) || in.PointerPressed(1),
+		burstPressed: in.Pressed(ui.KeyK) || (g.hasPointer && in.PointerPressed(1)),
 	}
 }
 
@@ -252,7 +264,7 @@ func (g *nightGame) runPauseAction(i int, w *world) {
 		w.TogglePause()
 		g.snd.uiClick(g.muted)
 	case 1:
-		w.RetryStage()
+		g.retryStage()
 		g.snd.uiClick(g.muted)
 	case 2:
 		g.abandonRunToTitle()
@@ -287,6 +299,7 @@ func (g *nightGame) Update(in *game.Input) {
 	}
 	if w.state == stateUpgrade && prevState != stateUpgrade {
 		g.upgradeFocus = -1
+		g.noticeText = ""
 	}
 
 	focused := in.Focused()
@@ -294,8 +307,8 @@ func (g *nightGame) Update(in *game.Input) {
 	leftClick := in.PointerPressed(0)
 	g.ui.target = g.targetAtPointer()
 	clickedTarget := g.ui.target
-	// Reduced flashing is a view preference, not a gameplay setting. It lives
-	// for this session and can be toggled from title, setup or the pause layer.
+	// Reduced flashing is a view preference persisted to profileSettings;
+	// it can be toggled from title, setup or the pause layer (never mid-fight).
 	// Keyboard M and F are handled ONLY here, never again inside pause branch.
 	if focused && in.Pressed(ui.KeyF) &&
 		(w.state == stateTitle || w.state == stateSetup || (w.state == stateBattle && w.paused)) {
@@ -371,7 +384,7 @@ func (g *nightGame) Update(in *game.Input) {
 		}
 	case stateIntro:
 		if focused && (confirm || (leftClick && g.hasPointer)) {
-			w.BeginBattle()
+			g.beginBattle()
 			g.aim = aimKeyboard
 			g.snd.uiConfirm(g.muted)
 		}
@@ -383,12 +396,17 @@ func (g *nightGame) Update(in *game.Input) {
 		}
 	case stateBattle:
 		if w.paused {
+			// Keep keyboard focus in sync with hovered pause row so Enter
+			// always executes the row the player is pointing at.
+			if t := g.ui.target.kind; t >= targetPauseContinue && t <= targetPauseReduced {
+				g.pauseFocus = int(t - targetPauseContinue)
+			}
 			if focused {
 				switch {
 				case in.Pressed(ui.KeyEscape), in.Pressed(ui.KeyP):
 					w.TogglePause()
 				case in.Pressed(ui.KeyR):
-					w.RetryStage()
+					g.retryStage()
 				case in.Pressed(ui.KeyT):
 					g.abandonRunToTitle()
 				case in.Pressed(ui.KeyUp), in.Pressed(ui.KeyW):
@@ -409,7 +427,13 @@ func (g *nightGame) Update(in *game.Input) {
 			if in.Pressed(ui.KeyEscape) || in.Pressed(ui.KeyP) {
 				w.TogglePause()
 			} else {
+				prevDashDeny, prevBurstDeny := w.dashDenyFX, w.burstDenyFX
 				g.frozen = !w.Step(g.readBattleInput(in))
+				if w.dashDenyFX > prevDashDeny || w.burstDenyFX > prevBurstDeny {
+					// Soft, already-throttled wooden tick for an input that
+					// expired unused (dash on cooldown / ult short of energy).
+					g.snd.uiClick(g.muted)
+				}
 			}
 		}
 	case stateUpgrade:
@@ -439,6 +463,12 @@ func (g *nightGame) Update(in *game.Input) {
 				g.snd.uiClick(g.muted)
 			case n > 0 && confirm && g.upgradeFocus >= 0 && g.upgradeFocus < n:
 				choice = g.upgradeFocus
+			case n > 0 && confirm:
+				// Deliberately keep upgradeFocus=-1 on entry so pressing Enter
+				// twice never auto-picks card 0; give clear feedback instead.
+				g.noticeText = "请先按 1–3 直接选印，或按 ←/→ 选牌后再按 Enter 确认"
+				g.noticeUntil = g.steps + 120
+				g.snd.uiClick(g.muted)
 			default:
 				if leftClick && g.hasPointer {
 					for i, r := range upgradeCardRects() {
@@ -475,15 +505,15 @@ func (g *nightGame) Update(in *game.Input) {
 		if focused {
 			switch {
 			case in.Pressed(ui.KeyR), in.Pressed(ui.KeyEnter):
-				w.RetryStage()
+				g.retryStage()
 				g.aim = aimKeyboard
 			case in.Pressed(ui.KeyT):
-				w.ToTitle()
+				g.abandonRunToTitle()
 			case leftClick && g.hasPointer:
 				if clickedTarget.kind == targetDefeatTitle || defeatTitleRect().contains(g.pointer.x, g.pointer.y) {
-					w.ToTitle()
+					g.abandonRunToTitle()
 				} else {
-					w.RetryStage()
+					g.retryStage()
 					g.aim = aimKeyboard
 				}
 			}

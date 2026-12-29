@@ -28,6 +28,9 @@ const (
 	burstInvuln      = 0.5
 
 	stageClearHealFrac = 0.30
+	// inputBufferSeconds is how long an edge press of dash/burst stays buffered
+	// across hitstop or the last instants of a cooldown before being rejected.
+	inputBufferSeconds = 0.12
 	energyPerEnemyHit  = 7
 	energyPerKill      = 5
 	energyPerCut       = 4
@@ -85,6 +88,32 @@ func insideArena(p vec) bool {
 	dx := (p.x - arenaCX) / arenaRX
 	dy := (p.y - arenaCY) / arenaRY
 	return dx*dx+dy*dy <= 1
+}
+
+// arenaRayDistance returns how far a point inside the arena ellipse travels
+// along unit direction dir before its centre reaches the ellipse boundary.
+func arenaRayDistance(origin, dir vec) float64 {
+	d := dir.norm()
+	if d.len() < 1e-9 {
+		return 0
+	}
+	ox, oy := (origin.x-arenaCX)/arenaRX, (origin.y-arenaCY)/arenaRY
+	ux, uy := d.x/arenaRX, d.y/arenaRY
+	a := ux*ux + uy*uy
+	if a < 1e-18 {
+		return 0
+	}
+	b := 2 * (ox*ux + oy*uy)
+	c := ox*ox + oy*oy - 1
+	disc := b*b - 4*a*c
+	if disc < 0 {
+		return 0
+	}
+	t := (-b + math.Sqrt(disc)) / (2 * a)
+	if t < 0 {
+		return 0
+	}
+	return t
 }
 
 type gameState int
@@ -235,17 +264,26 @@ type world struct {
 	arcGhosts  []arcGhost
 	bursts     []burstFX
 
-	banner     string
-	bannerTime float64
-	bannerMax  float64
-	qteFlash   float64
-	shake      float64
-	hitstop    int
-	kick       vec
-	kickTime   float64
+	banner           string
+	bannerTime       float64
+	bannerMax        float64
+	qteFlash         float64
+	shieldFeedbackCD float64 // throttles Boss phase-shift immunity visual feedback
+	shake            float64
+	hitstop          int
+	kick             vec
+	kickTime         float64
 
 	bossDefeated bool
 	bossStarted  bool
+
+	// Fixed-step edge input buffers (seconds remaining) and deny highlights.
+	dashBuf      float64
+	burstBuf     float64
+	dashDenyFX   float64
+	burstDenyFX  float64
+	healPopupAcc int
+	healPopupT   float64
 
 	// lastRollCrit only tags the next visual feedback with a critical hit. It is
 	// written by rollDamage after the combat RNG has already been consumed.
@@ -300,12 +338,19 @@ func (w *world) clearBattlefield() {
 	w.bannerTime = 0
 	w.bannerMax = 0
 	w.qteFlash = 0
+	w.shieldFeedbackCD = 0
 	w.shake = 0
 	w.hitstop = 0
 	w.kick = vec{}
 	w.kickTime = 0
 	w.bossDefeated = false
 	w.bossStarted = false
+	w.dashBuf = 0
+	w.burstBuf = 0
+	w.dashDenyFX = 0
+	w.burstDenyFX = 0
+	w.healPopupAcc = 0
+	w.healPopupT = 0
 }
 
 // resetRun clears every trace of the previous run, including rune levels.
@@ -510,6 +555,9 @@ func (w *world) TogglePause() {
 		return
 	}
 	w.paused = !w.paused
+	// Never carry a buffered dash/ult across a pause boundary.
+	w.dashBuf = 0
+	w.burstBuf = 0
 }
 
 func (w *world) startWave(index int) {
@@ -655,15 +703,53 @@ func (w *world) Step(in stepInput) bool {
 	if w.state != stateBattle || w.paused {
 		return false
 	}
+	// Latch fresh edge presses into fixed-step buffers BEFORE hitstop returns.
+	// During hitstop buffers keep ticking down, so a press inside a 1-5 step
+	// freeze is still honoured on the first live step rather than lost when
+	// the engine clears per-step pressed edges.
+	if in.dashPressed {
+		w.dashBuf = inputBufferSeconds
+	}
+	if in.burstPressed {
+		w.burstBuf = inputBufferSeconds
+	}
 	if w.hitstop > 0 {
 		w.hitstop--
+		w.dashBuf = max(0, w.dashBuf-stepTime)
+		w.burstBuf = max(0, w.burstBuf-stepTime)
 		return true
 	}
 	dt := stepTime
 	w.runTime += dt
 	w.stageTime += dt
 
-	w.stepPlayer(in, dt)
+	eff := in
+	eff.dashPressed = w.dashBuf > 0
+	eff.burstPressed = w.burstBuf > 0
+	dashTimerBefore := w.player.dashTimer
+	energyBefore := w.player.energy
+	w.stepPlayer(eff, dt)
+
+	// Consume buffers on action start; otherwise age them and emit a single
+	// throttled denial pulse when an unconsumed buffer expires.
+	if eff.dashPressed && dashTimerBefore <= 0 && w.player.dashTimer > 0 {
+		w.dashBuf = 0
+	}
+	if eff.burstPressed && energyBefore >= energyMax && w.player.energy < energyMax {
+		w.burstBuf = 0
+	}
+	if w.dashBuf > 0 {
+		w.dashBuf = max(0, w.dashBuf-stepTime)
+		if w.dashBuf == 0 {
+			w.dashDenyFX = 0.32
+		}
+	}
+	if w.burstBuf > 0 {
+		w.burstBuf = max(0, w.burstBuf-stepTime)
+		if w.burstBuf == 0 {
+			w.burstDenyFX = 0.32
+		}
+	}
 	if w.bossDefeated {
 		w.finishStage()
 		return false
@@ -683,7 +769,8 @@ func (w *world) Step(in stepInput) bool {
 		return false
 	}
 	if w.noEnemiesLeft() {
-		w.projectiles = nil
+		clear(w.projectiles)
+		w.projectiles = w.projectiles[:0]
 	}
 	w.stepProjectiles(dt)
 	if w.state != stateBattle {
@@ -722,7 +809,8 @@ func (w *world) progress() {
 	}
 	if w.wave+1 < w.waveCount() {
 		w.waveBreak = 1.0
-		w.projectiles = nil
+		clear(w.projectiles)
+		w.projectiles = w.projectiles[:0]
 		w.showBanner("妖气又起…", 1.0)
 		return
 	}
@@ -764,6 +852,14 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 		return
 	}
 	if e.kind == kindBoss && e.action == actPhaseShift {
+		// Phase-shift shield absorbs damage without granting energy or flash;
+		// give bounded shield feedback so hits still feel acknowledged.
+		if w.shieldFeedbackCD <= 0 {
+			w.shieldFeedbackCD = 0.35
+			w.addPopupStyled(vec{e.pos.x, e.pos.y - e.radius - 34}, "护灯免伤", popCyan, popupPlain)
+			w.addSparks(e.pos, aimAt(w.player.pos, e.pos, dir), fxCyan, 4, 230, 0.8, 14)
+			w.addShockwave(e.pos, e.radius*1.25, 0.22, fxCyan)
+		}
 		return
 	}
 	blocked := false
@@ -870,7 +966,17 @@ func (w *world) killEnemy(e *enemy) {
 	w.kills++
 	w.stageKills++
 	if heal := w.stats().killHeal; heal > 0 {
-		w.player.hp = min(w.player.maxHP, w.player.hp+heal)
+		// Aggregate 回春 healing into one periodic "+N" popup instead of one
+		// per kill, and never heal above maxHP silently.
+		missing := max(0, w.player.maxHP-w.player.hp)
+		actual := min(missing, heal)
+		if actual > 0 {
+			w.player.hp += actual
+			w.healPopupAcc += actual
+			if w.healPopupT <= 0 {
+				w.healPopupT = 0.5
+			}
+		}
 	}
 	w.gainEnergy(energyPerKill)
 	w.events = append(w.events, evKill)
