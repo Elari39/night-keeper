@@ -255,7 +255,9 @@ func (g *nightGame) drawSetupWeaponColumn(pt *ui.Painter, panel boxRect, t float
 func (g *nightGame) drawSetupRuneColumn(pt *ui.Painter, panel boxRect, t float64) {
 	w := g.w
 	textLeft(pt, 904, 108, ui.Span{Text: "03  /  灯印", Size: 15, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
-	textRightMid(pt, 1236, 116, ui.Span{Text: "1–4 选槽 · W/S 换印", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+	textLeftMid(pt, 1000, 118, ui.Span{Text: "W/S", Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
+	ovH, ovP := g.ui.hoverOf(uiTarget{kind: targetSetupRuneGridOpen})
+	drawSecondaryButton(pt, setupRuneGridBtnRect(), "总览", "G", ovH, ovP, 0, cGold)
 
 	slots := setupSlotRects()
 	leftArrows, rightArrows := setupArrowRects()

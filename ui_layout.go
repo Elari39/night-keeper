@@ -124,10 +124,24 @@ func settingsBindRect(action int) boxRect {
 	return boxRect{x: 210 + float64(action)*122, y: 512, w: 110, h: 46}
 }
 
+func tutorialCardRect() boxRect     { return boxRect{x: 906, y: 108, w: 350, h: 68} }
+func tutorialSkipRect() boxRect     { return boxRect{x: 1186, y: 114, w: 62, h: 22} }
+func setupRuneGridBtnRect() boxRect { return boxRect{x: 1126, y: 102, w: 110, h: 32} }
+func runeGridPanelRect() boxRect    { return boxRect{x: 130, y: 46, w: 1020, h: 628} }
+func runeGridCloseRect() boxRect    { return boxRect{x: 950, y: 62, w: 164, h: 42} }
+
+func runeGridItemRect(idx int) boxRect {
+	col, row := idx%5, idx/5
+	return boxRect{x: 166 + float64(col)*194, y: 158 + float64(row)*146, w: 182, h: 130}
+}
+
 func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 	inRect := func(r boxRect) bool { return r.contains(x, y) }
 	if g.settingsOpen {
 		return g.targetAtSettings(x, y)
+	}
+	if g.runeGridOpen {
+		return g.targetAtRuneGrid(x, y)
 	}
 	if g.recordsOpen {
 		if inRect(recordsCloseRect()) {
@@ -161,6 +175,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 	case stateSetup:
 		if inRect(setupReducedRect()) {
 			return uiTarget{kind: targetSetupReduced}
+		}
+		if inRect(setupRuneGridBtnRect()) {
+			return uiTarget{kind: targetSetupRuneGridOpen}
 		}
 		if weaponPages(int(weaponCount)) > 1 {
 			if inRect(setupWeaponPrevRect()) {
@@ -212,6 +229,8 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 					return pauseRowTarget(i)
 				}
 			}
+		} else if g.tutorialActive && inRect(tutorialSkipRect()) {
+			return uiTarget{kind: targetTutorialSkip}
 		}
 	case stateStageClear:
 		if inRect(stageClearCTARect()) {

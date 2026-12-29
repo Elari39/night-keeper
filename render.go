@@ -249,6 +249,9 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	if g.recordsOpen {
 		g.drawRecordsScreen(pt)
 	}
+	if g.runeGridOpen {
+		g.drawRuneGridScreen(pt)
+	}
 	if g.settingsOpen {
 		g.drawSettingsScreen(pt)
 	}

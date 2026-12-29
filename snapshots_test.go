@@ -775,4 +775,29 @@ func TestRenderSnapshots(t *testing.T) {
 	g.ui.settle(g.w)
 	g.steps = 130
 	saveGameFrame(t, g, "settings_rebind_capture.png")
+
+	// Non-blocking tutorial card in live battle and rune overview grid.
+	g = newNightGame(art, false, 42)
+	w = g.w
+	w.NewRun()
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.wave = 0
+	w.pending = []pendingSpawn{{kind: kindMist, pos: vec{520, 330}, timer: 0.4}}
+	pl = &w.player
+	pl.pos = vec{620, 460}
+	pl.prev = pl.pos
+	g.tutorialActive = true
+	g.tutorialStep = 0
+	g.ui.settle(g.w)
+	g.steps = 80
+	saveGameFrame(t, g, "tutorial_card.png")
+
+	g = newNightGame(art, false, 42)
+	g.w.EnterSetup()
+	g.runeGridOpen = true
+	g.setupSlot = 1
+	g.ui.settle(g.w)
+	g.steps = 80
+	saveGameFrame(t, g, "setup_rune_grid.png")
 }

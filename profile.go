@@ -42,6 +42,7 @@ type profileSettings struct {
 	WindowW       int     `json:"windowW"`       // content width (0 = default 1280)
 	WindowH       int     `json:"windowH"`       // content height (0 = default 720)
 	Binds         [7]int  `json:"binds"`         // custom ui.Key codes for 7 actions (0 = default)
+	TutorialDone  bool    `json:"tutorialDone"`  // first-run micro guide completed or skipped (additive v2 bool)
 }
 
 // Key binding action indices (order matches profileSettings.Binds).

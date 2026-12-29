@@ -14,6 +14,7 @@ import (
 const settingsRowCount = 10
 
 func (g *nightGame) openSettings(fromPause bool) {
+	g.runeGridOpen = false
 	if g.recordsOpen {
 		return
 	}

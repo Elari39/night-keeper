@@ -57,14 +57,23 @@ type nightGame struct {
 	// Settings overlay, v2 preferences, fullscreen hooks and window size cache.
 	settingsOpen          bool
 	settingsReturnToPause bool
-	bindCapture           int
-	prefs                 profileSettings
-	fullscreen            bool
-	onToggleFullscreen    func()
-	queryFullscreen       func() bool
-	viewContentW          float64
-	viewContentH          float64
-	lastWindowSaveStep    float64
+	runeGridOpen          bool
+
+	// First-run non-blocking tutorial state (pure view progress + Settings flag).
+	tutorialActive     bool
+	tutorialStep       int
+	tutorialStepTime   float64
+	tutorialMoved      float64
+	tutorialPrevPos    vec
+	tutorialSawDashCut bool
+	bindCapture        int
+	prefs              profileSettings
+	fullscreen         bool
+	onToggleFullscreen func()
+	queryFullscreen    func() bool
+	viewContentW       float64
+	viewContentH       float64
+	lastWindowSaveStep float64
 
 	// Attempt-ledger cursors: how much of the CURRENT attempt's stageKills,
 	// stageQtes and stageTime has already been folded into lifetime totals.
@@ -311,11 +320,12 @@ func (g *nightGame) Update(in *game.Input) {
 	prevState, prevPaused := w.state, w.paused
 	prevRecordsOpen := g.recordsOpen
 	prevSettingsOpen := g.settingsOpen
+	prevRuneGridOpen := g.runeGridOpen
 	g.updatePointer(in)
 	if in.Pressed(ui.KeyF11) {
 		g.requestToggleFullscreen()
 	}
-	if !g.settingsOpen && in.Pressed(ui.KeyM) {
+	if !g.settingsOpen && !g.runeGridOpen && in.Pressed(ui.KeyM) {
 		g.muted = !g.muted
 		if !g.muted {
 			g.snd.uiClick(g.muted)
@@ -341,13 +351,16 @@ func (g *nightGame) Update(in *game.Input) {
 	// Reduced flashing is a view preference persisted to profileSettings;
 	// it can be toggled from title, setup or the pause layer (never mid-fight).
 	// Keyboard M and F are handled ONLY here, never again inside pause branch.
-	if focused && !g.recordsOpen && !g.settingsOpen && in.Pressed(ui.KeyF) &&
+	if focused && !g.recordsOpen && !g.settingsOpen && !g.runeGridOpen && in.Pressed(ui.KeyF) &&
 		(w.state == stateTitle || w.state == stateSetup || (w.state == stateBattle && w.paused)) {
 		g.ui.reduced = !g.ui.reduced
 		g.snd.uiClick(g.muted)
 	}
 
-	if g.settingsOpen {
+	if g.runeGridOpen {
+		// Modal rune overview on Setup: intercepts keys before slot cycling.
+		g.updateRuneGridInput(in, focused, leftClick, clickedTarget)
+	} else if g.settingsOpen {
 		// Modal settings (or rebind capture): intercepts keys before game hotkeys.
 		g.updateSettingsInput(in, focused, leftClick, clickedTarget)
 	} else if g.recordsOpen {
@@ -414,6 +427,8 @@ func (g *nightGame) Update(in *game.Input) {
 				g.cycleSetupSkill(g.setupSlot, -1)
 			case in.Pressed(ui.KeyS), in.Pressed(ui.KeyDown):
 				g.cycleSetupSkill(g.setupSlot, 1)
+			case in.Pressed(ui.KeyG):
+				g.dispatchTarget(uiTarget{kind: targetSetupRuneGridOpen})
 			case leftClick && g.hasPointer:
 				g.dispatchTarget(g.effectiveClickTarget(clickedTarget))
 			}
@@ -464,8 +479,12 @@ func (g *nightGame) Update(in *game.Input) {
 				if in.Pressed(ui.KeyEscape) || in.Pressed(ui.KeyP) {
 					w.TogglePause()
 				} else {
+					if leftClick && g.hasPointer && clickedTarget.kind == targetTutorialSkip {
+						g.dispatchTarget(clickedTarget)
+					}
 					prevDashDeny, prevBurstDeny := w.dashDenyFX, w.burstDenyFX
 					g.frozen = !w.Step(g.readBattleInput(in))
+					g.stepTutorial()
 					if w.dashDenyFX > prevDashDeny || w.burstDenyFX > prevBurstDeny {
 						g.snd.uiClick(g.muted)
 					}
@@ -538,7 +557,8 @@ func (g *nightGame) Update(in *game.Input) {
 	g.ui.target = g.targetAtPointer()
 	// Suppress press feedback for the element that happens to sit under the
 	// cursor on a newly opened screen (cross-screen ghost press).
-	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen && g.settingsOpen == prevSettingsOpen
+	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen &&
+		g.settingsOpen == prevSettingsOpen && g.runeGridOpen == prevRuneGridOpen
 	clicked := clickedTarget.kind != targetNone && sameSurface
 	g.ui.motionReduced = g.prefs.ReducedMotion
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)

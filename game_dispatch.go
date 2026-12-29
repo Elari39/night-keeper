@@ -41,6 +41,7 @@ func pagedBounds(total, page, perPage int) (int, int) {
 }
 
 func (g *nightGame) openRecords(fromPause bool) {
+	g.runeGridOpen = false
 	g.recordsOpen = true
 	g.recordsReturnToPause = fromPause
 	g.recordsPage = 0
@@ -156,6 +157,22 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 	case targetSettingsClose, targetSettingsReset, targetSettingsRow,
 		targetSettingsMinus, targetSettingsPlus, targetSettingsBind:
 		g.handleSettingsTarget(t)
+	case targetTutorialSkip:
+		if g.tutorialActive {
+			g.finishTutorial()
+		}
+	case targetSetupRuneGridOpen:
+		if w.state == stateSetup && !g.settingsOpen && !g.recordsOpen {
+			g.runeGridOpen = true
+			g.snd.uiClick(g.muted)
+		}
+	case targetRuneGridClose:
+		if g.runeGridOpen {
+			g.runeGridOpen = false
+			g.snd.uiClick(g.muted)
+		}
+	case targetRuneGridPick:
+		g.pickRuneFromGrid(int(t.index))
 	case targetIntroCTA:
 		if w.state == stateIntro {
 			g.beginBattle()

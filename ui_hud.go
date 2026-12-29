@@ -187,6 +187,7 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	}
 
 	g.drawBattleBanner(pt, 628.0)
+	g.drawTutorialCard(pt)
 }
 
 // drawBossGauge paints the boss trough, its half-health marker and the phase

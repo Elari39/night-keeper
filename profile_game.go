@@ -137,6 +137,7 @@ func (g *nightGame) retryStage() {
 // folds only the uncommitted tail into the profile before the world resets.
 // Runs is never incremented again; Wins only changes on real victory.
 func (g *nightGame) abandonRunToTitle() {
+	g.tutorialActive = false
 	g.onRunEnded(false)
 	g.runDefeats = 0
 	g.w.ToTitle()
@@ -156,6 +157,7 @@ func (g *nightGame) recordRunTransitions(prev gameState) {
 		}
 		g.runDefeats = 0
 		g.resetSegmentBaseline()
+		g.startTutorialIfNeeded()
 	case w.state == stateStageClear && prev != stateStageClear:
 		if g.prof == nil || len(w.stageSummaries) == 0 {
 			return

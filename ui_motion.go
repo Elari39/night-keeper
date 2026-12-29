@@ -71,6 +71,11 @@ const (
 	targetSettingsMinus
 	targetSettingsPlus
 	targetSettingsBind
+	// Tutorial skip and rune overview modal targets.
+	targetTutorialSkip
+	targetSetupRuneGridOpen
+	targetRuneGridClose
+	targetRuneGridPick
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {
