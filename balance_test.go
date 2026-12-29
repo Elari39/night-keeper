@@ -45,12 +45,15 @@ func (b *fightBot) input(w *world) stepInput {
 	bestDistance := math.Inf(1)
 	for i := range w.enemies {
 		e := &w.enemies[i]
-		if e.hp <= 0 {
+		if e.hp <= 0 || (enemySpecFor(e.kind).isBoss && e.action == actPhaseShift) {
 			continue
 		}
 		d := e.pos.sub(p.pos).len() - e.radius
-		if e.kind == kindBoss {
+		if enemySpecFor(e.kind).isBoss {
 			d -= 18
+		}
+		if e.kind == kindBellPriest {
+			d -= 55 // priority-kill support priest to strip team shields
 		}
 		if d < bestDistance {
 			bestDistance, target = d, e
@@ -93,13 +96,35 @@ func (b *fightBot) input(w *world) stepInput {
 		}
 	}
 
+	// Ground hazards (imp runes, candle-puppet ignition circles): step outside
+	// the true blast radius before fuse runs out.
+	for i := range w.hazards {
+		h := &w.hazards[i]
+		if h.fuse > 0.75 {
+			continue
+		}
+		rel := p.pos.sub(h.pos)
+		d := rel.len()
+		safe := h.radius + playerRadius + 14
+		if d < safe {
+			away := rel.norm()
+			if away.len() < 1e-6 {
+				away = vec{1, 0}
+			}
+			dodge = dodge.add(away.scale(3.2))
+			if h.fuse < 0.28 && b.useDash && p.dashCooldown <= 0 && !urgent {
+				urgent, dashDir = true, away
+			}
+		}
+	}
+
 	// Ground charges and the boss phase-change windup.
 	for i := range w.enemies {
 		e := &w.enemies[i]
 		if e.hp <= 0 {
 			continue
 		}
-		if e.kind == kindStone || e.kind == kindBoss {
+		if e.kind == kindStone || enemySpecFor(e.kind).isBoss {
 			switch e.action {
 			case actCharge:
 				rel := p.pos.sub(e.pos)
@@ -183,12 +208,17 @@ func (b *fightBot) input(w *world) stepInput {
 	// Swing whenever the current target is within reach. Hold off when a
 	// charging enemy is the target, so the dodge keeps priority.
 	dangerousTarget := false
-	if target.kind == kindStone || target.kind == kindBoss {
+	if target.kind == kindStone || enemySpecFor(target.kind).isBoss || (target.kind == kindCandlePuppet && target.action == actIgnite) {
 		switch target.action {
+		case actIgnite:
+			if target.kind == kindCandlePuppet {
+				dangerousTarget = true
+			}
 		case actTelegraph, actCharge, actPhaseShift:
 			dangerousTarget = true
 		}
 	}
+
 	if w.currentWeaponClass() == classSword {
 		if dist <= 100+target.radius && !dangerousTarget {
 			in.attackHeld = true
@@ -203,7 +233,7 @@ func (b *fightBot) input(w *world) stepInput {
 		radius := w.burstRadius()
 		for i := range w.enemies {
 			e := &w.enemies[i]
-			if e.hp <= 0 || (e.kind == kindBoss && e.action == actPhaseShift) {
+			if e.hp <= 0 || (enemySpecFor(e.kind).isBoss && e.action == actPhaseShift) {
 				continue
 			}
 			if e.pos.sub(p.pos).len() <= radius+e.radius-4 {

@@ -257,6 +257,7 @@ type world struct {
 	enemies     []enemy
 	projectiles []projectile
 	hazards     []hazard
+	pickups     []pickup
 	nextEnemyID int
 	nextProjID  int
 
@@ -372,6 +373,8 @@ func (w *world) clearBattlefield() {
 	w.projectiles = w.projectiles[:0]
 	clear(w.hazards)
 	w.hazards = w.hazards[:0]
+	clear(w.pickups)
+	w.pickups = w.pickups[:0]
 	w.pending = w.pending[:0]
 	w.spawnQueue = w.spawnQueue[:0]
 	clear(w.particles)
@@ -629,6 +632,7 @@ func (w *world) startWave(index int) {
 	w.wave = index
 	w.waveBreak = 0
 	w.spawnQueue = waveOrder(wd)
+	w.scheduleWaveElites(index)
 	w.spawnCooldown = 0
 	w.spawnAngle = w.rng.Float64() * 2 * math.Pi
 	w.bossStarted = false
@@ -847,7 +851,9 @@ func (w *world) Step(in stepInput) bool {
 		return false
 	}
 	// Mechanic timers/AoEs advance and deferred shots flush ONLY after
-	// stepProjectiles has finished all loops and slice compaction.
+	// stepProjectiles has finished all loops and slice compaction. Pickups are
+	// collected here too so any energy gain flushes same tick via stepMech/flush.
+	w.stepPickups(dt)
 	w.stepMech(dt)
 	w.flushPendingShots()
 	if w.bossDefeated {
@@ -957,6 +963,10 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 			w.addPopup(vec{e.pos.x, e.pos.y - e.radius - 44}, "格挡", popCyan)
 		}
 	}
+	// 鸣铃祭司铃膜: 25% incoming damage reduction; 破影 bypassGuard pierces it.
+	if e.bellShieldT > 0 && !feedback.bypassGuard {
+		dmg = max(1, int(math.Ceil(float64(dmg)*bellShieldDamageMul)))
+	}
 	e.hp -= dmg
 	e.flash = max(e.flash, 0.15)
 	if gainHitEnergy {
@@ -1039,6 +1049,11 @@ func (w *world) killEnemy(e *enemy) {
 func (w *world) killEnemyWithOptions(e *enemy, noProc bool) {
 	wasSlowed := e.slowT > 0
 	deathPos := e.pos
+	victimID := e.id
+	eliteMod := e.elite
+	// Run puppet martyrdom-fuse handling BEFORE spawnPaperlets below can append
+	// to w.enemies and reallocate the backing array behind pointer e.
+	w.onPuppetKilled(e)
 	e.hp = 0
 	w.kills++
 	w.stageKills++
@@ -1090,10 +1105,20 @@ func (w *world) killEnemyWithOptions(e *enemy, noProc bool) {
 			w.spawnPaperlets(e.pos)
 		}
 	}
+	// Elite drops (all elites drop lamp dew; 辉灯 also drops reroll tokens up to
+	// a per-run cap of 2). Uses local value snapshots only.
+	if eliteMod != eliteNone && !spec.isBoss {
+		w.spawnLampDew(deathPos)
+		if eliteMod == eliteGlow && w.rerollDropsEarned < maxRerollDropsPerRun {
+			w.rerollTokens++
+			w.rerollDropsEarned++
+			w.addPopup(vec{deathPos.x, deathPos.y - 44}, "重骰符+1", popCyan)
+		}
+	}
 	// 余凝 spreads slow on death of slowed non-noProc targets. Uses local
-	// deathPos copy so any slice appends in spawnPaperlets cannot matter.
+	// deathPos/victimID copies so slice appends cannot invalidate pointers.
 	if !noProc && wasSlowed && w.levels[upTimeEcho] > 0 {
-		w.spreadTimeEcho(deathPos, e.id)
+		w.spreadTimeEcho(deathPos, victimID)
 	}
 }
 

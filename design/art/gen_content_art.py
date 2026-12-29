@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Generate Night Keeper new content art (enemies, boss, stage background).
+
+Reads credentials ONLY from environment (process env first, then Windows User
+registry HKCU\\Environment as fallback) using variable names:
+    DRAWING_API_URL     image generation endpoint (OpenAI-compatible /images/generations)
+    DRAWING_API_KEY     bearer key (NEVER printed, logged or written to receipts)
+    DRAWING_API_MODEL   optional model override; whitelist: gpt-image-2.6-flare (default),
+                        gpt-image-2.6-sunburst
+
+Cost & billing safety rules (enforced in code):
+  1. NEVER auto-retries on network timeout, connection reset, URLError, HTTP 429
+     or HTTP 5xx. Any such failure writes a sanitized failure receipt and exits
+     non-zero immediately so no duplicate paid generation can happen blindly.
+  2. Only a narrow parameter fallback is allowed: HTTP 400 whose message
+     explicitly mentions size for a non-transparent background ("1536x1024" ->
+     "1024x1024"), at most once. Transparent sprites NEVER fall back to opaque.
+  3. Raw images that already exist with a successful receipt are skipped by
+     default; pass --force (with --only) to regenerate explicitly.
+  4. Receipts record endpoint_host (hostname only) and never store full signed
+     download URLs or keys.
+
+Usage:
+    python design/art/gen_content_art.py --only bellpriest,candlepuppet --dry-run
+    python design/art/gen_content_art.py --only bellpriest,candlepuppet
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+from PIL import Image
+
+if sys.platform == "win32":
+    import winreg
+else:
+    winreg = None
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+RECEIPT_DIR = HERE / "receipts"
+
+ALLOWED_MODELS = {"gpt-image-2.6-flare", "gpt-image-2.6-sunburst"}
+DEFAULT_MODEL = "gpt-image-2.6-flare"
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+PIXEL_STYLE = (
+    "16-bit 像素风游戏怪物立绘，单人，全身完整入画。干净的硬边像素块，清晰的阶梯像素轮廓，"
+    "有限调色板，16-bit 复古东方志怪 RPG 怪物立绘质感，深色描边外轮廓，不要平滑渐变，不要抗锯齿，"
+    "轮廓清楚不散边，缩小到48像素时剪影依然一眼可辨。"
+)
+PIXEL_TAIL = (
+    "纯透明背景 PNG：isolated on transparent background, real alpha channel, no background, no shadow, "
+    "no ground, no checkerboard。主体完整居中，占画面约 80% 大小，四周留出约 10% 空白边距避免裁切。"
+    "画面中绝对不能出现任何文字、汉字、字母、数字、符咒文字、牌匾字、印章、签名、Logo、水印、UI、边框。"
+    "No text, no letters, no numbers, no calligraphy, no seal script, no logo, no watermark, no frame, no shadow."
+)
+PAINTED_BOSS_STYLE = (
+    "东方志怪绘本风格的原创 Boss 游戏立绘，手绘水彩质感叠加厚涂笔触与宣纸肌理，清晰粗犷外轮廓，"
+    "极具压迫感与仪式感，适合作为终局巨型首领的 2D 动作游戏立绘。"
+)
+PAINTED_BOSS_TAIL = (
+    "整体轮廓宽大完整，全身从冠顶到袍摆与法器都在画面内，居中，不裁切，占画面约 82%，四周留空白边距；"
+    "墨焰与飘带边缘清楚不散成乱烟。纯透明背景：isolated on transparent background, real alpha channel, "
+    "no background, no shadow, no ground, no checkerboard。"
+    "画面中绝对不能出现任何文字、汉字、字母、数字、印章、签名、Logo、UI、水印、边框、底座。"
+    "No text, no letters, no numbers, no logo, no watermark, no frame, no checkerboard, no shadow."
+)
+BG_STYLE = (
+    "东方志怪绘本风格的游戏关卡背景原画，手绘水墨与厚涂质感，深邃靛蓝、墨青与青灰色夜色为主色调，"
+    "暖琥珀灯火点缀，克制古雅，不霓虹不赛博，氛围幽暗而层次清晰。"
+)
+
+SPECS = {
+    "bellpriest": {
+        "kind": "sprite",
+        "size": 256,
+        "sizes": ["1024x1024"],
+        "transparent": True,
+        "raw": "pixel_raw/bellpriest.png",
+        "prompt_file": "pixel_prompts/bellpriest.txt",
+        "prompt": (
+            PIXEL_STYLE
+            + "怪物名称概念「鸣铃祭司」，男性枯瘦妖僧祭司剪影：身形微驼修长，穿古铜土黄与暗朱红色宽袖破袈裟，"
+            "肩部披着褪色深褐破蓑衣，头戴一口有裂纹的小铜钟形僧帽，脸上是暗金铜面罩只露两点暖红眼芒；"
+            "双手高举一柄系着暗红绸带的青铜大摇铃（铃铛体积醒目，占身体高度约三分之一，是全身最显眼的视觉符号），"
+            "铃身刻有几道简洁几何回纹凹槽（纯几何纹样，绝对不是文字），铃口周围环绕两圈暖金色声波弧线。"
+            "配色严格限定为古铜金、土黄、暗朱红、深褐与极少量墨紫，绝对不出现青色、青蓝色或碧绿色主光。"
+            "身体朝正前方略偏左站立，双脚稳稳落地但脚下不画地面阴影。"
+            + PIXEL_TAIL
+        ),
+    },
+    "candlepuppet": {
+        "kind": "sprite",
+        "size": 256,
+        "sizes": ["1024x1024"],
+        "transparent": True,
+        "raw": "pixel_raw/candlepuppet.png",
+        "prompt_file": "pixel_prompts/candlepuppet.txt",
+        "prompt": (
+            PIXEL_STYLE
+            + "怪物名称概念「阴烛傀」，一具惨白蜡泪凝成的瘦长傀儡怪物：身体细长关节分明像木偶，头颅是一颗融化的"
+            "白色蜡泪球，脸部裂开一道狰狞细缝透出橙红火光（没有眼睛只有两道暗色细缝），头顶正中央插着一根燃烧的大红烛，"
+            "火苗为明亮暖橙金色；双肩与后背斜插着数根高低错落的白蜡烛，蜡泪顺着肩膀流淌凝固成滴状垂挂；"
+            "胸腔敞开一个菱形裂口，里面燃烧着一颗暖橙色烛火核心，细瘦双手微微张开向两侧垂落，指尖滴落蜡油。"
+            "配色以蜡白、骨白、暖橙、烛火金黄、大红烛朱红与深褐阴影为主，绝对不出现青色或蓝色主光。"
+            "滑稽诡异又危险，正面略侧全身完整，脚下不画地面。"
+            + PIXEL_TAIL
+        ),
+    },
+    "xuanming": {
+        "kind": "boss",
+        "size": 384,
+        "sizes": ["1024x1024"],
+        "transparent": True,
+        "raw": "raw/xuanming_raw.png",
+        "prompt_file": "prompts/xuanming.txt",
+        "prompt": (
+            PAINTED_BOSS_STYLE
+            + "角色：玄冥灯主，执掌永夜灯冢的冥官灯主（人形枭雄而非野兽），与「吞光魇」的巨兽弯角巨口造型截然不同。"
+            "身形高大挺拔而宽袍厚袖，正面略侧、威压沉稳：头戴层叠玄铁灯盏形高冠，冠角挑起几枚细小残破铜铃；"
+            "面容冷峻覆在苍白冥面具下，双目为细长的暖金火线；身穿深墨紫与玄黑色的层叠宽袖冥官长袍，衣缘滚着哑光暗金几何边纹，"
+            "肩后展开两轮墨紫与暗金交织的环形灯焰背光（像背后悬浮的漆黑日轮外沿镶金火）；"
+            "左手在胸前平托一盏倒置的方形黑金古灯，灯内跃动着紫金色火焰与明亮暖金灯芯，右手负于身后握着一柄暗金灯钩长杖斜立身侧。"
+            "配色以玄黑、深紫、墨紫为主，辅以浓郁鎏金与琥珀金火（金色面积明显大于紫色，绝不以青色为主色），冷暖对比威严神秘。"
+            + PAINTED_BOSS_TAIL
+        ),
+    },
+    "bg_stage4": {
+        "kind": "background",
+        "sizes": ["1536x1024", "1024x1024"],
+        "transparent": False,
+        "raw": "raw/bg_stage4_raw.png",
+        "prompt_file": "prompts/bg_stage4.txt",
+        "prompt": (
+            BG_STYLE
+            + "主题「永夜灯冢」关卡战斗场地全景俯视略斜（约 30 度俯视视角的 2D 动作游戏竞技场地面）："
+            "地底古老石窟中央的一座圆形/椭圆形残破青灰色石板广场，石板缝隙有岁月苔痕与细微裂纹，整体纹理平整、低对比、安静，"
+            "方便玩家看清角色、敌方弹幕与脚下预警圈。广场四周外圈环绕层叠的古代石灯冢、半埋的无字石灯龛与残破石柱剪影，"
+            "外圈石龛内只有零星极克制、不刺眼的微弱暖橙色余烬光点，广场中央与内圈约 70% 区域保持干净空旷、细节稀疏，"
+            "绝对没有大火盆、没有强烈光源、没有高对比涂鸦或符阵图案（符阵干扰玩家预警圈）。"
+            "构图重点集中在画面中央横向安全带（垂直方向约 25% 到 75% 之间），上下边缘自然延伸为幽暗石窟岩壁与薄雾，便于裁成 16:9 横幅。"
+            "画面中绝对不能出现任何人物、人影、怪物、动物、船只，也不能出现任何文字、汉字、字母、数字、碑文刻字、印章、Logo、水印、UI、血条或边框。"
+            "No text, no letters, no numbers, no inscriptions, no people, no monsters, no UI, no watermark, no frame."
+        ),
+    },
+}
+
+
+def lookup_secret(name: str) -> str:
+    val = (os.environ.get(name) or "").strip()
+    if val:
+        return val
+    if winreg is not None:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                v, _ = winreg.QueryValueEx(key, name)
+                if isinstance(v, str):
+                    return v.strip()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+    return ""
+
+
+def sanitize(text: str, api_key: str = "") -> str:
+    t = str(text)
+    if api_key:
+        t = t.replace(api_key, "***REDACTED***")
+    return t[:300]
+
+
+def endpoint_host(endpoint: str) -> str:
+    try:
+        return urllib.parse.urlparse(endpoint).netloc or "unknown-host"
+    except Exception:
+        return "unknown-host"
+
+
+def normalize_endpoint(raw_url: str) -> str:
+    """Accept a full generations URL, a `/v1` base URL, `/v1/` or a bare origin.
+
+    DRAWING_API_URL in user config is the base root (`.../v1`); OpenAI-compatible
+    image endpoints live at `<base>/images/generations`.
+    """
+    u = raw_url.strip().rstrip("/")
+    low_path = urllib.parse.urlsplit(u).path.lower()
+    if low_path == "" or low_path == "/v1":
+        return u + "/images/generations" if low_path == "/v1" else u + "/v1/images/generations"
+    return u
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never silently re-POST prompts/credentials to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def http_post_once(endpoint: str, api_key: str, payload: dict, timeout: int = 300):
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": BROWSER_UA,
+        },
+    )
+    try:
+        with _OPENER.open(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", errors="replace"), None
+    except urllib.error.HTTPError as exc:
+        # HTTP error status received from server: deterministic response, not a timeout.
+        raw = exc.read().decode("utf-8", errors="replace")
+        return exc.code, raw, None
+    except Exception as exc:  # timeout / reset / URLError: DO NOT RETRY
+        return 0, "", exc
+
+
+def download_image_once(url: str, timeout: int = 180) -> bytes:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": BROWSER_UA, "Accept": "image/png,image/*,*/*;q=0.8"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def receipt_path(key: str) -> Path:
+    return RECEIPT_DIR / f"content_{key}.json"
+
+
+def write_receipt(key: str, data: dict) -> None:
+    RECEIPT_DIR.mkdir(parents=True, exist_ok=True)
+    data = dict(data)
+    data.setdefault("timestamp_utc", datetime.now(timezone.utc).isoformat())
+    receipt_path(key).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def should_skip(key: str, raw_path: Path, force: bool) -> bool:
+    if force or not raw_path.exists():
+        return False
+    rp = receipt_path(key)
+    if rp.exists():
+        try:
+            r = json.loads(rp.read_text(encoding="utf-8"))
+            if r.get("ok"):
+                return True
+        except Exception:
+            pass
+    # Even without receipt, an existing raw PNG means a prior paid run produced it.
+    return raw_path.stat().st_size > 10_000
+
+
+def generate_one(spec_key: str, spec: dict, endpoint: str, api_key: str, model: str, force: bool, dry_run: bool) -> bool:
+    name = spec["key"]
+    prompt_file = HERE / spec["prompt_file"]
+    raw_path = HERE / spec["raw"]
+    prompt_file.parent.mkdir(parents=True, exist_ok=True)
+    prompt_file.write_text(spec["prompt"], encoding="utf-8")
+
+    if should_skip(spec_key, raw_path, force):
+        print(f"[{name}] raw already exists (skip; use --force to regenerate)")
+        return True
+
+    attempts = []
+    queue = []
+    for sz in spec["sizes"]:
+        if spec["transparent"]:
+            queue.append({"size": sz, "background": "transparent"})
+        else:
+            queue.append({"size": sz, "background": None})
+
+    start_all = time.time()
+    for idx, opts in enumerate(queue):
+        payload = {"model": model, "prompt": spec["prompt"], "n": 1, "size": opts["size"]}
+        if opts["background"]:
+            payload["background"] = opts["background"]
+
+        if dry_run:
+            print(f"[dry-run] {name}: size={opts['size']} bg={opts['background']} model={model} prompt_chars={len(spec['prompt'])}")
+            continue
+
+        t0 = time.time()
+        try:
+            status, text, net_exc = http_post_once(endpoint, api_key, payload)
+        except Exception as exc:  # extra belt-and-suspenders: never retry
+            status, text, net_exc = 0, "", exc
+        elapsed = round(time.time() - t0, 2)
+
+        if net_exc is not None:
+            msg = sanitize(f"{type(net_exc).__name__}: {net_exc}", api_key)
+            print(f"[{name}] NETWORK FAILURE ({msg}); NO retry per safety policy. Stopping.")
+            attempts.append({"size": opts["size"], "network_error": msg, "elapsed_seconds": elapsed})
+            write_receipt(name, {
+                "ok": False, "model": model, "endpoint_host": endpoint_host(endpoint),
+                "error_kind": "network_or_timeout", "error": msg, "attempts": attempts,
+                "note": "未自动重试以防重复扣费；请确认服务商是否已受理后再手动决定。",
+            })
+            sys.exit(2)
+
+        print(f"[{name}] size={opts['size']} bg={opts['background']} -> HTTP {status} in {elapsed}s")
+
+        if status != 200:
+            body_low = text.lower()
+            attempts.append({
+                "size": opts["size"], "background": opts["background"],
+                "http_status": status, "elapsed_seconds": elapsed, "error_excerpt": sanitize(text, api_key),
+            })
+            # Narrow parameter-only fallback on explicit HTTP 400 size rejection for backgrounds.
+            can_fallback = (
+                status == 400
+                and opts["background"] is None
+                and idx + 1 < len(queue)
+                and ("size" in body_low or "1024" in body_low)
+            )
+            if can_fallback:
+                print(f"[{name}] HTTP 400 parameter rejection on size {opts['size']}; trying one explicit size fallback.")
+                continue
+            write_receipt(name, {
+                "ok": False, "model": model, "endpoint_host": endpoint_host(endpoint),
+                "error_kind": f"http_{status}", "http_status": status,
+                "error": sanitize(text, api_key), "attempts": attempts,
+                "note": "非尺寸参数错误不重试（包括超时、5xx、429、内容审核 400 与 transparent 不支持），避免盲目扣费。",
+            })
+            sys.exit(2)
+
+        try:
+            data = json.loads(text)
+            item = data["data"][0]
+            if item.get("b64_json"):
+                b64 = item["b64_json"]
+                if "," in b64 and b64.startswith("data:"):
+                    b64 = b64.split(",", 1)[1]
+                img_bytes = base64.b64decode(b64)
+                source_kind = "b64_json"
+            elif item.get("url"):
+                img_bytes = download_image_once(item["url"])
+                source_kind = "url_host:" + endpoint_host(item["url"])
+            else:
+                raise ValueError("response item has neither b64_json nor url")
+
+            im = Image.open(io.BytesIO(img_bytes))
+            im.load()
+            fmt = im.format
+            sha = hashlib.sha256(img_bytes).hexdigest()
+            raw_path.parent.mkdir(parents=True, exist_ok=True)
+            if fmt != "PNG":
+                im.save(raw_path, format="PNG")
+            else:
+                raw_path.write_bytes(img_bytes)
+
+            alpha_min = im.getchannel("A").getextrema()[0] if "A" in im.getbands() else 255
+            receipt = {
+                "ok": True,
+                "model": model,
+                "endpoint_host": endpoint_host(endpoint),
+                "prompt_file": str(Path("design/art") / spec["prompt_file"]).replace("\\", "/"),
+                "raw_file": str(Path("design/art") / spec["raw"]).replace("\\", "/"),
+                "requested": {k: v for k, v in payload.items() if k != "prompt"},
+                "response_source_kind": source_kind,
+                "response_format": fmt,
+                "width": im.width,
+                "height": im.height,
+                "mode": im.mode,
+                "alpha_min": alpha_min,
+                "bytes": raw_path.stat().st_size,
+                "sha256": sha,
+                "elapsed_seconds": elapsed,
+                "total_elapsed_seconds": round(time.time() - start_all, 2),
+                "attempts": attempts,
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            write_receipt(name, receipt)
+            print(f"[{name}] saved {raw_path.name} {im.size} mode={im.mode} alpha_min={alpha_min} ({elapsed}s)")
+            if spec["transparent"] and alpha_min == 255:
+                print(f"[{name}] WARNING: transparent requested but alpha_min=255 (opaque background!). Inspect before use.")
+                return False
+            return True
+        except SystemExit:
+            raise
+        except Exception as exc:
+            msg = sanitize(f"{type(exc).__name__}: {exc}", api_key)
+            write_receipt(name, {
+                "ok": False, "model": model, "endpoint_host": endpoint_host(endpoint),
+                "error_kind": "decode_or_save_error", "error": msg, "attempts": attempts,
+            })
+            print(f"[{name}] decode/save failed ({msg}); NOT retrying generation.")
+            sys.exit(3)
+
+    if dry_run:
+        return True
+    write_receipt(name, {"ok": False, "model": model, "endpoint_host": endpoint_host(endpoint), "attempts": attempts, "error_kind": "all_param_fallbacks_failed"})
+    print(f"[{name}] all size parameter fallbacks failed; stopped without retrying.")
+    return False
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", default="", help="comma-separated spec keys to run (default: all)")
+    ap.add_argument("--dry-run", action="store_true", help="write prompt files only, make zero network calls")
+    ap.add_argument("--force", action="store_true", help="regenerate even if raw image already exists")
+    ap.add_argument("--list", action="store_true", help="list known spec keys and exit")
+    args = ap.parse_args()
+
+    if args.list:
+        for k, s in SPECS.items():
+            print(f"{k}: kind={s['kind']} sizes={s['sizes']} transparent={s['transparent']}")
+        return 0
+
+    keys = list(SPECS.keys()) if not args.only else [k.strip() for k in args.only.split(",") if k.strip()]
+    for k in keys:
+        if k not in SPECS:
+            print(f"Unknown spec key: {k!r} (known: {', '.join(SPECS)})")
+            return 2
+
+    if args.dry_run:
+        for k in keys:
+            s = dict(SPECS[k])
+            s["key"] = k
+            # Ensure prompt file written in dry-run too.
+            prompt_file = HERE / s["prompt_file"]
+            prompt_file.parent.mkdir(parents=True, exist_ok=True)
+            prompt_file.write_text(s["prompt"], encoding="utf-8")
+            print(f"[dry-run] {k}: prompt={prompt_file.relative_to(HERE)} chars={len(s['prompt'])} sizes={s['sizes']} transparent={s['transparent']}")
+        return 0
+
+    endpoint = lookup_secret("DRAWING_API_URL")
+    api_key = lookup_secret("DRAWING_API_KEY")
+    model = lookup_secret("DRAWING_API_MODEL") or DEFAULT_MODEL
+    if not endpoint or not api_key:
+        print("Missing DRAWING_API_URL or DRAWING_API_KEY in environment / User registry.")
+        return 2
+    if not (endpoint.startswith("https://") or endpoint.startswith("http://")):
+        print("DRAWING_API_URL is not an http(s) URL.")
+        return 2
+    if model not in ALLOWED_MODELS:
+        print(f"DRAWING_API_MODEL={model!r} not in whitelist {sorted(ALLOWED_MODELS)}; refusing to run.")
+        return 2
+
+    endpoint = normalize_endpoint(endpoint)
+    print(f"Using model={model} host={endpoint_host(endpoint)} path={urllib.parse.urlsplit(endpoint).path} targets={keys} (key hidden)")
+    for k in keys:
+        spec = dict(SPECS[k])
+        spec["key"] = k
+        ok = generate_one(k, spec, endpoint, api_key, model, args.force, dry_run=False)
+        if not ok:
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

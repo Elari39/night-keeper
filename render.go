@@ -431,6 +431,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		// a busy nova can never dim the shape or timing of an incoming attack.
 		g.drawHazards(painter)
 		g.drawTelegraphs(painter)
+		g.drawB3Overlays(painter, alpha)
 		g.drawBossPhaseSweep(painter)
 		g.drawQteSpeedLines(painter, alpha)
 		g.drawPopups(painter)
@@ -846,7 +847,11 @@ func (g *nightGame) drawPending(pt *ui.Painter) {
 }
 
 func enemySpriteSize(e *enemy) float64 {
-	return enemySpecFor(e.kind).spriteSize
+	size := enemySpecFor(e.kind).spriteSize
+	if e.elite == eliteFury {
+		size *= 1.15
+	}
+	return size
 }
 
 // ensureEnemySprites lazily binds each enemySpec's sprite slot once per game
@@ -884,6 +889,10 @@ func (a *artSet) bitmapForKind(k enemyKind) *ui.Bitmap {
 		return a.warden
 	case kindPaper, kindPaperlet:
 		return a.paper
+	case kindBellPriest:
+		return a.bellPriest
+	case kindCandlePuppet:
+		return a.candlePuppet
 	default:
 		return a.boss
 	}

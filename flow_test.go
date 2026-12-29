@@ -7,7 +7,7 @@ import (
 )
 
 type composition struct {
-	mist, moth, stone, crow, imp, warden, paper, paperlet, boss int
+	mist, moth, stone, crow, imp, warden, paper, paperlet, bellPriest, candlePuppet, boss int
 }
 
 func countKinds(seq []enemyKind) composition {
@@ -30,6 +30,10 @@ func countKinds(seq []enemyKind) composition {
 			c.paper++
 		case kindPaperlet:
 			c.paperlet++
+		case kindBellPriest:
+			c.bellPriest++
+		case kindCandlePuppet:
+			c.candlePuppet++
 		case kindBoss:
 			c.boss++
 		}
@@ -50,8 +54,8 @@ func TestStageTables(t *testing.T) {
 			{mist: 2, moth: 2, stone: 2, warden: 1, paper: 2},
 		},
 		{
-			{mist: 2, moth: 2, crow: 2, imp: 1},
-			{stone: 2, warden: 1, paper: 2, crow: 1, imp: 1},
+			{mist: 2, moth: 2, crow: 2, candlePuppet: 1},
+			{stone: 2, warden: 1, paper: 1, bellPriest: 1, candlePuppet: 1},
 			{boss: 1},
 		},
 	}

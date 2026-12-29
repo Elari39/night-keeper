@@ -18,15 +18,17 @@ var assetsFS embed.FS
 type artSet struct {
 	bg []*ui.Bitmap // parallel to stageDefs (loaded by stageDef.bg filename)
 
-	heroes [heroCount]*ui.Bitmap
-	mist   *ui.Bitmap
-	moth   *ui.Bitmap
-	stone  *ui.Bitmap
-	boss   *ui.Bitmap
-	crow   *ui.Bitmap
-	imp    *ui.Bitmap
-	warden *ui.Bitmap
-	paper  *ui.Bitmap
+	heroes       [heroCount]*ui.Bitmap
+	mist         *ui.Bitmap
+	moth         *ui.Bitmap
+	stone        *ui.Bitmap
+	boss         *ui.Bitmap
+	crow         *ui.Bitmap
+	imp          *ui.Bitmap
+	warden       *ui.Bitmap
+	paper        *ui.Bitmap
+	bellPriest   *ui.Bitmap
+	candlePuppet *ui.Bitmap
 
 	uiTitleBg      *ui.Bitmap
 	uiCrest        *ui.Bitmap
@@ -76,6 +78,8 @@ func loadArt() (*artSet, error) {
 		{"lanternimp.png", &a.imp},
 		{"shieldwarden.png", &a.warden},
 		{"papereffigy.png", &a.paper},
+		{"bellpriest.png", &a.bellPriest},
+		{"candlepuppet.png", &a.candlePuppet},
 	}
 	for _, item := range names {
 		bm, err := load(item.file)

@@ -943,6 +943,8 @@ func TestNewEnemiesScaleStatsByStage(t *testing.T) {
 		{kindWarden, "shieldwarden", [3]int{140, 161, 182}, [3]int{18, 20, 22}, [3]int{0, 0, 0}},
 		{kindPaper, "paper", [3]int{26, 30, 34}, [3]int{9, 10, 11}, [3]int{0, 0, 0}},
 		{kindPaperlet, "paperlet", [3]int{10, 12, 13}, [3]int{6, 7, 7}, [3]int{0, 0, 0}},
+		{kindBellPriest, "bellpriest", [3]int{64, 74, 83}, [3]int{10, 11, 12}, [3]int{10, 11, 12}},
+		{kindCandlePuppet, "candlepuppet", [3]int{48, 55, 62}, [3]int{12, 13, 14}, [3]int{18, 20, 22}},
 	}
 	for _, tc := range cases {
 		for stage := range 3 {

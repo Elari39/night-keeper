@@ -14,6 +14,9 @@ const (
 	kindWarden
 	kindPaper
 	kindPaperlet
+	// Batch 3B-1 kinds appended before enemyKindCount (0..8 never shift).
+	kindBellPriest
+	kindCandlePuppet
 	enemyKindCount // keep last; appended kinds go above this marker
 )
 
@@ -30,6 +33,8 @@ const (
 	// Appended after existing actions so prior numeric values never shift.
 	actFanWindup
 	actRingWindup
+	actBellChant
+	actIgnite
 )
 
 const (
@@ -73,12 +78,14 @@ type enemy struct {
 	// cooldown is the action/skill cooldown (and mist/paper bump pause).
 	// touchCD is separate for lamp imps so casting never suppresses body
 	// contact and body contact never rewrites spell cooldown.
-	cooldown   float64
-	touchCD    float64
-	stun       float64
-	flash      float64
-	chargeTime float64
-	guardBreak float64
+	cooldown    float64
+	touchCD     float64
+	stun        float64
+	flash       float64
+	chargeTime  float64
+	guardBreak  float64
+	bellShieldT float64 // remaining bell-membrane damage reduction seconds (25%)
+	elite       uint8   // eliteNone / eliteSwift / eliteFury / eliteGlow
 
 	slowT        float64
 	slowDur      float64
@@ -104,6 +111,7 @@ type pendingSpawn struct {
 	kind  enemyKind
 	pos   vec
 	timer float64
+	elite uint8
 }
 
 // moveScale is the enemy's current speed multiplier from the perfect-dodge
@@ -188,17 +196,7 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 }
 
 func (w *world) spawnEnemyNow(kind enemyKind, pos vec) {
-	w.addEnemy(kind, pos)
-	spec := enemySpecFor(kind)
-	if !spec.isBoss {
-		return
-	}
-	w.bossStarted = true
-	w.showBanner(spec.name+" 现身", 2.2)
-	w.shake = max(w.shake, 8)
-	w.events = append(w.events, evBossPhase)
-	w.addShockwave(pos, 170, 0.55, fxViolet)
-	w.addParticles(pos, fxViolet, 18, 220, 5)
+	w.spawnEnemyNowWithElite(kind, pos, eliteNone)
 }
 
 func (w *world) stepSpawns(dt float64) {
@@ -242,7 +240,7 @@ func (w *world) stepSpawns(dt float64) {
 			n++
 			continue
 		}
-		w.spawnEnemyNow(ps.kind, ps.pos)
+		w.spawnEnemyNowWithElite(ps.kind, ps.pos, ps.elite)
 	}
 	clear(w.pending[n:])
 	w.pending = w.pending[:n]
@@ -317,6 +315,9 @@ func (w *world) enemyHoldsGround(e *enemy) bool {
 	if e.stun > 0 {
 		return true
 	}
+	if e.action == actBellChant || e.action == actIgnite {
+		return true
+	}
 	spec := enemySpecFor(e.kind)
 	if spec.holdGround {
 		return e.action == actTelegraph || e.action == actCharge
@@ -340,6 +341,9 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 	}
 	if e.guardBreak > 0 {
 		e.guardBreak = max(0, e.guardBreak-dt)
+	}
+	if e.bellShieldT > 0 {
+		e.bellShieldT = max(0, e.bellShieldT-dt)
 	}
 	if e.slowT > 0 {
 		e.slowT = max(0, e.slowT-dt)
@@ -375,6 +379,10 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 		w.stepWarden(e, dt)
 	case kindPaper, kindPaperlet:
 		w.stepPaper(e, dt)
+	case kindBellPriest:
+		w.stepBellPriest(e, dt)
+	case kindCandlePuppet:
+		w.stepCandlePuppet(e, dt)
 	}
 }
 
@@ -950,6 +958,28 @@ func (w *world) enemyTouch(e *enemy) {
 			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
 			e.knockLeft = 50
 			e.knockTime = 0.18
+		}
+	case kindBellPriest:
+		// Chanting priest focuses on ringing its bell; outside chant it still
+		// deals body contact damage on an independent touchCD.
+		if !overlap || e.stun > 0 || e.touchCD > 0 || e.action == actBellChant {
+			return
+		}
+		if w.hurtPlayer(e.damage, e.pos) {
+			e.touchCD = 1.0
+			e.knockDir = aimAt(p.pos, e.pos, vec{1, 0})
+			e.knockLeft = 30
+			e.knockTime = 0.15
+		}
+	case kindCandlePuppet:
+		// While igniting (actIgnite), ALL damage comes from the drawn blast
+		// circle in w.hazards: stepping outside the circle is guaranteed safe
+		// and hugging the puppet cannot deal phantom touch damage.
+		if !overlap || e.stun > 0 || e.touchCD > 0 || e.action == actIgnite {
+			return
+		}
+		if w.hurtPlayer(e.damage, e.pos) {
+			e.touchCD = 0.9
 		}
 	case kindBoss:
 		if e.action == actPhaseShift {

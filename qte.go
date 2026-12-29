@@ -3,18 +3,62 @@ package main
 import "math"
 
 type hazard struct {
-	pos     vec
-	radius  float64
-	fuse    float64
-	maxFuse float64
-	damage  int
+	pos      vec
+	radius   float64
+	fuse     float64
+	maxFuse  float64
+	damage   int
+	sourceID int // 0 = unlinked ground rune; >0 = linked enemy id (e.g. 阴烛傀引燃)
 }
 
 func (w *world) spawnHazard(pos vec, radius, fuse float64, damage int) {
+	w.spawnHazardFrom(pos, radius, fuse, damage, 0)
+}
+
+func (w *world) spawnHazardFrom(pos vec, radius, fuse float64, damage int, sourceID int) {
 	w.hazards = append(w.hazards, hazard{
-		pos: pos, radius: radius, fuse: fuse, maxFuse: fuse, damage: damage,
+		pos: pos, radius: radius, fuse: fuse, maxFuse: fuse, damage: damage, sourceID: sourceID,
 	})
 	w.addShockwave(pos, radius, fuse, fxViolet)
+}
+
+// Hazard sourceID encoding: hazard.sourceID == 0 means UNLINKED ground rune;
+// a hazard linked to enemy id E stores sourceID == E+1. Enemy IDs legitimately
+// start at 0, so storing raw E would collide enemy 0 with the unlinked sentinel
+// (which previously made an enemy-0 puppet's ignition uncancellable).
+
+// cancelHazardsFromEnemy removes un-exploded hazards linked to enemyID so
+// interrupting a telegraph never leaves phantom explosions or QTE cues.
+func (w *world) cancelHazardsFromEnemy(enemyID int) {
+	if enemyID < 0 || len(w.hazards) == 0 {
+		return
+	}
+	want := enemyID + 1
+	n := 0
+	for i := range w.hazards {
+		if w.hazards[i].sourceID == want {
+			continue
+		}
+		w.hazards[n] = w.hazards[i]
+		n++
+	}
+	clear(w.hazards[n:])
+	w.hazards = w.hazards[:n]
+}
+
+// shortenHazardsFromEnemy clamps remaining fuse of hazards linked to enemyID
+// (used by 阴烛傀 dying mid-ignite for its single short martyrdom blast).
+func (w *world) shortenHazardsFromEnemy(enemyID int, fuse float64) {
+	if enemyID < 0 {
+		return
+	}
+	want := enemyID + 1
+	for i := range w.hazards {
+		if w.hazards[i].sourceID == want {
+			w.hazards[i].fuse = min(w.hazards[i].fuse, fuse)
+			w.hazards[i].maxFuse = min(w.hazards[i].maxFuse, fuse)
+		}
+	}
 }
 
 func (w *world) stepHazards(dt float64) {

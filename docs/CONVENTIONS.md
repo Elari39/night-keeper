@@ -29,7 +29,7 @@
 - 导出标识符写 Go doc 注释；包级说明集中在 `doc.go`。
 - 逻辑与表现分离：`world` 及以下不依赖 Mygo 输入或绘制；`nightGame` / `ui_*.go` 负责适配。存档逻辑 `profile.go` 保持纯逻辑、可单测，不引用 Mygo。
 - 状态与数据流：`world.state` 只表示局内状态；横切覆层（如灯录）用 `nightGame` 字段表示，不伪造 `world` 状态。
-- 数值集中在 `loadout.go`（英雄/灯器/灯印）、`stages.go`（关卡波次）与 `enemies.go`（敌人基础数值、`stageScaling` 关卡缩放、AI 与预警共用的 `stoneWindup` 等蓄力时长常量），不要在绘制代码里写死平衡数值或重复定义蓄力时长常量。
+- 数值集中在 `loadout.go`（英雄/灯器/灯印与分级曲线）、`specs.go`（敌人 `enemySpec` 基础数值与打断/格挡规则表）、`stages.go`（关卡波次）与 `enemies.go` / `enemies_b3.go`（AI 与 `stageScaling` 关卡缩放、AI 与预警共用的 `stoneWindup` 等蓄力时长常量），不要在绘制代码里写死平衡数值或重复定义蓄力时长常量。机制灯印与动态英雄被动集中在 `rune_mech.go`，选印权重/保底/重骰集中在 `draft.go`（新代码遵循纯逻辑不 import Mygo）。
 - 界面文案使用简体中文；可点击区域的矩形统一登记在 `ui_layout.go` 的常量中，绘制与命中都引用同一常量，并由测试校验不重叠、不越界。
 - 所有渲染使用 1280×720 逻辑坐标，经 Mygo 视图变换缩放；不要在绘制代码中读取窗口像素尺寸。
 
@@ -50,7 +50,7 @@
 
 ## 资源流水线
 
-- 精灵：`py -3 design/art/process_pixel.py`（读 `design/art/pixel_raw/`，写 `assets/px/`）。
+- 精灵：`py -3 design/art/process_pixel.py`（读 `design/art/pixel_raw/`，预乘 `RGBa` LANCZOS 写 `assets/px/`；有 `main` guard 与 `--only` 定点参数，日常新增只跑 `--only <新源名>` 不重写旧立绘）。新内容 AI 生图：`py -3 design/art/gen_content_art.py --only ...`（读 `DRAWING_API_URL` / `DRAWING_API_KEY` / `DRAWING_API_MODEL`，支持 `/v1` 根路径规范化，**零网络超时/5xx 自动重试**、默认跳过已有原图防重扣，绝不打印或写入 key；联络表目检确认后才写 `assets/px`）。
 - 旧素材：`py -3 design/art/process_art.py`（读 `design/art/raw/`，写 `design/art/legacy/`）。
 - UI 素材：`py -3 design/art/gen_ui_art.py`（需外部服务与 API key，只读环境变量）→ `py -3 design/art/process_ui.py`（写 `assets/ui/` 与 `design/art/preview/ui_preview_sheet.png`）。
 - 字体子集：按 `assets/fonts/README.md` 安装临时 fontTools 后运行 `py -3 design/art/build_fonts.py`。

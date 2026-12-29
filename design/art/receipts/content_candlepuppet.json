@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/candlepuppet.txt",
+  "raw_file": "design/art/pixel_raw/candlepuppet.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 659548,
+  "sha256": "869b175a11d18aebe9b13035a534d0c0ffbbb25195e2de1a69c568c5fd17a44f",
+  "elapsed_seconds": 20.05,
+  "total_elapsed_seconds": 20.08,
+  "attempts": [],
+  "timestamp_utc": "2026-12-29T04:43:15.092100+00:00"
+}

@@ -25,13 +25,16 @@ func TestEnemySpecMatchesPreRefactorStats(t *testing.T) {
 		kindPaper:    {26, 9, 0, 0, 19, 145, 0, 0, 0.6, 98, fxGold, false},
 		kindPaperlet: {10, 6, 0, 0, 12, 160, 0, 0, 0.6, 58, fxGold, false},
 	}
-	if len(gold) != int(enemyKindCount) {
-		t.Fatalf("golden table has %d kinds, want %d", len(gold), enemyKindCount)
+	// Golden baseline covers only the 9 pre-refactor kinds (IDs 0..kindPaperlet);
+	// later appended kinds have their own dedicated spec tests.
+	legacyKindCount := int(kindPaperlet) + 1
+	if len(gold) != legacyKindCount {
+		t.Fatalf("golden table has %d kinds, want legacy %d", len(gold), legacyKindCount)
 	}
 	for stage := 0; stage < 3; stage++ {
 		w := newWorld(uint64(500 + stage))
 		w.stage = stage
-		for kind := enemyKind(0); kind < enemyKindCount; kind++ {
+		for kind := enemyKind(0); kind < enemyKind(legacyKindCount); kind++ {
 			g := gold[kind]
 			spec := enemySpecFor(kind)
 			if spec.name == "" || spec.spriteSize != g.spriteSize || spec.killFX != g.killFX || spec.isBoss != g.isBoss {

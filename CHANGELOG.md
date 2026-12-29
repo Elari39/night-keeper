@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Added（批次 3B-1：新妖物、矢量精英与 AI 立绘管线）
+
+- **鸣铃祭司与阴烛傀**：`enemyKind` 在 `kindPaperlet` 后尾追加 `kindBellPriest`(9)、`kindCandlePuppet`(10)，`enemyAction` 尾追加 `actBellChant`、`actIgnite`（旧枚举值不变），数值与打断/可精英属性全部登记在 `specs.go`（补齐全部 11 种 `desc` 图鉴说明），AI 在 `enemies_b3.go`。第 3 关前两阵加入新妖编队（第 1、2 关波次保持不动以维持前期曲线）。
+  - 祭司：0.95s 咏唱预警画古铜金范围圈与连线，`completeBellChant` 给周围 240 非 Boss 队友上 4.5s、25% 减伤铃膜（自身与 Boss 不吃）并发 3 枚慢弹；重击打断取消咏唱（1.6s 冷却）；`破影` 的 `bypassGuard` 可穿铃膜。
+  - 阴烛傀：复用 `hazard` 系统生成 `sourceID = e.id + 1` 的真实引爆危险区（半径 105、引信 0.85s），`drawB3Overlays` 直接从 `w.hazards` 绘制真实爆炸半径圈——因此即使阴烛傀引燃中被杀移除出敌列表，0.28s 短殉爆预警圈依然完整显示到爆炸为止，QTE `qteThreatTime` 自动按 `h.fuse` 精确预测；重击打断通过 `cancelHazardsFromEnemy` 清掉关联危险区；引燃期间 `enemyTouch` 不造成伤害，引燃结束时给 0.6s `touchCD` 防止爆炸与碰撞同帧叠加。
+  - **关键 bug 预防（测试抓获并锁定）**：敌人 `id` 从 0 开始，危险区关联 ID 采用 `enemyID + 1` 存储（`0` 恒为无关联哨兵），避免 `id == 0` 的阴烛傀被打断后清不掉炸弹；有 `enemyID == 0` 强制回归测试。同时把 3A 余凝末尾对 `e.id` 的读取改为 `killEnemyWithOptions` 顶部的局部快照（纸傀分裂 append `w.enemies` 后的指针安全加固）。
+- **矢量精英与掉落**：迅捷/巨力/辉灯 3 种精英通过 `waveElites` 表经 `w.pending` 法阵额外出生（不改 `w.spawnQueue`），属性在 `addEliteEnemy` 内对当前切片指针烘焙；所有精英死亡掉「灯露」（磁吸回血 12，满血转化 +3 灯能，池上限 12），辉灯额外掉重骰符（单局上限 `maxRerollDropsPerRun = 2`，接入 3A 的 `rerollTokens` 跨关保留并在免费重骰用尽后消费）。金边外环 + 头顶「迅/巨/辉」汉字徽记保证色觉友好。
+- **AI 立绘与管线安全**：新增 `design/art/gen_content_art.py`（环境变量/Windows User 注册表读 `DRAWING_API_URL/KEY/MODEL`，自动把 `/v1` 根路径规范化为 `/v1/images/generations`、禁止 `urllib` 自动跟随重定向重发 POST 体；**超时/断连/5xx/429 零自动重试**、默认跳过已有原图防重扣、回执只记 `endpoint_host` 与请求参数）。`process_pixel.py` 加 `main` guard、`--only` 定点参数、预乘 `RGBa` LANCZOS（预乘消除半透明边缘黑/白边）。两张新立绘一次生成成功（1254×1254 RGBA `alpha_min=0`），目检深色/浅灰底无杂边、主色避开 QTE 青、缩略图剪影清晰，输出 256×256 RGBA 至 `assets/px/bellpriest.png`、`candlepuppet.png`；凭证字节扫描确认 0 泄漏。新增 `battle_b3_newfoes` 快照并目检；全量测试、`-short -race`、字体 `--check`（0 缺失）全绿，Bot 12/12 通关。
+
 ### Added（批次 3A：局内构筑流派深化）
 
 - **Lv.3 显式分级曲线**：`maxUpgradeLevel` 2→3，`computeStatsFor` 用 `[4]float64` 显式曲线表替代 `math.Pow`（如锋刃 1/1.25/1.45/1.62、疾式 1/0.85/0.74/0.65），`upgradePreview` 继续由同一纯函数派生前后差值。「灯印满盈」成就阈值与 `maxUpgradeLevel` 解耦固定为 `runeMasterLevel = 2`（文案仍为「升至 2 级」，持久化 `MaxedRune` 只增不减）。

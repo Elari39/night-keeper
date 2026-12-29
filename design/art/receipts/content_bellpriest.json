@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/bellpriest.txt",
+  "raw_file": "design/art/pixel_raw/bellpriest.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 797358,
+  "sha256": "64dde8d42efb7d6af23d9f3efee2ffda5654d3bd3a1b10929f811a159fa9f91e",
+  "elapsed_seconds": 24.55,
+  "total_elapsed_seconds": 24.66,
+  "attempts": [],
+  "timestamp_utc": "2026-12-29T04:42:55.005456+00:00"
+}

@@ -43,8 +43,8 @@ var stageDefs = []stageDef{
 		label: "第三关", name: "星陨灯台", bg: "bg_stage3.png",
 		tagline: "蚀月临空，魇物吞光。斩断这最后一夜。",
 		waves: []waveDef{
-			{groups: []spawnGroup{{kindMist, 2}, {kindMoth, 2}, {kindCrow, 2}, {kindImp, 1}}},
-			{groups: []spawnGroup{{kindStone, 2}, {kindWarden, 1}, {kindPaper, 2}, {kindCrow, 1}, {kindImp, 1}}},
+			{groups: []spawnGroup{{kindMist, 2}, {kindMoth, 2}, {kindCrow, 2}, {kindCandlePuppet, 1}}},
+			{groups: []spawnGroup{{kindStone, 2}, {kindWarden, 1}, {kindPaper, 1}, {kindBellPriest, 1}, {kindCandlePuppet, 1}}},
 			{boss: true, groups: []spawnGroup{{kindBoss, 1}}},
 		},
 	},

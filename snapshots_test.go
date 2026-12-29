@@ -729,6 +729,52 @@ func TestRenderSnapshots(t *testing.T) {
 	g.ui.settle(g.w)
 	saveGameFrame(t, g, "battle_mech_zones.png")
 
+	// Batch 3B-1 review snapshot: priest chant links + bell shields, candle
+	// puppet ignition blast circle, elite vector emblems and lamp-dew drops.
+	g = newNightGame(art, false, 43)
+	w = g.w
+	w.NewRun()
+	w.loadout.hero = heroBailu
+	w.loadout.weapon = weaponBow
+	w.stage = 2
+	w.wave = 1
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.waveBreak = 1e9
+	w.showBanner("灯冢来使 · 铃音与烛火", 1.6)
+	w.bannerTime = 1.4
+	w.player.pos = vec{640, 450}
+	w.player.prev = w.player.pos
+	w.player.hp, w.player.maxHP = 102, 120
+	w.player.energy = 72
+
+	priestID := w.addEnemy(kindBellPriest, vec{500, 350})
+	priestE := enemyByID(w, priestID)
+	priestE.action = actBellChant
+	priestE.actionTimer = 0.58
+	priestE.targetPos = priestE.pos
+
+	s1 := w.addEnemy(kindStone, vec{640, 300})
+	s2 := w.addEnemy(kindStone, vec{340, 390})
+	w.addEnemy(kindBellPriest, vec{360, 330})
+	mustSetBellShield(w, s1, 3.8)
+	mustSetBellShield(w, s2, 4.1)
+
+	pupID := w.addEnemy(kindCandlePuppet, vec{840, 430})
+	w.spawnHazardFrom(vec{840, 430}, candleBlastRadius, 0.52, 18, pupID+1)
+	pupE := enemyByID(w, pupID)
+	pupE.action = actIgnite
+	pupE.actionTimer = 0.52
+
+	w.addEliteEnemy(kindWarden, vec{930, 330}, eliteFury)
+	w.addEliteEnemy(kindCrow, vec{260, 480}, eliteSwift)
+	w.addEliteEnemy(kindMist, vec{960, 520}, eliteGlow)
+	w.spawnLampDew(vec{540, 520})
+	w.spawnLampDew(vec{580, 540})
+
+	g.ui.settle(g.w)
+	saveGameFrame(t, g, "battle_b3_newfoes.png")
+
 	// Batch 1B telegraph previews: locked-direction boss fan windup and the
 	// fixed-ray phase-two ring windup, rendered from production draw code.
 	g = newNightGame(art, false, 42)
@@ -849,4 +895,10 @@ func TestRenderSnapshots(t *testing.T) {
 	g.ui.settle(g.w)
 	g.steps = 80
 	saveGameFrame(t, g, "setup_rune_grid.png")
+}
+
+func mustSetBellShield(w *world, id int, dur float64) {
+	if e := enemyByID(w, id); e != nil {
+		e.bellShieldT = dur
+	}
 }

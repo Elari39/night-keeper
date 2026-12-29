@@ -2,7 +2,7 @@
 
 ## 生产概况
 
-- 工作目录：仓库根目录（除特别注明外，本文路径均相对仓库根目录）。本文记录**第一轮**基础美术（三张底图与四个旧立绘）；第二轮新增的四位守夜少女与四类妖物见文末「第二轮」章节。当前游戏运行时只嵌入 `assets/px/` 中的 15 个文件；`design/art/legacy/` 保留为第一轮来源档案，不再进入构建产物。
+- 工作目录：仓库根目录（除特别注明外，本文路径均相对仓库根目录）。本文记录**第一轮**基础美术（三张底图与四个旧立绘）；第二轮新增的四位守夜少女与四类妖物见文末「第二轮」章节。当前游戏运行时 `assets/px/` 中现有 17 个 PNG 文件（含批次 3B-1 新增的鸣铃祭司、阴烛傀）；`design/art/legacy/` 保留为第一轮来源档案，不再进入构建产物。
 - 生成工具：`img-gen` Skill（`scripts/img_gen.py`），全部 8 张成图使用默认 `generate` 路由 `l0veyou / gpt-image-2-6-full`；未使用任何 `edit` 请求；未读取或输出 `config.json` 的密钥。
 - 统一画风：东方志怪绘本方向，夜色为深靛蓝、墨青、青绿与紫黑，边缘琥珀暖灯/旧金与青色冷光对照；水彩晕染叠加厚涂、清晰轮廓。底图偏写实风景，立绘为略 Q 版、轮廓清楚的 RGBA 精灵。
 - 提示词：8 个 UTF-8 文件在 `design/art/prompts/<name>.txt`；全部明确禁止文字、字母、数字、Logo、UI、水印、边框/画框，立绘额外明确 `isolated on transparent background, real alpha channel, no background, no shadow, no checkerboard`。
@@ -156,9 +156,25 @@
 
 - 来源：`C:\Windows\Fonts\NotoSansSC-VF.ttf` 与 `NotoSerifSC-VF.ttf`（思源黑体 / 思源宋体可变字体，© Adobe，SIL Open Font License 1.1）。
 - 构建脚本：`design/art/build_fonts.py`（依赖 `fontTools`，建议临时目录安装后通过 `PYTHONPATH` 引入运行）。使用 `fontTools.subset` 子集化但**不做 instancer 实例化**，保留 `fvar` 的 `wght` 可变字重轴（Mygo 注册后由 DirectWrite `IDWriteFontFace5` 按 `Span.Weight` 精确实例化 400–800 字重）。
-- 字符集：项目根目录全部 `*.go` 非控制字符（零漏字自检通过）+ ASCII + Latin-1 符号/常用标点/箭头/几何符号 + CJK 与全角标点 + GB2312 一级常用汉字 3755 字（约 4728 个候选码点）。
+- 字符集：项目根目录全部 `*.go` 非控制字符（`build_fonts.py --check` 零漏字自检通过）+ ASCII + Latin-1 符号/常用标点/箭头/几何符号 + CJK 与全角标点 + **全量 GB2312 一、二级汉字 6,763 字（0xB0..0xF8 区段）**（2026-12-29 因「枭」字豆腐块修复扩展自一级字，同时覆盖未来配置表与文案用字）。
 - 输出：
-  - `assets/fonts/nk-sans.ttf`（约 1.98 MB，注册族名 `NK Sans`）
-  - `assets/fonts/nk-serif.ttf`（约 2.71 MB，注册族名 `NK Serif`）
+  - `assets/fonts/nk-sans.ttf`（约 3.55 MiB / 3,727,292 字节，注册族名 `NK Sans`，保留 `wght` 轴）
+  - `assets/fonts/nk-serif.ttf`（约 4.95 MiB / 5,186,324 字节，注册族名 `NK Serif`，保留 `wght` 轴）
   - `assets/fonts/OFL.txt`（从源字体 name 表提取的版权与 OFL 声明）与 `assets/fonts/README.md`
-- 回退策略：`ui_fonts.go` 在 `init()` 中通过 `sync.Once` 注册内嵌字体；若文件缺失或注册失败，自动回退系统字体 `Microsoft YaHei`（正文）与 `SimSun`（标题），保证游戏始终可启动且中文不缺字。
+- 回退策略：`ui_fonts.go` 在 `init()` 中通过 `sync.Once` 注册内嵌字体；若文件缺失或注册失败，自动回退系统字体（按 `runtime.GOOS` 选择 Windows `Microsoft YaHei`/`SimSun` 或 macOS/Linux 对应字体），保证游戏始终可启动且中文不缺字。
+
+---
+
+## 第四轮：批次 3B-1 新妖立绘（鸣铃祭司、阴烛傀）
+
+- 生成脚本：`design/art/gen_content_art.py`（OpenAI 兼容 `/images/generations` POST；`DRAWING_API_URL` 允许为 `/v1` 根路径，脚本自动规范化为 `/v1/images/generations`；`urllib` 禁止自动跟随重定向以防重发 POST）。
+- 模型与计费安全：模型 `gpt-image-2.6-flare`（`DRAWING_API_MODEL` 读取并白名单校验 `gpt-image-2.6-flare` / `gpt-image-2.6-sunburst`）。**超时、连接重置、5xx、429 零自动重试**；非尺寸参数的 HTTP 400 不重试；默认跳过已有原图（需显式 `--force` 才重生成）。Key 与完整 URL 不写入脚本、提示词、回执或日志；已对变更文件做真实 key 字节扫描确认 0 泄漏。
+- 请求参数：`size: "1024x1024"`, `n: 1`, `background: "transparent"`（均 HTTP 200 一次成功，无重试无降级）。首次脚本以 `/v1` 根路径直连时收到 HTTP 307（1.44s 纯跳转未进入生图），按零重试纪律退出，修正端点规范化后正式生成。
+- 后处理：`design/art/process_pixel.py --only bellpriest,candlepuppet`（`main` guard、`--only` 不重写旧立绘；alpha `<18` 清零 → alpha bbox 裁切 → ≥6% 边距正方形居中 → **预乘 `RGBa` LANCZOS** 缩放至 `256×256` → 转回 `RGBA` 并清 `alpha<12` 噪点、`alpha>242` 拉满）。
+
+| 资产 | 提示词 / 原图 / 回执 | 原图尺寸与 alpha | 生成耗时 / sha256 前 16 | 运行时文件与最终 alpha | 目检结论 |
+|---|---|---|---|---|---|
+| 鸣铃祭司 | `pixel_prompts/bellpriest.txt` / `pixel_raw/bellpriest.png` / `receipts/content_bellpriest.json` | 1254×1254 RGBA，`alpha_min=0` | 24.55s / `64dde8d42efb7d6a` | `assets/px/bellpriest.png`（256×256 RGBA，全透明像素 72.25%） | 通过：铜铃僧帽、暗铜面罩红眼、高举大铜铃与金色声波环、红褐袈裟与破蓑衣，剪影与旧妖完全不同，无青色主光，无文字，深色/浅灰底无黑白杂边，48px 缩略图铜铃仍醒目 |
+| 阴烛傀 | `pixel_prompts/candlepuppet.txt` / `pixel_raw/candlepuppet.png` / `receipts/content_candlepuppet.json` | 1254×1254 RGBA，`alpha_min=0` | 20.05s / `869b175a11d18aeb` | `assets/px/candlepuppet.png`（256×256 RGBA，全透明像素 85.61%） | 通过：蜡泪傀儡关节四肢、肩背白蜡烛群、头顶大红烛与橙金火苗、胸腔橙红烛火核心，蜡白+朱红+暖橙配色避开 QTE 青，无文字，边缘干净，48px 缩略图烛冠与尖瘦轮廓清晰 |
+
+- 联络表检查图：`design/art/preview/process_only_sheet.png`（每图左半深靛 `#101628`、右半中灰 `#8C919C` 背景对照，底部附 48px 缩略预览）。目检确认后写入 `assets/px/`，既有立绘二进制零改动。
