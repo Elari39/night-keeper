@@ -106,6 +106,16 @@ const (
 	targetChallengeStart
 	targetStageRoute
 	targetEncounter
+	// Batch 4 training ground, boss rush, combat sheet and run-loadout reuse.
+	targetTitleTraining
+	targetTitleBossRush
+	targetPracticeClose
+	targetPracticeMode
+	targetPracticeEnemy
+	targetPracticeStart
+	targetCombatStatsOpen
+	targetCombatStatsClose
+	targetRunReuse
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

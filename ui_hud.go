@@ -62,6 +62,12 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	center := boxRect{x: 460, y: 14, w: 360, h: 86}
 	drawPanel(pt, center, 18, panelGlass, cGold, 0)
 	stageText := st.label + " · " + st.name
+	if w.arcadeMode == arcadeTraining {
+		stageText = "训练场 · " + enemySpecFor(w.trainingEnemy).name
+	} else if w.arcadeMode == arcadeBossRush {
+		idx := max(0, min(len(bossRushKinds)-1, w.bossRushIndex))
+		stageText = fmt.Sprintf("Boss 连战 · %d/%d · %s", idx+1, len(bossRushKinds), enemySpecFor(bossRushKinds[idx]).name)
+	}
 	if w.route != routeNone {
 		stageText += " · " + routeName(w.route)
 	}

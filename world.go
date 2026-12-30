@@ -175,6 +175,17 @@ const (
 	stateDefeat
 )
 
+// arcadeMode identifies session-only practice activities. These modes reuse
+// the deterministic battle simulation, but never enter the normal run ledger
+// or award persistent rewards.
+type arcadeMode uint8
+
+const (
+	arcadeNone arcadeMode = iota
+	arcadeTraining
+	arcadeBossRush
+)
+
 type soundEvent int
 
 const (
@@ -369,7 +380,14 @@ type world struct {
 	lastSlowDur     float64
 	lastSlowAmount  float64
 	stageSummaries  []stageSummary
-	events          []soundEvent
+
+	// Session-only activities. They deliberately stay outside runMode so old
+	// profile validation and challenge records remain unchanged.
+	arcadeMode     arcadeMode
+	trainingEnemy  enemyKind
+	trainingRounds int
+	bossRushIndex  int
+	events         []soundEvent
 
 	particles  []particle
 	popups     []popup
@@ -519,6 +537,8 @@ func (w *world) resetRun() {
 	w.lastSlowDur = 0
 	w.lastSlowAmount = 0
 	w.stageSummaries = nil
+	w.trainingRounds = 0
+	w.bossRushIndex = 0
 	w.paused = false
 	w.draftCtx = draftContextNone
 	w.draftFocus = draftFocusTag(w.loadout.skills)
@@ -609,6 +629,7 @@ func (w *world) NewRun() {
 	if !w.loadout.valid() {
 		w.loadout = defaultLoadout()
 	}
+	w.arcadeMode = arcadeNone
 	w.resetRun()
 	w.grantStartingRunes()
 	w.state = stateIntro
@@ -625,11 +646,13 @@ func (w *world) StartRun() bool {
 }
 
 func (w *world) ReturnToSetup() {
+	w.arcadeMode = arcadeNone
 	w.resetRun()
 	w.state = stateSetup
 }
 
 func (w *world) ToTitle() {
+	w.arcadeMode = arcadeNone
 	w.resetRun()
 	w.state = stateTitle
 }
@@ -708,6 +731,16 @@ func (w *world) RetryStage() {
 	w.stageQtes = 0
 	w.stageHits = 0
 	w.state = stateBattle
+	if w.arcadeMode == arcadeTraining {
+		w.startTrainingTarget()
+		w.showBanner("训练靶 · "+enemySpecFor(w.trainingEnemy).name, 1.8)
+		return
+	}
+	if w.arcadeMode == arcadeBossRush {
+		w.startBossRushRound()
+		w.showBanner("重新点灯 · "+fmtBossRushBanner(w.bossRushIndex, bossRushKinds[w.bossRushIndex]), 1.8)
+		return
+	}
 	w.startWave(0)
 	w.showBanner("重新点灯 · "+waveLabel(stageDefs[w.stage].waves[0], 0), 1.8)
 }
@@ -943,6 +976,9 @@ func (w *world) Step(in stepInput) bool {
 		}
 	}
 	if w.bossDefeated {
+		if w.arcadeMode != arcadeNone {
+			return w.finishArcadeRound()
+		}
 		w.finishStage()
 		return false
 	}
@@ -953,6 +989,9 @@ func (w *world) Step(in stepInput) bool {
 		return false
 	}
 	if w.bossDefeated {
+		if w.arcadeMode != arcadeNone {
+			return w.finishArcadeRound()
+		}
 		w.finishStage()
 		return false
 	}
@@ -982,6 +1021,9 @@ func (w *world) Step(in stepInput) bool {
 	w.stepMech(dt)
 	w.flushPendingShots()
 	if w.bossDefeated {
+		if w.arcadeMode != arcadeNone {
+			return w.finishArcadeRound()
+		}
 		w.finishStage()
 		return false
 	}
@@ -1014,6 +1056,13 @@ func (w *world) progress() {
 		return
 	}
 	if !w.noEnemiesLeft() {
+		return
+	}
+	if w.arcadeMode == arcadeTraining {
+		w.trainingRounds++
+		w.clearBattlefield()
+		w.prepareStage(true)
+		w.startTrainingTarget()
 		return
 	}
 	if w.wave+1 < w.waveCount() {

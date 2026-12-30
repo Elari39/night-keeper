@@ -195,8 +195,10 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 	}
 	psHover, psPressed := g.ui.hoverOf(uiTarget{kind: targetSettingsOpen})
 	drawSecondaryButton(pt, pauseSettingsRect(), "设置", "O", psHover, psPressed, 0, cGold)
+	csHover, csPressed := g.ui.hoverOf(uiTarget{kind: targetCombatStatsOpen})
+	drawSecondaryButton(pt, pauseCombatStatsRect(), "战斗属性", "I", csHover, csPressed, 0, uiSpirit)
 
-	label(pt, 640, 548, ui.Span{Text: "↑/↓ 或 W/S 选择 · Enter 执行当前项", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
+	label(pt, 640, 548, ui.Span{Text: "↑/↓ 或 W/S 选择 · Enter 执行当前项 · I 查看战斗属性", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
 	bottomHint := "Esc/P 继续 · M 静音 · F 减闪 · L 灯录 · O 设置"
 	bottomColor := uiPaperFade
 	if hint := g.saveWarningHint(); hint != "" {
@@ -455,9 +457,20 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 		drawPanel(pt, panel, 26, panelAlert, uiDanger, 0)
 		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, uiDanger.Alpha(0.36), 13)
 		cx := float32(640)
-		drawChapterMark(pt, cx, 76, "灯 火 熄 灭", 15, uiDanger)
+		chapter := "灯 火 熄 灭"
+		if w.arcadeMode == arcadeTraining {
+			chapter = "训 练 暂 止"
+		} else if w.arcadeMode == arcadeBossRush {
+			chapter = "连 战 暂 止"
+		}
+		drawChapterMark(pt, cx, 76, chapter, 15, uiDanger)
 		labelShadow(pt, cx, 102, ui.Span{Text: "夜行暂止", Size: 50, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif})
 		location := fmt.Sprintf("止步于 %s  ·  %s", st.label, st.name)
+		if w.arcadeMode == arcadeTraining {
+			location = "训练靶：" + enemySpecFor(w.trainingEnemy).name + "  ·  练习不会记录战绩"
+		} else if w.arcadeMode == arcadeBossRush {
+			location = fmt.Sprintf("Boss 连战第 %d / %d 轮  ·  练习不会记录战绩", w.bossRushIndex+1, len(bossRushKinds))
+		}
 		if w.route != routeNone {
 			location += "  ·  " + routeName(w.route)
 		}
@@ -523,9 +536,17 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		}
 		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.50), 13)
 		cx := float32(640)
-		drawChapterMark(pt, cx, 210, "四 关 尽 破", 14, cGold)
-		labelShadow(pt, cx, 230, ui.Span{Text: "魇散灯明", Size: 44, Weight: 800, Color: cGold, LetterSpacing: 6, Font: fontSerif})
-		label(pt, cx, 292, ui.Span{Text: "玄冥灯主已伏诛，灯冢重明，长夜重新有了灯火。", Size: 16, Weight: 500, Color: uiPaper, Font: fontSans})
+		chapter := "四 关 尽 破"
+		title := "魇散灯明"
+		desc := "玄冥灯主已伏诛，灯冢重明，长夜重新有了灯火。"
+		if w.arcadeMode == arcadeBossRush {
+			chapter = "双 首 伏 诛"
+			title = "连战告捷"
+			desc = "两位首领接连倒下，训练场记录了这一轮完整的战斗表现。"
+		}
+		drawChapterMark(pt, cx, 210, chapter, 14, cGold)
+		labelShadow(pt, cx, 230, ui.Span{Text: title, Size: 44, Weight: 800, Color: cGold, LetterSpacing: 6, Font: fontSerif})
+		label(pt, cx, 292, ui.Span{Text: desc, Size: 16, Weight: 500, Color: uiPaper, Font: fontSans})
 		seg(pt, 250, 322, 1030, 322, 1, ui.RGBA(203, 213, 232, 0.16))
 
 		const tileW, tileH, gap = 184.0, 76.0, 14.0

@@ -41,6 +41,8 @@ func pagedBounds(total, page, perPage int) (int, int) {
 }
 
 func (g *nightGame) openRecords(fromPause bool) {
+	g.practiceOpen = false
+	g.combatStatsOpen = false
 	g.runeGridOpen = false
 	g.talentsOpen = false
 	g.settingsOpen = false
@@ -116,6 +118,20 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		if w.state == stateTitle && !g.recordsOpen {
 			g.openRecords(false)
 		}
+	case targetTitleTraining:
+		if w.state == stateTitle && !g.practiceOpen {
+			g.openPractice(arcadeTraining)
+		}
+	case targetTitleBossRush:
+		if w.state == stateTitle && !g.practiceOpen {
+			g.openPractice(arcadeBossRush)
+		}
+	case targetPracticeClose, targetPracticeMode, targetPracticeEnemy, targetPracticeStart:
+		g.handlePracticeTarget(t)
+	case targetCombatStatsOpen:
+		g.openCombatStats()
+	case targetCombatStatsClose:
+		g.closeCombatStats()
 	case targetRecordsClose:
 		if g.recordsOpen {
 			g.closeRecords()
@@ -137,6 +153,8 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 			g.selectRunIndex(int(t.index))
 			g.snd.uiClick(g.muted)
 		}
+	case targetRunReuse:
+		g.reuseSelectedRunLoadout()
 	case targetCodexCat:
 		if g.recordsOpen && g.recordsTab == recordsTabCodex {
 			g.setCodexCategory(int(t.index))

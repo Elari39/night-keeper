@@ -104,6 +104,12 @@ type nightGame struct {
 	codexSel              int
 	runDefeats            int // real stateDefeat entries in the current run
 	lastSaveRetryStep     float64
+
+	// Batch 4 practice / boss-rush modal and pause-time combat sheet.
+	practiceOpen    bool
+	practiceMode    arcadeMode
+	practiceEnemy   enemyKind
+	combatStatsOpen bool
 }
 
 func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
@@ -118,6 +124,8 @@ func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
 		upgradeFocus:   -1,
 		prefs:          defaultProfileSettings(),
 		bindCapture:    -1,
+		practiceMode:   arcadeTraining,
+		practiceEnemy:  kindMist,
 	}
 	if withSound {
 		g.snd = newSounds()
@@ -346,12 +354,14 @@ func (g *nightGame) Update(in *game.Input) {
 	prevRuneGridOpen := g.runeGridOpen
 	prevTalentsOpen := g.talentsOpen
 	prevChallengeOpen := g.challengeOpen
+	prevPracticeOpen := g.practiceOpen
+	prevCombatStatsOpen := g.combatStatsOpen
 	prevPointer, hadPointer := g.pointer, g.hasPointer
 	g.updatePointer(in)
 	if in.Pressed(ui.KeyF11) {
 		g.requestToggleFullscreen()
 	}
-	if !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && in.Pressed(ui.KeyM) {
+	if !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && !g.practiceOpen && !g.combatStatsOpen && in.Pressed(ui.KeyM) {
 		g.muted = !g.muted
 		if !g.muted {
 			g.snd.uiClick(g.muted)
@@ -369,13 +379,17 @@ func (g *nightGame) Update(in *game.Input) {
 	// Reduced flashing is a view preference persisted to profileSettings;
 	// it can be toggled from title, setup or the pause layer (never mid-fight).
 	// Keyboard M and F are handled ONLY here, never again inside pause branch.
-	if focused && !g.recordsOpen && !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && in.Pressed(ui.KeyF) &&
+	if focused && !g.recordsOpen && !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && !g.practiceOpen && !g.combatStatsOpen && in.Pressed(ui.KeyF) &&
 		(w.state == stateTitle || w.state == stateSetup || (w.state == stateBattle && w.paused)) {
 		g.ui.reduced = !g.ui.reduced
 		g.snd.uiClick(g.muted)
 	}
 
-	if g.challengeOpen {
+	if g.practiceOpen {
+		g.updatePracticeInput(in, focused, leftClick, clickedTarget)
+	} else if g.combatStatsOpen {
+		g.updateCombatStatsInput(in, focused, leftClick, clickedTarget)
+	} else if g.challengeOpen {
 		// Modal Ascension / seed challenge overlay on Setup: intercepts all keys first.
 		g.updateChallengeInput(in, focused, leftClick, clickedTarget)
 	} else if g.talentsOpen {
@@ -431,6 +445,10 @@ func (g *nightGame) Update(in *game.Input) {
 		switch w.state {
 		case stateTitle:
 			switch {
+			case in.Pressed(ui.KeyY):
+				g.openPractice(arcadeTraining)
+			case in.Pressed(ui.KeyH):
+				g.openPractice(arcadeBossRush)
 			case in.Pressed(ui.KeyL):
 				g.openRecords(false)
 			case in.Pressed(ui.KeyO):
@@ -516,6 +534,8 @@ func (g *nightGame) Update(in *game.Input) {
 					g.openRecords(true)
 				case in.Pressed(ui.KeyO):
 					g.openSettings(true)
+				case in.Pressed(ui.KeyI):
+					g.openCombatStats()
 				case in.Pressed(ui.KeyR):
 					g.retryStage()
 				case in.Pressed(ui.KeyT):
@@ -630,7 +650,8 @@ func (g *nightGame) Update(in *game.Input) {
 	// Suppress press feedback for the element that happens to sit under the
 	// cursor on a newly opened screen (cross-screen ghost press).
 	sameSurface := w.state == prevState && w.paused == prevPaused && g.recordsOpen == prevRecordsOpen &&
-		g.settingsOpen == prevSettingsOpen && g.runeGridOpen == prevRuneGridOpen && g.talentsOpen == prevTalentsOpen && g.challengeOpen == prevChallengeOpen
+		g.settingsOpen == prevSettingsOpen && g.runeGridOpen == prevRuneGridOpen && g.talentsOpen == prevTalentsOpen && g.challengeOpen == prevChallengeOpen &&
+		g.practiceOpen == prevPracticeOpen && g.combatStatsOpen == prevCombatStatsOpen
 	clicked := clickedTarget.kind != targetNone && sameSurface
 	g.ui.motionReduced = g.prefs.ReducedMotion
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)

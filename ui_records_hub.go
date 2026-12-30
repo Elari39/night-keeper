@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -26,7 +27,7 @@ func (g *nightGame) recordsRecentCount() int {
 func (g *nightGame) recordsInteractiveTarget(t uiTarget) bool {
 	switch t.kind {
 	case targetRecordsClose, targetRecordsPrevPage, targetRecordsNextPage,
-		targetRecordsTab, targetRunSelect, targetCodexCat, targetCodexSelect:
+		targetRecordsTab, targetRunSelect, targetCodexCat, targetCodexSelect, targetRunReuse:
 		return true
 	default:
 		return false
@@ -260,6 +261,29 @@ func (g *nightGame) selectRunIndexClampedOnly() {
 	g.recordsPage = g.runSel / runListPageSize
 }
 
+func (g *nightGame) reuseSelectedRunLoadout() {
+	if !g.recordsOpen || g.recordsTab != recordsTabRecent || g.recordsReturnToPause {
+		return
+	}
+	if g.prof == nil {
+		return
+	}
+	rec := g.prof.recentRunAt(g.runSel)
+	l, ok := rec.loadoutValue()
+	if !ok {
+		g.noticeText = "这条旧记录没有保存配装，无法复用"
+		g.noticeUntil = g.steps + 180
+		return
+	}
+	g.closeRecords()
+	g.w.ToTitle()
+	g.w.loadout = l
+	g.w.EnterSetup()
+	g.setupSlot = 0
+	g.setupWeaponPage = int(l.weapon) / weaponPageSize
+	g.snd.uiConfirm(g.muted)
+}
+
 func (g *nightGame) drawRunDetailCard(pt *ui.Painter, rec runRecord) {
 	r := codexDetailRect()
 	acc := uiJade
@@ -306,9 +330,30 @@ func (g *nightGame) drawRunDetailCard(pt *ui.Painter, rec runRecord) {
 		y := r.y + 112 + float64(row)*96
 		drawStatTile(pt, x, y, 156, 78, t[0], t[1], acc, 0.4)
 	}
-	labelMid(pt, r.x+r.w/2, r.y+r.h-30, ui.Span{
-		Text: "同一轮里多次失败重试只记 1 条对局，败次单列累计", Size: 12, Weight: 500, Color: uiPaperFade, Font: fontSans,
-	})
+	if rec.StageCount > 0 {
+		parts := make([]string, 0, rec.StageCount)
+		for i := 0; i < rec.StageCount && i < maxRecordedStages; i++ {
+			part := fmt.Sprintf("%d %s", i+1, formatProfileTime(rec.StageTimes[i]))
+			if rec.StageRoutes[i] != routeNone {
+				part += "·" + routeName(rec.StageRoutes[i])
+			}
+			parts = append(parts, part)
+		}
+		textLeftMid(pt, r.x+22, r.y+306, ui.Span{
+			Text: fitText(pt, "关卡用时  "+strings.Join(parts, "   "), 12, 600, 500), Size: 12, Weight: 600, Color: uiPaperDim, Font: fontSans,
+		}, false)
+	}
+	_, ok := rec.loadoutValue()
+	rr := recordsReuseRect()
+	rh, rp := g.ui.hoverOf(uiTarget{kind: targetRunReuse})
+	reuseDisabled := !ok || g.recordsReturnToPause
+	reuseText := "复用这套配装"
+	if g.recordsReturnToPause {
+		reuseText = "返回标题后可复用"
+	} else if !ok {
+		reuseText = "旧记录无配装"
+	}
+	drawMiniButton(pt, rr, reuseText, uiSpirit, reuseDisabled, rh, rp)
 }
 
 func (g *nightGame) drawRecordsMasteryTab(pt *ui.Painter) {

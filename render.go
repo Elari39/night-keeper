@@ -283,6 +283,12 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	if g.challengeOpen {
 		g.drawChallengeScreen(pt)
 	}
+	if g.practiceOpen {
+		g.drawPracticeScreen(pt)
+	}
+	if g.combatStatsOpen {
+		g.drawCombatStatsScreen(pt)
+	}
 	if g.settingsOpen {
 		g.drawSettingsScreen(pt)
 	}

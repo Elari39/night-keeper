@@ -35,6 +35,9 @@ func titleRecordsRect() boxRect {
 	return boxRect{x: 538, y: 525, w: 200, h: 62}
 }
 
+func titleTrainingRect() boxRect { return boxRect{x: 104, y: 596, w: 194, h: 28} }
+func titleBossRushRect() boxRect { return boxRect{x: 314, y: 596, w: 204, h: 28} }
+
 func recordsPanelRect() boxRect {
 	return boxRect{x: 140, y: 36, w: 1000, h: 648}
 }
@@ -102,11 +105,12 @@ func achievementCardRect(slot int) boxRect {
 func setupWeaponPrevRect() boxRect { return boxRect{x: 636, y: 104, w: 34, h: 28} }
 func setupWeaponNextRect() boxRect { return boxRect{x: 714, y: 104, w: 34, h: 28} }
 
-func titleSettingsRect() boxRect { return boxRect{x: 1024, y: 80, w: 204, h: 40} }
-func pauseSettingsRect() boxRect { return boxRect{x: 740, y: 154, w: 160, h: 36} }
-func settingsPanelRect() boxRect { return boxRect{x: 160, y: 38, w: 960, h: 644} }
-func settingsCloseRect() boxRect { return boxRect{x: 920, y: 54, w: 160, h: 42} }
-func settingsResetRect() boxRect { return boxRect{x: 210, y: 594, w: 200, h: 46} }
+func titleSettingsRect() boxRect    { return boxRect{x: 1024, y: 80, w: 204, h: 40} }
+func pauseSettingsRect() boxRect    { return boxRect{x: 740, y: 154, w: 160, h: 36} }
+func pauseCombatStatsRect() boxRect { return boxRect{x: 560, y: 154, w: 160, h: 36} }
+func settingsPanelRect() boxRect    { return boxRect{x: 160, y: 38, w: 960, h: 644} }
+func settingsCloseRect() boxRect    { return boxRect{x: 920, y: 54, w: 160, h: 42} }
+func settingsResetRect() boxRect    { return boxRect{x: 210, y: 594, w: 200, h: 46} }
 
 func settingsRowRect(row int) boxRect {
 	col := row / 5
@@ -147,7 +151,34 @@ func runeGridNextRect() boxRect { return boxRect{x: 986, y: 590, w: 128, h: 34} 
 // above the upgrade cards (top y=238).
 func upgradeRerollRect() boxRect { return boxRect{x: 900, y: 146, w: 284, h: 36} }
 
+// Batch 4 practice / boss-rush layout.
+func practicePanelRect() boxRect { return boxRect{x: 120, y: 42, w: 1040, h: 636} }
+func practiceCloseRect() boxRect { return boxRect{x: 1004, y: 60, w: 126, h: 40} }
+func practiceModeRect(i int) boxRect {
+	return boxRect{x: 166 + float64(i)*236, y: 126, w: 220, h: 58}
+}
+func practiceEnemyRect(i int) boxRect {
+	col, row := i%4, i/4
+	return boxRect{x: 166 + float64(col)*236, y: 250 + float64(row)*118, w: 220, h: 100}
+}
+func practiceStartRect() boxRect { return boxRect{x: 430, y: 570, w: 420, h: 56} }
+
+// Combat stats sheet shown from the pause menu.
+func combatStatsPanelRect() boxRect { return boxRect{x: 170, y: 54, w: 940, h: 612} }
+func combatStatsCloseRect() boxRect { return boxRect{x: 918, y: 74, w: 156, h: 40} }
+
+func recordsReuseRect() boxRect { return boxRect{x: 820, y: 508, w: 250, h: 36} }
+
 func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
+	if g.practiceOpen {
+		return g.targetAtPractice(x, y)
+	}
+	if g.combatStatsOpen {
+		if combatStatsCloseRect().contains(x, y) {
+			return uiTarget{kind: targetCombatStatsClose}
+		}
+		return uiTarget{}
+	}
 	if g.challengeOpen {
 		return g.targetAtChallenge(x, y)
 	}
@@ -172,6 +203,12 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		}
 		if inRect(titleRecordsRect()) {
 			return uiTarget{kind: targetTitleRecords}
+		}
+		if inRect(titleTrainingRect()) {
+			return uiTarget{kind: targetTitleTraining}
+		}
+		if inRect(titleBossRushRect()) {
+			return uiTarget{kind: targetTitleBossRush}
 		}
 		if inRect(titleCTARect()) {
 			return uiTarget{kind: targetTitleCTA}
@@ -234,6 +271,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		}
 	case stateBattle:
 		if w.paused {
+			if inRect(pauseCombatStatsRect()) {
+				return uiTarget{kind: targetCombatStatsOpen}
+			}
 			if inRect(pauseSettingsRect()) {
 				return uiTarget{kind: targetSettingsOpen}
 			}
@@ -357,6 +397,9 @@ func (g *nightGame) targetAtRecordsLogical(x, y float64) uiTarget {
 		if inRect(recordsNextPageRect()) {
 			return uiTarget{kind: targetRecordsNextPage}
 		}
+	}
+	if g.recordsTab == recordsTabRecent && g.recordsRecentCount() > 0 && recordsReuseRect().contains(x, y) {
+		return uiTarget{kind: targetRunReuse}
 	}
 	switch g.recordsTab {
 	case recordsTabRecent:

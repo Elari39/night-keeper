@@ -143,6 +143,11 @@ func (g *nightGame) beginBattle() {
 // stage-local counters. Manual retries increment w.retries but never count as
 // a defeat for 百折不回.
 func (g *nightGame) retryStage() {
+	if g.w.arcadeMode != arcadeNone {
+		g.w.RetryStage()
+		g.resetSegmentBaseline()
+		return
+	}
 	g.announceAchievements(g.commitCurrentSegment(false))
 	g.w.RetryStage()
 	g.resetSegmentBaseline()
@@ -153,7 +158,9 @@ func (g *nightGame) retryStage() {
 // Runs is never incremented again; Wins only changes on real victory.
 func (g *nightGame) abandonRunToTitle() {
 	g.tutorialActive = false
-	g.onRunEnded(false)
+	if g.w.arcadeMode == arcadeNone {
+		g.onRunEnded(false)
+	}
 	g.runDefeats = 0
 	g.w.ToTitle()
 	g.resetSegmentBaseline()
@@ -165,6 +172,9 @@ func (g *nightGame) abandonRunToTitle() {
 // segment is committed beforehand.
 func (g *nightGame) recordRunTransitions(prev gameState) {
 	w := g.w
+	if w.arcadeMode != arcadeNone {
+		return
+	}
 	switch {
 	case w.state == stateIntro && prev == stateSetup:
 		if g.prof != nil {
@@ -226,7 +236,7 @@ func (w *world) clearBattleSeconds() float64 {
 // tail of the live attempt contributes to the lifetime counters. The full
 // record is used for history, mastery and victory rewards.
 func (g *nightGame) onRunEnded(victory bool) {
-	if g.prof == nil || g.runSettled {
+	if g.w.arcadeMode != arcadeNone || g.prof == nil || g.runSettled {
 		return
 	}
 	defs, dailyBonus, newUnlock := g.prof.settleRun(runOutcome{

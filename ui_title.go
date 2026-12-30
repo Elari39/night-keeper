@@ -153,6 +153,14 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 		drawSecondaryButton(pt, titleRecordsRect(), recText, "L", recHover, recPressed, 0, cGold)
 	})
 
+	practiceTarget := uiTarget{kind: targetTitleTraining}
+	practiceHover, practicePressed := g.ui.hoverOf(practiceTarget)
+	drawMiniButton(pt, titleTrainingRect(), "训练场 · Y", cGold, false, practiceHover, practicePressed)
+
+	rushTarget := uiTarget{kind: targetTitleBossRush}
+	rushHover, rushPressed := g.ui.hoverOf(rushTarget)
+	drawMiniButton(pt, titleBossRushRect(), "Boss 连战 · H", ui.RGB(225, 130, 236), false, rushHover, rushPressed)
+
 	// Clickable reduced-flashing switch pill in the top-right corner.
 	rt := titleReducedRect()
 	rHover, rPressed := g.ui.hoverOf(uiTarget{kind: targetTitleReduced})

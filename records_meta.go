@@ -11,10 +11,11 @@ import (
 // comparable scalars except RecentRuns slice (handled via slices.Equal/Clone).
 
 const (
-	maxRecentRuns    = 20
-	masterySlotCount = 24 // heroCount(4) * weaponCount(6)
-	runListPageSize  = 5
-	codexPageSize    = 6
+	maxRecentRuns     = 20
+	masterySlotCount  = 24 // heroCount(4) * weaponCount(6)
+	runListPageSize   = 5
+	codexPageSize     = 6
+	maxRecordedStages = 8
 
 	// runMode values stored in runRecord.Mode and world.runMode.
 	runModeNormal    = 0
@@ -39,6 +40,16 @@ type runRecord struct {
 	Mode         int     `json:"mode"`      // runModeNormal/Ascension/Daily/Custom
 	Ascension    int     `json:"ascension"` // 0..5
 	SeedText     string  `json:"seedText"`
+
+	// Batch 4 detail fields. Older v4 records keep zero values here and remain
+	// valid, while new records retain the starting build and stage timeline.
+	HasLoadout  bool                          `json:"hasLoadout,omitempty"`
+	Skills      [setupSlotCount]int           `json:"skills,omitempty"`
+	RuneLevels  [upgradeCount]int             `json:"runeLevels,omitempty"`
+	StageCount  int                           `json:"stageCount,omitempty"`
+	StageTimes  [maxRecordedStages]float64    `json:"stageTimes,omitempty"`
+	StageRoutes [maxRecordedStages]stageRoute `json:"stageRoutes,omitempty"`
+	Attempts    int                           `json:"attempts,omitempty"`
 }
 
 type masteryEntry struct {
@@ -81,6 +92,31 @@ func validRunRecord(r runRecord) bool {
 	}
 	if r.Mode < 0 || r.Mode > runModeCustom || r.Ascension < 0 || r.Ascension > maxAscensionLevel || len(r.SeedText) > 32 {
 		return false
+	}
+	if r.StageCount < 0 || r.StageCount > maxRecordedStages || r.Attempts < 0 {
+		return false
+	}
+	if r.HasLoadout {
+		seen := [upgradeCount]bool{}
+		for _, kind := range r.Skills {
+			if kind < 0 || kind >= int(upgradeCount) || seen[kind] {
+				return false
+			}
+			seen[kind] = true
+		}
+	}
+	for _, level := range r.RuneLevels {
+		if level < 0 || level > maxUpgradeLevel {
+			return false
+		}
+	}
+	for i := 0; i < r.StageCount; i++ {
+		if !validFiniteNonNeg(r.StageTimes[i]) {
+			return false
+		}
+		if r.StageRoutes[i] != routeNone && r.StageRoutes[i] != routeWarm && r.StageRoutes[i] != routeHunt {
+			return false
+		}
 	}
 	return true
 }
@@ -128,7 +164,7 @@ func migrateProfileV3ToV4(old profile) profile {
 func (g *nightGame) buildCurrentRunRecord(victory bool) runRecord {
 	w := g.w
 	mode := w.runMode
-	return runRecord{
+	rec := runRecord{
 		Hero:         int(w.loadout.hero),
 		Weapon:       int(w.loadout.weapon),
 		StageReached: min(w.stage+1, len(stageDefs)),
@@ -142,7 +178,41 @@ func (g *nightGame) buildCurrentRunRecord(victory bool) runRecord {
 		Mode:         mode,
 		Ascension:    w.ascension,
 		SeedText:     w.seedLabel,
+		HasLoadout:   w.loadout.valid(),
+		Attempts:     w.attempts,
 	}
+	for i, kind := range w.loadout.skills {
+		if i < len(rec.Skills) {
+			rec.Skills[i] = int(kind)
+		}
+	}
+	for i, level := range w.levels {
+		rec.RuneLevels[i] = level
+	}
+	for i, summary := range w.stageSummaries {
+		if i >= maxRecordedStages {
+			break
+		}
+		rec.StageCount++
+		rec.StageTimes[i] = max(0, summary.time)
+		rec.StageRoutes[i] = summary.route
+	}
+	return rec
+}
+
+func (r runRecord) loadoutValue() (loadout, bool) {
+	if !r.HasLoadout {
+		return loadout{}, false
+	}
+	skills := make([]upgradeKind, setupSlotCount)
+	for i, kind := range r.Skills {
+		if kind < 0 || kind >= int(upgradeCount) {
+			return loadout{}, false
+		}
+		skills[i] = upgradeKind(kind)
+	}
+	l := loadout{hero: heroKind(r.Hero), weapon: weaponKind(r.Weapon), skills: skills}
+	return l, l.valid()
 }
 
 // applyRunSummary prepends one runRecord (capped at maxRecentRuns, newest first)
