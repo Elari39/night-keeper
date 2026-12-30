@@ -379,7 +379,7 @@ func TestStageClearUpgradeAndVictoryFlow(t *testing.T) {
 	}
 }
 
-func TestFourStageSettlementAndFinalSummary(t *testing.T) {
+func TestFiveStageSettlementAndFinalSummary(t *testing.T) {
 	w := newWorld(21)
 	w.EnterSetup()
 	// 白露 base 120 + starting 铁骨 25 = 145 max HP; the 30% clear heal rounds up.
