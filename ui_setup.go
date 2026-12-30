@@ -49,7 +49,7 @@ func (g *nightGame) drawSetupScreen(pt *ui.Painter) {
 
 	rTarget := uiTarget{kind: targetSetupReduced}
 	rHover, rPressed := g.ui.hoverOf(rTarget)
-	drawTogglePill(pt, setupReducedRect(), "减弱闪烁", g.ui.reduced, rHover, rPressed, 0)
+	drawTogglePill(pt, setupReducedRect(), "低特效", g.ui.reduced, rHover, rPressed, 0)
 	tBtn := uiTarget{kind: targetTalentsOpen}
 	tbv, tbp := g.ui.hoverOf(tBtn)
 	drawSecondaryButton(pt, setupTalentsBtnRect(), "天赋·预设", "B", tbv, tbp, 0, cGold)

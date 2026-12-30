@@ -165,10 +165,10 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 	endlessHover, endlessPressed := g.ui.hoverOf(endlessTarget)
 	drawMiniButton(pt, titleEndlessRect(), "无尽守夜 · Z", uiSpirit, false, endlessHover, endlessPressed)
 
-	// Clickable reduced-flashing switch pill in the top-right corner.
+	// Clickable low-effects switch pill in the top-right corner.
 	rt := titleReducedRect()
 	rHover, rPressed := g.ui.hoverOf(uiTarget{kind: targetTitleReduced})
-	drawTogglePill(pt, rt, "减弱闪烁", g.ui.reduced, rHover, rPressed, 0)
+	drawTogglePill(pt, rt, "低特效", g.ui.reduced, rHover, rPressed, 0)
 
 	setTarget := uiTarget{kind: targetSettingsOpen}
 	sHover, sPressed := g.ui.hoverOf(setTarget)

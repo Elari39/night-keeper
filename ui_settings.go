@@ -62,7 +62,7 @@ func (g *nightGame) settingRowLabelValue(row int) (string, string) {
 		}
 		return "震屏强度", val
 	case 4:
-		return "减弱闪烁（关闪光）", onOffText(g.ui.reduced)
+		return "低特效（保留预警）", onOffText(g.ui.reduced)
 	case 5:
 		return "减少动态（关滑移）", onOffText(g.prefs.ReducedMotion)
 	case 6:

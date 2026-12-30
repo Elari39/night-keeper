@@ -5,7 +5,7 @@ package main
 // gameplay RNG, damage, waves or hit detection.
 type uiMotion struct {
 	ready         bool
-	reduced       bool // ReducedFlash (also freezes ambient micro-shimmer)
+	reduced       bool // Low-effects mode persisted as ReducedFlash (also freezes ambient micro-shimmer)
 	motionReduced bool // ReducedMotion (stops entrance/motion animations)
 	mode          gameState
 	pausedMode    bool

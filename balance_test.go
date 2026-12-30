@@ -448,3 +448,49 @@ func TestFightBotAllWeaponsClear(t *testing.T) {
 		})
 	}
 }
+
+// TestFightBotHeroWeaponSmoke covers every hero/weapon pair in the short
+// suite. The longer route and evolution matrices already exercise multiple
+// seeds and ascension levels, while this compact matrix catches a broken
+// passive, weapon adapter or loadout-specific input path immediately.
+func TestFightBotHeroWeaponSmoke(t *testing.T) {
+	const seedsPerPair = 2
+	heroWins := make([]int, heroCount)
+	weaponWins := make([]int, weaponCount)
+	total, wins := 0, 0
+	for hero := range heroKind(heroCount) {
+		for weapon := range weaponKind(weaponCount) {
+			for trial := range seedsPerPair {
+				seed := uint64(9101 + int(hero)*int(weaponCount)*seedsPerPair + int(weapon)*seedsPerPair + trial)
+				b := &fightBot{
+					hero: hero, weapon: weapon, useBurst: true, useDash: true,
+					priority: []upgradeKind{upHealth, upEdge, upUltDamage, upDash},
+				}
+				r := runFightBot(seed, b)
+				if !r.entered || (r.state != stateVictory && r.state != stateDefeat) || r.time <= 0 {
+					t.Fatalf("hero=%s weapon=%s seed=%d did not reach a terminal outcome: %v",
+						heroDefs[hero].name, weaponDefs[weapon].name, seed, r)
+				}
+				total++
+				if r.won() {
+					wins++
+					heroWins[hero]++
+					weaponWins[weapon]++
+				}
+				t.Logf("SMOKE %s %s seed=%d won=%t stage=%d time=%.1f hits=%d",
+					heroDefs[hero].name, weaponDefs[weapon].name, seed, r.won(), r.stage, r.time, r.hits)
+			}
+		}
+	}
+	for hero, count := range heroWins {
+		if count == 0 {
+			t.Fatalf("hero %s had no wins across the six weapons", heroDefs[hero].name)
+		}
+	}
+	for weapon, count := range weaponWins {
+		if count == 0 {
+			t.Fatalf("weapon %s had no wins across the four heroes", weaponDefs[weapon].name)
+		}
+	}
+	t.Logf("HERO_WEAPON_SMOKE wins=%d/%d byHero=%v byWeapon=%v", wins, total, heroWins, weaponWins)
+}

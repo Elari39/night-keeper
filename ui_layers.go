@@ -156,7 +156,7 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 
 	rows := pauseRows()
 	keys := []string{"Esc / P", "R", "T", "M", "F"}
-	actions := []string{"继续夜行", "重试本关", "返回标题", "静音开关", "减弱闪烁"}
+	actions := []string{"继续夜行", "重试本关", "返回标题", "静音开关", "低特效"}
 	subtitles := []string{"返回战场", "生命回满 · 保留灯印", "结束本轮 · 清空灯印"}
 	for i, row := range rows {
 		target := pauseRowTarget(i)

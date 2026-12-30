@@ -417,17 +417,22 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 	draw := func(painter *ui.Painter) {
 		g.drawArenaDepth(painter)
 		g.drawArenaRim(painter)
-		g.drawMotes(painter)
-		g.drawBursts(painter)
-		g.drawShockwaves(painter)
-		g.drawTrails(painter)
+		// Reduced flashing doubles as a low-effects mode for decorative layers.
+		// Hazards and telegraphs remain below and are always painted so danger
+		// information is never removed by an accessibility preference.
+		if !g.ui.reduced {
+			g.drawMotes(painter)
+			g.drawBursts(painter)
+			g.drawShockwaves(painter)
+			g.drawTrails(painter)
+		}
 		g.drawPending(painter)
 		g.drawTideZone(painter)
 		g.drawMechZones(painter)
 		// Transition overlays dim the arena; the keeper is not part of the
 		// reward or victory tableaux and would otherwise peek between cards.
 		keepKeeper := w.state != stateUpgrade && w.state != stateVictory && w.state != stateStageClear
-		if keepKeeper {
+		if keepKeeper && !g.ui.reduced {
 			g.drawArcGhosts(painter)
 		}
 		g.drawActorShadows(painter, alpha)
@@ -436,11 +441,13 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 			g.drawMechPlayerBadges(painter)
 		}
 		g.drawProjectiles(painter, alpha)
-		if keepKeeper {
+		if keepKeeper && !g.ui.reduced {
 			g.drawSlashArc(painter, alpha)
 		}
-		g.drawParticles(painter)
-		g.drawImpacts(painter)
+		if !g.ui.reduced {
+			g.drawParticles(painter)
+			g.drawImpacts(painter)
+		}
 		// Redraw hostile bullet cores above sparks/novas so a bright explosion
 		// never hides an enemy bullet; telegraphs still sit above these cores.
 		g.drawEnemyProjectileCores(painter, alpha)
@@ -451,9 +458,13 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		g.drawB3Overlays(painter, alpha)
 		g.drawSpiralTelegraphs(painter)
 		g.drawBossPhaseSweep(painter)
-		g.drawQteSpeedLines(painter, alpha)
+		if !g.ui.reduced {
+			g.drawQteSpeedLines(painter, alpha)
+		}
 		g.drawPopups(painter)
-		g.drawQteFlash(painter)
+		if !g.ui.reduced {
+			g.drawQteFlash(painter)
+		}
 	}
 	if !g.ui.reduced && g.prefs.ShakeScale > 0 && (w.shake > 0 || w.kick.len() > 0.05) {
 		t := w.runTime * 78

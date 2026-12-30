@@ -83,7 +83,8 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 ## 渲染与界面
 
 - 所有界面在 1280×720 逻辑坐标中立即模式绘制；`render.go` / `setup_render.go` 提供战斗场景、特效与共享基元，`ui_*.go` 提供主题色板、字体分工、控件、动效、布局矩形和具体页面（标题、整备、战斗 HUD、覆层、灯录）。
-- `ui_motion.go` 负责入场淡入、悬停/按压反馈、血条拖尾、能量缓动与“减弱闪烁”开关。
+- `ui_motion.go` 负责入场淡入、悬停/按压反馈、血条拖尾、能量缓动与“低特效”开关。低特效只裁剪装饰性粒子、残影、速度线和环境脉动，危险区与敌人预警仍由 `drawHazards` / `drawTelegraphs` 绘制。
+- `replay.go` 保存战斗尝试的固定步输入与逐步状态摘要，`world` 旁保存四路 PCG 源以便克隆随机流。`ui_replay.go` 在暂停、失败或过关页启动会话回放，回放世界与原世界指针隔离，退出后恢复原状态，不写入普通结算或存档。
 - 音频由 `sfx.go`（合成音效 + 并发限流）与 `bgm.go`（三首循环配乐 + Boss 战鼓层，后台按需合成、Boss 曲与战鼓层惰性构建）提供。
 
 ## 性能要点
@@ -91,7 +92,7 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 - 热点循环（`world.Step`、`stepProjectiles`、`stepEnemies`、`stepPlayer`、`resolveSlash`）尽量压低分配：弹体复用槽位与命中切片、`projDead` 缓冲复用、投射物命中集合复用；`stepProjectiles` 稳态已做到 0 分配并由测试断言。
 - `stats()` 自带缓存（键含英雄、灯器、灯印等级与 `metaBonuses`），命中结算与模拟步进直接调用即可；Boss 曲与战鼓层改为首次需要时在后台合成，缩短启动时间并减少常驻内存。UI 侧已消除 `wrapCJK` O(n²) 子串分配与圆形描边重复三角函数（`0262603`），24 灯印徽章紧凑排布走零分配指标函数。
 - 无尽模式的波次队列与精英法阵只在波次切换时生成，不进入 `world.Step` 热路径。`addEnemy` 只在 `arcadeEndless` 下追加波次缩放，普通关卡保持原有数值和零分配基线。
-- 性能回归由 `BenchmarkBattleStep`、`BenchmarkStepProjectiles`、`BenchmarkBattleFrameDraw`、`TestStepProjectilesSteadyStateAllocFree` 等守护；`BenchmarkBattleFrameDraw` 包含 Mygo 软件渲染成本，只适合同机相对比较。
+- 性能回归由 `BenchmarkBattleStep`、`BenchmarkStepProjectiles`、`BenchmarkBattleFrameDraw`、`BenchmarkRenderLayers`、`BenchmarkRenderSceneReducedEffects`、`TestStepProjectilesSteadyStateAllocFree` 等守护；渲染分层基准分别观察背景、粒子、角色、预警、HUD 与完整场景，全部包含 Mygo 软件渲染成本，只适合同机相对比较。
 
 ## 资源与构建
 
