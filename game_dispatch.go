@@ -126,6 +126,10 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		if w.state == stateTitle && !g.practiceOpen {
 			g.openPractice(arcadeBossRush)
 		}
+	case targetTitleEndless:
+		if w.state == stateTitle && !g.practiceOpen {
+			g.openPractice(arcadeEndless)
+		}
 	case targetPracticeClose, targetPracticeMode, targetPracticeEnemy, targetPracticeStart:
 		g.handlePracticeTarget(t)
 	case targetCombatStatsOpen:

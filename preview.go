@@ -13,6 +13,7 @@ const (
 	draftContextNone  draftContext = iota
 	draftAdvanceStage              // standard post-stage draft -> advanceStage()
 	draftResumeBattle              // mid-battle draft -> return to live stateBattle on same wave
+	draftEndlessWave               // endless checkpoint draft -> start the next wave
 )
 
 // upgradePreview computes before -> after copy directly from computeStatsWithMeta

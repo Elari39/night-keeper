@@ -109,6 +109,7 @@ const (
 	// Batch 4 training ground, boss rush, combat sheet and run-loadout reuse.
 	targetTitleTraining
 	targetTitleBossRush
+	targetTitleEndless
 	targetPracticeClose
 	targetPracticeMode
 	targetPracticeEnemy

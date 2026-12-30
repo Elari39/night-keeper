@@ -184,6 +184,7 @@ const (
 	arcadeNone arcadeMode = iota
 	arcadeTraining
 	arcadeBossRush
+	arcadeEndless
 )
 
 type soundEvent int
@@ -387,6 +388,7 @@ type world struct {
 	trainingEnemy  enemyKind
 	trainingRounds int
 	bossRushIndex  int
+	endlessWave    int
 	events         []soundEvent
 
 	particles  []particle
@@ -539,6 +541,7 @@ func (w *world) resetRun() {
 	w.stageSummaries = nil
 	w.trainingRounds = 0
 	w.bossRushIndex = 0
+	w.endlessWave = 0
 	w.paused = false
 	w.draftCtx = draftContextNone
 	w.draftFocus = draftFocusTag(w.loadout.skills)
@@ -741,6 +744,13 @@ func (w *world) RetryStage() {
 		w.showBanner("重新点灯 · "+fmtBossRushBanner(w.bossRushIndex, bossRushKinds[w.bossRushIndex]), 1.8)
 		return
 	}
+	if w.arcadeMode == arcadeEndless {
+		w.endlessWave = 1
+		w.stage = len(stageDefs) - 1
+		w.startEndlessWave()
+		w.showBanner("重新点灯 · 无尽守夜", 1.8)
+		return
+	}
 	w.startWave(0)
 	w.showBanner("重新点灯 · "+waveLabel(stageDefs[w.stage].waves[0], 0), 1.8)
 }
@@ -799,6 +809,14 @@ func (w *world) ChooseUpgrade(choice int) {
 		w.choices = nil
 		w.paused = false
 		w.state = stateBattle
+		return
+	}
+	if ctx == draftEndlessWave {
+		w.choices = nil
+		w.freeRerolls = 0
+		w.paused = false
+		w.state = stateBattle
+		w.startEndlessWave()
 		return
 	}
 	w.advanceStage()
@@ -1063,6 +1081,10 @@ func (w *world) progress() {
 		w.clearBattlefield()
 		w.prepareStage(true)
 		w.startTrainingTarget()
+		return
+	}
+	if w.arcadeMode == arcadeEndless {
+		w.advanceEndlessWave()
 		return
 	}
 	if w.wave+1 < w.waveCount() {

@@ -161,6 +161,10 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 	rushHover, rushPressed := g.ui.hoverOf(rushTarget)
 	drawMiniButton(pt, titleBossRushRect(), "Boss 连战 · H", ui.RGB(225, 130, 236), false, rushHover, rushPressed)
 
+	endlessTarget := uiTarget{kind: targetTitleEndless}
+	endlessHover, endlessPressed := g.ui.hoverOf(endlessTarget)
+	drawMiniButton(pt, titleEndlessRect(), "无尽守夜 · Z", uiSpirit, false, endlessHover, endlessPressed)
+
 	// Clickable reduced-flashing switch pill in the top-right corner.
 	rt := titleReducedRect()
 	rHover, rPressed := g.ui.hoverOf(uiTarget{kind: targetTitleReduced})

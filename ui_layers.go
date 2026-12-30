@@ -143,8 +143,12 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 			pauseHint = "夜还长，先歇一口气。"
 		}
 		label(pt, cx, 202, ui.Span{Text: pauseHint, Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		pauseLocation := fmt.Sprintf("%s · %s", st.label, st.name)
+		if w.arcadeMode == arcadeEndless {
+			pauseLocation = fmt.Sprintf("无尽守夜 · 第 %d 波", w.endlessWave)
+		}
 		label(pt, cx, 228, ui.Span{
-			Text: fmt.Sprintf("%s · %s · 本关 %s · 灯命 %d/%d", st.label, st.name, formatTime(w.stageTime), w.player.hp, w.player.maxHP),
+			Text: fmt.Sprintf("%s · 本波 %s · 灯命 %d/%d", pauseLocation, formatTime(w.stageTime), w.player.hp, w.player.maxHP),
 			Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
 		})
 		seg(pt, 400, 256, 880, 256, 1, ui.RGBA(203, 213, 232, 0.18))
@@ -196,7 +200,7 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 	psHover, psPressed := g.ui.hoverOf(uiTarget{kind: targetSettingsOpen})
 	drawSecondaryButton(pt, pauseSettingsRect(), "设置", "O", psHover, psPressed, 0, cGold)
 	csHover, csPressed := g.ui.hoverOf(uiTarget{kind: targetCombatStatsOpen})
-	drawSecondaryButton(pt, pauseCombatStatsRect(), "战斗属性", "I", csHover, csPressed, 0, uiSpirit)
+	drawSecondaryButton(pt, pauseCombatStatsRect(), "属性", "I", csHover, csPressed, 0, uiSpirit)
 
 	label(pt, 640, 548, ui.Span{Text: "↑/↓ 或 W/S 选择 · Enter 执行当前项 · I 查看战斗属性", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
 	bottomHint := "Esc/P 继续 · M 静音 · F 减闪 · L 灯录 · O 设置"
@@ -357,7 +361,9 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 
 	nextIndex := min(w.stage+1, len(stageDefs)-1)
 	nextLabel := "下一关：" + stageDefs[nextIndex].label + " · " + stageDefs[nextIndex].name
-	if w.draftCtx == draftResumeBattle {
+	if w.draftCtx == draftEndlessWave {
+		nextLabel = fmt.Sprintf("无尽守夜 · 下一波第 %d 波 · 选印后继续", w.endlessWave)
+	} else if w.draftCtx == draftResumeBattle {
 		nextLabel = "强化生效后将立即返回当前战斗"
 	} else if w.stage+1 >= len(stageDefs) {
 		nextLabel = "关卡已尽：择印后查阅本轮结算"
@@ -462,6 +468,8 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 			chapter = "训 练 暂 止"
 		} else if w.arcadeMode == arcadeBossRush {
 			chapter = "连 战 暂 止"
+		} else if w.arcadeMode == arcadeEndless {
+			chapter = "无 尽 暂 止"
 		}
 		drawChapterMark(pt, cx, 76, chapter, 15, uiDanger)
 		labelShadow(pt, cx, 102, ui.Span{Text: "夜行暂止", Size: 50, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif})
@@ -470,6 +478,8 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 			location = "训练靶：" + enemySpecFor(w.trainingEnemy).name + "  ·  练习不会记录战绩"
 		} else if w.arcadeMode == arcadeBossRush {
 			location = fmt.Sprintf("Boss 连战第 %d / %d 轮  ·  练习不会记录战绩", w.bossRushIndex+1, len(bossRushKinds))
+		} else if w.arcadeMode == arcadeEndless {
+			location = fmt.Sprintf("无尽守夜 · 第 %d 波  ·  练习不会记录战绩", w.endlessWave)
 		}
 		if w.route != routeNone {
 			location += "  ·  " + routeName(w.route)

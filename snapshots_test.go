@@ -51,7 +51,7 @@ func saveGameFrame(t *testing.T, g *nightGame, name string) {
 	if os.Getenv("NIGHTKEEPER_SNAPSHOT_DIR") != "" {
 		switch name {
 		case "setup_default.png", "setup.png", "rune_grid_page2.png", "stage_clear.png", "upgrade_lv3_reroll.png",
-			"evolved_intro.png", "evolved_battle.png", "evolved_heavy.png", "pause_resonance.png", "defeat.png", "defeat_max_chips.png", "victory.png", "codex_weapon_detail.png", "practice_overlay.png", "combat_stats_overlay.png", "records_detail_reuse.png":
+			"evolved_intro.png", "evolved_battle.png", "evolved_heavy.png", "pause_resonance.png", "defeat.png", "defeat_max_chips.png", "victory.png", "codex_weapon_detail.png", "practice_overlay.png", "combat_stats_overlay.png", "records_detail_reuse.png", "endless_overlay.png", "endless_boss_hud.png", "endless_pause.png":
 			writeFramePNG(t, renderGameFrameAt(t, g, 960, 540), "small_"+name)
 		}
 	}

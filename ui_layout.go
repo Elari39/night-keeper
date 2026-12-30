@@ -37,6 +37,7 @@ func titleRecordsRect() boxRect {
 
 func titleTrainingRect() boxRect { return boxRect{x: 104, y: 596, w: 194, h: 28} }
 func titleBossRushRect() boxRect { return boxRect{x: 314, y: 596, w: 204, h: 28} }
+func titleEndlessRect() boxRect  { return boxRect{x: 532, y: 596, w: 222, h: 28} }
 
 func recordsPanelRect() boxRect {
 	return boxRect{x: 140, y: 36, w: 1000, h: 648}
@@ -209,6 +210,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		}
 		if inRect(titleBossRushRect()) {
 			return uiTarget{kind: targetTitleBossRush}
+		}
+		if inRect(titleEndlessRect()) {
+			return uiTarget{kind: targetTitleEndless}
 		}
 		if inRect(titleCTARect()) {
 			return uiTarget{kind: targetTitleCTA}

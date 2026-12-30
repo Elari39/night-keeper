@@ -45,7 +45,7 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 - `nightGame.Update` 在输入处理结束后检查状态变化。进入选印时清除旧焦点与提示，进入暂停时默认聚焦「继续夜行」。只有移动鼠标或点击时才按指针位置改变暂停行。标题、整备、入场、教程和 HUD 从 `ui_keymap.go` 读取战斗键位。
 - 设置面板是另一个横切模态覆层 `settingsOpen`（优先级高于 `recordsOpen`，逻辑在 `game_settings.go` / `ui_settings.go`，矩形集中在 `ui_layout.go`）。`profileSettings`（schema v2 引入，当前 profile 整体为 schema v4）只存可比值类型（含 `[7]int` 主键码，0 表示默认键位），由 `nightGame.liveSettings()/applyLiveSettings()` 与 `g.muted`/`g.ui.reduced` 互相同步；`ui_keymap.go` 负责把整数码映射回 `ui.Key` 并处理改键保留键与冲突互换。`world` 不感知改键，`game.go` 的 `readBattleInput` 把主键码翻译成 `stepInput` 后传给 `world.Step`。
 - 灯录 Hub 是 `nightGame` 之上的横切覆层 `recordsOpen`（绘制在状态页面与暂停层之上），不是 `world` 状态；可在标题通过 `L` / 点击「灯录」打开，也可在暂停中按 `L` 打开。`recordsReturnToPause` 记录来源，关闭（`Esc`/`L`/`Enter`/`Space` 或点击非交互空白处）后回到标题或原暂停界面（暂停中世界始终冻结）。Hub 内部有四个页签（`recordsTab` 0..3：印记成就/最近对局/灯器专精/夜行图鉴），页签切换、列表选择（`runSel`/`codexSel`）、图鉴子分类（`codexCat`）与 `targetRecordsTab`/`targetRunSelect`/`targetCodexCat`/`targetCodexSelect` 点击全部走 `dispatchTarget` 并受 `recordsInteractiveTarget` 保护——交互点击不会触发「点空白关闭」，新模态打开时 Hub 字段一并重置。整备界面另有一个互斥模态 `challengeOpen`（进阶 A0–A5 与每日/自定义种子挑战，`ui_challenge.go`，由左栏入口或 `V` 打开），它在 `game.go` 模态分发链与 `M`/`F` 全局开关、`sameSurface`、`targetAtLogical` 中均位于最前优先级；`openTalents`/`openChallenge` 互相清理其它模态开关。种子文本编辑是 `challengeOpen` 内的子焦点 `seedEditing`（不是独立模态），其开启期间 `Esc` 仅放弃本次编辑，`A–Z`/`0–9`/`Backspace` 进入种子缓冲而不触发整备快捷键。所有按钮点击统一经 `game_dispatch.go` 的 `dispatchTarget(uiTarget)` 执行并带状态守卫，`effectiveClickTarget` 只把允许快捷继续页面的画布内空白点击映射到既有主操作 target，消除手写 `Rect.contains` 第二套判断。
-- 标题页的 `practiceOpen` 模态提供训练场与 Boss 连战入口，分别调用 `world.BeginTraining` / `world.BeginBossRush`，并通过 `arcadeMode` 保持会话活动脱离普通 run ledger。训练场击破目标后自动刷新，Boss 连战在两个首领之间切轮，`RetryStage` 只重置活动临时状态。暂停中的 `combatStatsOpen` 是只读战斗属性覆层，读取 `world.stats()` 与当前冷却/生命数据，打开期间拦截 `M`/`F` 与战斗输入。
+- 标题页的 `practiceOpen` 模态提供训练场、Boss 连战与无尽守夜入口，分别调用 `world.BeginTraining` / `world.BeginBossRush` / `world.BeginEndless`，并通过 `arcadeMode` 保持会话活动脱离普通 run ledger。训练场击破目标后自动刷新，Boss 连战在两个首领之间切轮。无尽守夜固定使用最后一关场地，`endlessWave` 递增生成敌群并通过 `endlessEnemyScale` 提升生命与伤害，第五波起交替 Boss，第三波之后每三波将 `draftContext` 设为 `draftEndlessWave`，选印后才开始下一波。三种活动的 `RetryStage` 只重置活动临时状态，不写普通战绩。暂停中的 `combatStatsOpen` 是只读战斗属性覆层，读取 `world.stats()` 与当前冷却/生命数据，打开期间拦截 `M`/`F` 与战斗输入。
 - 暂停是 `world.paused` 标志而非独立状态，`stateBattle` 下才生效；重试（`RetryStage`）保留灯印并回满生命，但本关从第 1 阵重新出怪、清零本关计数器并增加 `retries` 与 `attempts`。
 
 ## 局内模拟（world）
@@ -90,6 +90,7 @@ stateTitle ──开始守夜──▶ stateSetup ──提灯出发──▶ st
 
 - 热点循环（`world.Step`、`stepProjectiles`、`stepEnemies`、`stepPlayer`、`resolveSlash`）尽量压低分配：弹体复用槽位与命中切片、`projDead` 缓冲复用、投射物命中集合复用；`stepProjectiles` 稳态已做到 0 分配并由测试断言。
 - `stats()` 自带缓存（键含英雄、灯器、灯印等级与 `metaBonuses`），命中结算与模拟步进直接调用即可；Boss 曲与战鼓层改为首次需要时在后台合成，缩短启动时间并减少常驻内存。UI 侧已消除 `wrapCJK` O(n²) 子串分配与圆形描边重复三角函数（`0262603`），24 灯印徽章紧凑排布走零分配指标函数。
+- 无尽模式的波次队列与精英法阵只在波次切换时生成，不进入 `world.Step` 热路径。`addEnemy` 只在 `arcadeEndless` 下追加波次缩放，普通关卡保持原有数值和零分配基线。
 - 性能回归由 `BenchmarkBattleStep`、`BenchmarkStepProjectiles`、`BenchmarkBattleFrameDraw`、`TestStepProjectilesSteadyStateAllocFree` 等守护；`BenchmarkBattleFrameDraw` 包含 Mygo 软件渲染成本，只适合同机相对比较。
 
 ## 资源与构建

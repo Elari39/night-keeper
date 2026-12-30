@@ -1,6 +1,9 @@
 package main
 
-import "math"
+import (
+	"fmt"
+	"math"
+)
 
 // practiceEnemyKinds is the curated training roster. Paperlets are omitted
 // because they are a death split rather than a standalone lesson target.
@@ -72,6 +75,30 @@ func (w *world) BeginBossRush() bool {
 	return true
 }
 
+// BeginEndless starts the session-only endless night activity on the fourth
+// arena. It reuses the normal combat simulation while keeping all results out
+// of the persistent run ledger.
+func (w *world) BeginEndless() bool {
+	if w.state != stateTitle && w.state != stateSetup {
+		return false
+	}
+	if !w.loadout.valid() {
+		w.loadout = defaultLoadout()
+	}
+	w.runMode = runModeNormal
+	w.arcadeMode = arcadeEndless
+	w.resetRun()
+	w.arcadeMode = arcadeEndless
+	w.stage = len(stageDefs) - 1
+	w.endlessWave = 1
+	w.grantStartingRunes()
+	w.prepareStage(true)
+	w.attempts = 1
+	w.state = stateBattle
+	w.startEndlessWave()
+	return true
+}
+
 func (w *world) startTrainingTarget() {
 	w.resetArcadeRoundCounters()
 	w.wave = 0
@@ -100,6 +127,123 @@ func (w *world) startBossRushRound() {
 	w.bossDefeated = false
 	w.bossStarted = false
 	w.showBanner(fmtBossRushBanner(w.bossRushIndex, bossRushKinds[w.bossRushIndex]), 1.8)
+}
+
+func endlessBossWave(wave int) bool { return wave > 0 && wave%5 == 0 }
+
+func endlessBossKind(wave int) enemyKind {
+	if (wave/5)%2 == 1 {
+		return kindBoss
+	}
+	return kindXuanming
+}
+
+func (w *world) startEndlessWave() {
+	if w.arcadeMode != arcadeEndless {
+		return
+	}
+	if w.endlessWave <= 0 {
+		w.endlessWave = 1
+	}
+	w.stage = len(stageDefs) - 1
+	w.resetArcadeRoundCounters()
+	w.wave = w.endlessWave - 1
+	w.waveBreak = 0
+	w.spawnQueue = w.endlessWaveOrder(w.endlessWave)
+	w.pending = w.pending[:0]
+	w.spawnCooldown = 0
+	w.spawnAngle = w.rng.Float64() * 2 * math.Pi
+	w.scheduleEndlessElites()
+	w.showBanner(fmtEndlessBanner(w.endlessWave), 1.8)
+}
+
+func fmtEndlessBanner(wave int) string {
+	if endlessBossWave(wave) {
+		return fmt.Sprintf("无尽守夜 · 第 %d 波 · %s", wave, enemySpecFor(endlessBossKind(wave)).name)
+	}
+	return fmt.Sprintf("无尽守夜 · 第 %d 波", wave)
+}
+
+func (w *world) endlessEnemyPool(wave int) []enemyKind {
+	pool := []enemyKind{kindMist, kindMoth}
+	if wave >= 2 {
+		pool = append(pool, kindStone, kindCrow)
+	}
+	if wave >= 3 {
+		pool = append(pool, kindImp)
+	}
+	if wave >= 4 {
+		pool = append(pool, kindWarden, kindPaper)
+	}
+	if wave >= 7 {
+		pool = append(pool, kindBellPriest, kindCandlePuppet)
+	}
+	return pool
+}
+
+func (w *world) endlessWaveOrder(wave int) []enemyKind {
+	if endlessBossWave(wave) {
+		return []enemyKind{endlessBossKind(wave)}
+	}
+	pool := w.endlessEnemyPool(wave)
+	count := min(18, 4+wave*2)
+	out := make([]enemyKind, 0, count)
+	for i := 0; i < count; i++ {
+		out = append(out, pool[(i+w.rng.IntN(len(pool)))%len(pool)])
+	}
+	return out
+}
+
+func (w *world) endlessEliteCount(wave int) int {
+	if endlessBossWave(wave) {
+		return 0
+	}
+	return min(3, (wave-1)/3)
+}
+
+func (w *world) scheduleEndlessElites() {
+	count := w.endlessEliteCount(w.endlessWave)
+	if count <= 0 {
+		return
+	}
+	pool := w.endlessEnemyPool(w.endlessWave)
+	angle := w.spawnAngle + 1.7
+	mods := [...]uint8{eliteSwift, eliteFury, eliteGlow}
+	for i := 0; i < count; i++ {
+		w.pending = append(w.pending, pendingSpawn{
+			kind: pool[(i+w.endlessWave)%len(pool)],
+			pos:  w.arenaSpawnP(angle, 46), timer: 0.9, elite: mods[i%len(mods)],
+		})
+		angle += 1.37
+	}
+}
+
+func (w *world) advanceEndlessWave() {
+	if w.arcadeMode != arcadeEndless {
+		return
+	}
+	completed := w.endlessWave
+	w.endlessWave++
+	w.clearBattlefield()
+	w.prepareStage(false)
+	w.resetArcadeRoundCounters()
+	w.healInBattle(int(math.Ceil(float64(w.player.maxHP) * 0.08)))
+	if completed > 0 && completed%3 == 0 {
+		w.choices = w.pickUpgrades()
+		if len(w.choices) > 0 {
+			w.freeRerolls = 1
+			w.draftCtx = draftEndlessWave
+			w.paused = false
+			w.state = stateUpgrade
+			w.showBanner(fmt.Sprintf("第 %d 波守住了 · 请选择灯印强化", completed), 1.8)
+			return
+		}
+	}
+	w.choices = nil
+	w.freeRerolls = 0
+	w.draftCtx = draftContextNone
+	w.state = stateBattle
+	w.startEndlessWave()
 }
 
 func (w *world) resetArcadeRoundCounters() {
@@ -138,6 +282,9 @@ func (w *world) finishArcadeRound() bool {
 		w.paused = false
 		w.events = append(w.events, evVictory)
 		return false
+	case arcadeEndless:
+		w.advanceEndlessWave()
+		return w.state == stateBattle || w.state == stateUpgrade
 	default:
 		return false
 	}

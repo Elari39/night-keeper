@@ -67,13 +67,20 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	} else if w.arcadeMode == arcadeBossRush {
 		idx := max(0, min(len(bossRushKinds)-1, w.bossRushIndex))
 		stageText = fmt.Sprintf("Boss 连战 · %d/%d · %s", idx+1, len(bossRushKinds), enemySpecFor(bossRushKinds[idx]).name)
+	} else if w.arcadeMode == arcadeEndless {
+		stageText = fmt.Sprintf("无尽守夜 · 第 %d 波", w.endlessWave)
 	}
 	if w.route != routeNone {
 		stageText += " · " + routeName(w.route)
 	}
 	label(pt, 640, 20, ui.Span{Text: stageText, Size: 18, Weight: 700, Color: cCream, Font: fontSans})
-	wd := st.waves[w.wave]
-	waveText := waveLabel(wd, w.wave) + " · 共" + ordinal(len(st.waves)) + "阵"
+	waveText := ""
+	if w.arcadeMode == arcadeEndless {
+		waveText = fmt.Sprintf("第 %d 波 · 每三波获得一次强化", w.endlessWave)
+	} else {
+		wd := st.waves[w.wave]
+		waveText = waveLabel(wd, w.wave) + " · 共" + ordinal(len(st.waves)) + "阵"
+	}
 	alive := 0
 	var boss *enemy
 	for i := range w.enemies {
@@ -91,17 +98,23 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	textLeftMid(pt, 476, 56, ui.Span{Text: fmt.Sprintf("妖物 %d", alive), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
 	textRightMid(pt, 804, 56, ui.Span{Text: formatTime(w.stageTime), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans})
 
-	startX := 640 - float64(len(st.waves)-1)*9
-	for i := range st.waves {
-		x, y := startX+float64(i)*18, 80.0
-		switch {
-		case i < w.wave:
-			fillCircle(pt, x, y, 3.6, cGoldSoft.Alpha(0.88))
-		case i == w.wave:
-			fillCircle(pt, x, y, 4.4, cCream)
-			strokeCircle(pt, x, y, 6.8, 1.3, cGold.Alpha(0.62))
-		default:
-			fillCircle(pt, x, y, 3.4, ui.RGBA(255, 255, 255, 0.20))
+	if w.arcadeMode == arcadeEndless {
+		fillCircle(pt, 640, 80, 4.4, cCream)
+		strokeCircle(pt, 640, 80, 6.8, 1.3, uiSpirit.Alpha(0.62))
+		label(pt, 672, 75, ui.Span{Text: "第五波起交替首领", Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans})
+	} else {
+		startX := 640 - float64(len(st.waves)-1)*9
+		for i := range st.waves {
+			x, y := startX+float64(i)*18, 80.0
+			switch {
+			case i < w.wave:
+				fillCircle(pt, x, y, 3.6, cGoldSoft.Alpha(0.88))
+			case i == w.wave:
+				fillCircle(pt, x, y, 4.4, cCream)
+				strokeCircle(pt, x, y, 6.8, 1.3, cGold.Alpha(0.62))
+			default:
+				fillCircle(pt, x, y, 3.4, ui.RGBA(255, 255, 255, 0.20))
+			}
 		}
 	}
 

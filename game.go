@@ -449,6 +449,8 @@ func (g *nightGame) Update(in *game.Input) {
 				g.openPractice(arcadeTraining)
 			case in.Pressed(ui.KeyH):
 				g.openPractice(arcadeBossRush)
+			case in.Pressed(ui.KeyZ):
+				g.openPractice(arcadeEndless)
 			case in.Pressed(ui.KeyL):
 				g.openRecords(false)
 			case in.Pressed(ui.KeyO):

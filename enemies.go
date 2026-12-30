@@ -167,6 +167,14 @@ func stageScaling(stage int) (hpPercent, dmgPercent int) {
 	return last[0] + 15*extra, last[1] + 10*extra
 }
 
+func endlessEnemyScale(wave int) (hpMul, dmgMul float64) {
+	if wave <= 1 {
+		return 1, 1
+	}
+	step := float64(wave - 1)
+	return 1 + 0.05*step, 1 + 0.025*step
+}
+
 func (w *world) addEnemy(kind enemyKind, pos vec) int {
 	if !validEnemyKind(kind) {
 		kind = kindMist
@@ -207,6 +215,19 @@ func (w *world) addEnemy(kind enemyKind, pos vec) int {
 		e.chargeDamage = spec.chargeDamage
 	} else if spec.useDamageAsCharge {
 		e.chargeDamage = e.damage
+	}
+	if w.arcadeMode == arcadeEndless {
+		hpMul, dmgMul := endlessEnemyScale(w.endlessWave)
+		e.maxHP = max(1, int(math.Round(float64(e.maxHP)*hpMul)))
+		if e.damage > 0 {
+			e.damage = max(1, int(math.Round(float64(e.damage)*dmgMul)))
+		}
+		if e.shotDamage > 0 {
+			e.shotDamage = max(1, int(math.Round(float64(e.shotDamage)*dmgMul)))
+		}
+		if e.chargeDamage > 0 {
+			e.chargeDamage = max(1, int(math.Round(float64(e.chargeDamage)*dmgMul)))
+		}
 	}
 	e.radius = spec.radius
 	e.speed = spec.speed
