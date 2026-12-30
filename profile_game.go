@@ -137,6 +137,7 @@ func (g *nightGame) commitCurrentSegment(extraDefeat bool) []achievementDef {
 func (g *nightGame) beginBattle() {
 	g.w.BeginBattle()
 	g.resetSegmentBaseline()
+	g.resetReplayCapture()
 }
 
 // retryStage commits the unfinished attempt before RetryStage resets its
@@ -146,11 +147,13 @@ func (g *nightGame) retryStage() {
 	if g.w.arcadeMode != arcadeNone {
 		g.w.RetryStage()
 		g.resetSegmentBaseline()
+		g.resetReplayCapture()
 		return
 	}
 	g.announceAchievements(g.commitCurrentSegment(false))
 	g.w.RetryStage()
 	g.resetSegmentBaseline()
+	g.resetReplayCapture()
 }
 
 // abandonRunToTitle ends the active run (from pause or the defeat screen) and

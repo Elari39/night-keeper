@@ -117,6 +117,8 @@ const (
 	targetCombatStatsOpen
 	targetCombatStatsClose
 	targetRunReuse
+	// Fixed-step battle replay controls.
+	targetPauseReplay
 )
 
 func (m *uiMotion) reset(w *world, nowPaused bool) {

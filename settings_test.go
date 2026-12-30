@@ -265,4 +265,7 @@ func TestSettingsLayoutRectsAndTargetMapping(t *testing.T) {
 	if overlap(pauseSettingsRect(), pauseRows()[0]) || pauseSettingsRect().x+pauseSettingsRect().w > 924 {
 		t.Error("pause settings button collides or leaves panel")
 	}
+	if overlap(pauseReplayRect(), pauseCombatStatsRect()) || overlap(pauseReplayRect(), pauseSettingsRect()) || pauseReplayRect().x < 356 {
+		t.Error("pause replay button collides or leaves panel")
+	}
 }

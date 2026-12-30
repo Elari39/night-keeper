@@ -128,6 +128,7 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 		{"defeat title", defeatTitleRect()},
 		{"victory primary", victoryPrimaryRect()},
 		{"victory title", victoryTitleRect()},
+		{"pause replay", pauseReplayRect()},
 	}
 	for _, b := range boxes {
 		if b.r.w <= 0 || b.r.h <= 0 || b.r.x < 0 || b.r.y < 0 || b.r.x+b.r.w > canvasW || b.r.y+b.r.h > canvasH {
@@ -148,6 +149,9 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 		{encounterRect(), stageClearCTARect()},
 		{stageRouteRect(routeWarm), stageClearCTARect()},
 		{stageRouteRect(routeHunt), stageClearCTARect()},
+		{pauseReplayRect(), pauseCombatStatsRect()},
+		{pauseReplayRect(), pauseSettingsRect()},
+		{pauseCombatStatsRect(), pauseSettingsRect()},
 	} {
 		if overlap(pair[0], pair[1]) {
 			t.Errorf("mutually exclusive buttons overlap: %+v and %+v", pair[0], pair[1])
@@ -199,6 +203,10 @@ func TestOverhaulRectsAndHitTargets(t *testing.T) {
 	g.w.state = stateVictory
 	inside("victory primary", victoryPrimaryRect(), uiTarget{kind: targetVictoryPrimary})
 	inside("victory title", victoryTitleRect(), uiTarget{kind: targetVictoryTitle})
+
+	g.w.state = stateBattle
+	g.w.paused = true
+	inside("pause replay", pauseReplayRect(), uiTarget{kind: targetPauseReplay})
 }
 
 func TestTogglePillsExactClick(t *testing.T) {

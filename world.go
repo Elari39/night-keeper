@@ -295,8 +295,14 @@ type world struct {
 	draftRng  *rand.Rand // rune draft / rerolls only
 	fxRng     *rand.Rand // visual particles only
 	combatRng *rand.Rand // damage/crit rolls
-	seed      uint64
-	loadout   loadout
+	// Keep the PCG sources alongside their Rand wrappers so a live battle can
+	// be cloned for deterministic replay without perturbing any stream.
+	rngSource       *rand.PCG
+	draftRngSource  *rand.PCG
+	fxRngSource     *rand.PCG
+	combatRngSource *rand.PCG
+	seed            uint64
+	loadout         loadout
 
 	statsKey   statsCacheKey
 	statsValue combatStats
@@ -441,16 +447,20 @@ func newWorld(seed uint64) *world {
 }
 
 func (w *world) resetCombatRng() {
-	w.combatRng = rand.New(rand.NewPCG(w.seed^0x9e3779b97f4a7c15, w.seed^0xd1b54a32d192ed03))
+	w.combatRngSource = rand.NewPCG(w.seed^0x9e3779b97f4a7c15, w.seed^0xd1b54a32d192ed03)
+	w.combatRng = rand.New(w.combatRngSource)
 }
 
 // resetRNGStreams seeds all independent random streams deterministically for
 // a brand-new run. RetryStage intentionally does NOT call this (it keeps the
 // ongoing stream state within a run), while NewRun/resetRun do.
 func (w *world) resetRNGStreams() {
-	w.rng = rand.New(rand.NewPCG(w.seed, w.seed^0xa0761d6478bd642f))
-	w.draftRng = rand.New(rand.NewPCG(w.seed^0x632be5ab, w.seed^0x85157af5))
-	w.fxRng = rand.New(rand.NewPCG(w.seed^0x2545f491, w.seed^0x9e3779b9))
+	w.rngSource = rand.NewPCG(w.seed, w.seed^0xa0761d6478bd642f)
+	w.draftRngSource = rand.NewPCG(w.seed^0x632be5ab, w.seed^0x85157af5)
+	w.fxRngSource = rand.NewPCG(w.seed^0x2545f491, w.seed^0x9e3779b9)
+	w.rng = rand.New(w.rngSource)
+	w.draftRng = rand.New(w.draftRngSource)
+	w.fxRng = rand.New(w.fxRngSource)
 	w.resetCombatRng()
 }
 

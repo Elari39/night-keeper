@@ -107,6 +107,7 @@ func (g *nightGame) startPractice() {
 	if !ok {
 		return
 	}
+	g.resetReplayCapture()
 	g.practiceOpen = false
 	g.aim = aimKeyboard
 	g.tutorialActive = false

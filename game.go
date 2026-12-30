@@ -110,6 +110,16 @@ type nightGame struct {
 	practiceMode    arcadeMode
 	practiceEnemy   enemyKind
 	combatStatsOpen bool
+
+	// Session-only fixed-step battle replay. The original world pointer is
+	// restored when playback exits, so watching a replay never settles a run or
+	// changes profile progress.
+	replayCapture     *battleReplay
+	replayReturnWorld *world
+	replayActive      bool
+	replayPaused      bool
+	replayCursor      int
+	replayMismatch    int
 }
 
 func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
@@ -361,6 +371,11 @@ func (g *nightGame) Update(in *game.Input) {
 	if in.Pressed(ui.KeyF11) {
 		g.requestToggleFullscreen()
 	}
+	if g.replayActive {
+		g.updateReplayInput(in, in.Focused())
+		g.finishReplayPresentation()
+		return
+	}
 	if !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && !g.practiceOpen && !g.combatStatsOpen && in.Pressed(ui.KeyM) {
 		g.muted = !g.muted
 		if !g.muted {
@@ -509,6 +524,8 @@ func (g *nightGame) Update(in *game.Input) {
 			}
 		case stateStageClear:
 			switch {
+			case in.Pressed(ui.KeyV):
+				g.startReplay()
 			case w.canPickRoute() && in.Pressed(ui.KeyE):
 				g.dispatchTarget(uiTarget{kind: targetEncounter})
 			case w.canPickRoute() && (in.Pressed(ui.KeyLeft) || in.Pressed(ui.KeyA) || in.Pressed(ui.Key1)):
@@ -538,6 +555,8 @@ func (g *nightGame) Update(in *game.Input) {
 					g.openSettings(true)
 				case in.Pressed(ui.KeyI):
 					g.openCombatStats()
+				case in.Pressed(ui.KeyV):
+					g.startReplay()
 				case in.Pressed(ui.KeyR):
 					g.retryStage()
 				case in.Pressed(ui.KeyT):
@@ -562,8 +581,11 @@ func (g *nightGame) Update(in *game.Input) {
 					if leftClick && g.hasPointer && clickedTarget.kind == targetTutorialSkip {
 						g.dispatchTarget(clickedTarget)
 					}
+					g.ensureReplayCapture()
 					prevDashDeny, prevBurstDeny := w.dashDenyFX, w.burstDenyFX
-					g.frozen = !w.Step(g.readBattleInput(in))
+					battleInput := g.readBattleInput(in)
+					g.frozen = !w.Step(battleInput)
+					g.captureReplayStep(battleInput)
 					g.stepTutorial()
 					if w.dashDenyFX > prevDashDeny || w.burstDenyFX > prevBurstDeny {
 						g.snd.uiClick(g.muted)
@@ -613,6 +635,8 @@ func (g *nightGame) Update(in *game.Input) {
 			}
 		case stateVictory:
 			switch {
+			case in.Pressed(ui.KeyV):
+				g.startReplay()
 			case in.Pressed(ui.KeyT):
 				w.ToTitle()
 			case confirm:
@@ -624,6 +648,8 @@ func (g *nightGame) Update(in *game.Input) {
 			}
 		case stateDefeat:
 			switch {
+			case in.Pressed(ui.KeyV):
+				g.startReplay()
 			case in.Pressed(ui.KeyR), in.Pressed(ui.KeyEnter):
 				g.retryStage()
 				g.aim = aimKeyboard

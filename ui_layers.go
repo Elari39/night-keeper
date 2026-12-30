@@ -201,9 +201,11 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 	drawSecondaryButton(pt, pauseSettingsRect(), "设置", "O", psHover, psPressed, 0, cGold)
 	csHover, csPressed := g.ui.hoverOf(uiTarget{kind: targetCombatStatsOpen})
 	drawSecondaryButton(pt, pauseCombatStatsRect(), "属性", "I", csHover, csPressed, 0, uiSpirit)
+	rpHover, rpPressed := g.ui.hoverOf(uiTarget{kind: targetPauseReplay})
+	drawSecondaryButton(pt, pauseReplayRect(), "回放", "V", rpHover, rpPressed, 0, uiSpirit)
 
 	label(pt, 640, 548, ui.Span{Text: "↑/↓ 或 W/S 选择 · Enter 执行当前项 · I 查看战斗属性", Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
-	bottomHint := "Esc/P 继续 · M 静音 · F 减闪 · L 灯录 · O 设置"
+	bottomHint := "Esc/P 继续 · V 回放 · M 静音 · F 减闪 · L 灯录 · O 设置"
 	bottomColor := uiPaperFade
 	if hint := g.saveWarningHint(); hint != "" {
 		bottomHint = hint
@@ -512,7 +514,11 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 		th, tp := g.ui.hoverOf(uiTarget{kind: targetDefeatTitle})
 		drawSecondaryButton(pt, tt, "返回标题", "T", th, tp, 0, uiDanger)
 
-		label(pt, cx, 616, ui.Span{Text: "点击「重试本关」或内容区空白处重试 · 夜还长，灯仍会再亮", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+		foot := "点击「重试本关」或内容区空白处重试 · 夜还长，灯仍会再亮"
+		if g.replayAvailable() {
+			foot = "V 查看本关回放 · " + foot
+		}
+		label(pt, cx, 616, ui.Span{Text: foot, Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
 	})
 }
 
@@ -595,6 +601,8 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		// Keep the reward visible even with a full rune band and raised buttons.
 		if g.runBonusNote != "" {
 			labelMid(pt, 640, 651, ui.Span{Text: fitText(pt, g.runBonusNote, 15, 700, 780), Size: 15, Weight: 700, Color: cGold, Font: fontSans})
+		} else if g.replayAvailable() {
+			label(pt, cx, 640, ui.Span{Text: "V 查看本关回放 · 灯在人在，夜再长也能走到天亮。", Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSerif})
 		} else {
 			label(pt, cx, 640, ui.Span{Text: "灯在人在，夜再长也能走到天亮。", Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSerif})
 		}

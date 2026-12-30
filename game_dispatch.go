@@ -239,6 +239,10 @@ func (g *nightGame) dispatchTarget(t uiTarget) {
 		if w.state == stateBattle && w.paused {
 			g.runPauseAction(int(t.kind-targetPauseContinue), w)
 		}
+	case targetPauseReplay:
+		if w.state == stateBattle && w.paused {
+			g.startReplay()
+		}
 	case targetUpgradeCard:
 		idx := int(t.index)
 		if w.state == stateUpgrade && idx >= 0 && idx < len(w.choices) {

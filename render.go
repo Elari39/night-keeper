@@ -289,6 +289,9 @@ func (g *nightGame) drawFrame(pt *ui.Painter, alpha float64) {
 	if g.combatStatsOpen {
 		g.drawCombatStatsScreen(pt)
 	}
+	if g.replayActive {
+		g.drawReplayOverlay(pt)
+	}
 	if g.settingsOpen {
 		g.drawSettingsScreen(pt)
 	}

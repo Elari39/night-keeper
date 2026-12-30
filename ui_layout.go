@@ -109,6 +109,7 @@ func setupWeaponNextRect() boxRect { return boxRect{x: 714, y: 104, w: 34, h: 28
 func titleSettingsRect() boxRect    { return boxRect{x: 1024, y: 80, w: 204, h: 40} }
 func pauseSettingsRect() boxRect    { return boxRect{x: 740, y: 154, w: 160, h: 36} }
 func pauseCombatStatsRect() boxRect { return boxRect{x: 560, y: 154, w: 160, h: 36} }
+func pauseReplayRect() boxRect      { return boxRect{x: 380, y: 154, w: 160, h: 36} }
 func settingsPanelRect() boxRect    { return boxRect{x: 160, y: 38, w: 960, h: 644} }
 func settingsCloseRect() boxRect    { return boxRect{x: 920, y: 54, w: 160, h: 42} }
 func settingsResetRect() boxRect    { return boxRect{x: 210, y: 594, w: 200, h: 46} }
@@ -275,6 +276,9 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 		}
 	case stateBattle:
 		if w.paused {
+			if inRect(pauseReplayRect()) {
+				return uiTarget{kind: targetPauseReplay}
+			}
 			if inRect(pauseCombatStatsRect()) {
 				return uiTarget{kind: targetCombatStatsOpen}
 			}
