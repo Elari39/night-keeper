@@ -103,7 +103,7 @@ func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 		labelMid(pt, 583, 155, ui.Span{Text: "灯", Size: 24, Weight: 800, Color: uiPaper, Font: fontSerif})
 
 		textLeft(pt, 104, 262, ui.Span{
-			Text: "提灯破夜，四关斩魇", Size: 32, Weight: 700, Color: uiLamp, Font: fontSerif, LetterSpacing: 2,
+			Text: "提灯破夜，五关斩魇", Size: 32, Weight: 700, Color: uiLamp, Font: fontSerif, LetterSpacing: 2,
 		}, true)
 		textLeft(pt, 106, 314, ui.Span{
 			Text: "四名守夜人 · 六件灯器 · 二十四枚灯印", Size: 18, Weight: 500, Color: uiPaperDim, Font: fontSans,

@@ -351,6 +351,12 @@ type world struct {
 	tideTime      float64
 	tideEnergyAcc float64
 
+	// 潮门天阙 stage-5 periodic tidal-rift hazards. These are runtime-only
+	// fields and deliberately stay out of statsCacheKey and profile schema.
+	riftTime     float64
+	riftCooldown float64
+	riftAngle    float64
+
 	// metaBonuses is the active run's meta snapshot (set from nextMetaBonuses in
 	// resetRun so RetryStage keeps the run's snapshot while a new run picks up
 	// current talents). nextMetaBonuses is staged continuously by syncProfile.
@@ -509,11 +515,15 @@ func (w *world) clearBattlefield() {
 	w.burstDenyFX = 0
 	w.healPopupAcc = 0
 	w.healPopupT = 0
+	w.riftTime = 0
+	w.riftCooldown = 0
+	w.riftAngle = -0.45
 	// Transient rune/hero mechanic zones, timers, stacks and deferred shots
 	// never carry across stages, retries or wave transitions that clear the field.
 	w.mech = runeMechState{swingMul: 1}
 	w.fatal = fatalHit{}
 	w.resetLampTide()
+	w.resetRiftTide()
 }
 
 // resetRun clears every trace of the previous run, including rune levels.
@@ -1023,6 +1033,7 @@ func (w *world) Step(in stepInput) bool {
 		w.finishStage()
 		return false
 	}
+	w.stepTideRift(dt)
 	w.stepHazards(dt)
 	if w.state != stateBattle {
 		return false

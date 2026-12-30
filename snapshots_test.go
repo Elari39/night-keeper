@@ -1026,6 +1026,36 @@ func TestRenderSnapshots(t *testing.T) {
 		}
 	}
 
+	// Batch 8 review snapshot: stage 5 tide-gate floor with the periodic
+	// tidal-rift hazard and Tide Warden's phase-two three-circle telegraph.
+	g = newNightGame(art, false, 46)
+	w = g.w
+	w.NewRun()
+	w.loadout.hero = heroBailu
+	w.loadout.weapon = weaponGreatsword
+	w.stage = 4
+	w.wave = 1
+	w.state = stateBattle
+	w.clearBattlefield()
+	w.waveBreak = 1e9
+	w.resetRiftTide()
+	w.riftCooldown = 0.2
+	w.player.pos = vec{640, 505}
+	w.player.prev = w.player.pos
+	w.player.hp, w.player.maxHP = 112, 145
+	w.player.energy = 58
+	w.addEnemy(kindBellPriest, vec{500, 350})
+	tideID := w.addEnemy(kindTideWarden, vec{640, 270})
+	tide := enemyByID(w, tideID)
+	tide.phase = 2
+	tide.hp = tide.maxHP * 2 / 5
+	tide.action = actTideWindup
+	tide.actionTimer = tideWardenBurstWindup * 0.35
+	tide.windupDur = tideWardenBurstWindup
+	tide.targetPos = w.player.pos
+	g.ui.settle(g.w)
+	saveGameFrame(t, g, "stage5_rift_battle.png")
+
 	// Batch 1B telegraph previews: locked-direction boss fan windup and the
 	// fixed-ray phase-two ring windup, rendered from production draw code.
 	g = newNightGame(art, false, 42)

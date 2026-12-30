@@ -383,18 +383,16 @@ func TestProfileRetryNeverDoubleCountsLifetimeStats(t *testing.T) {
 		t.Fatalf("final stage clear before confirm: before=%+v after=%+v", beforeLastClear, sLastClear)
 	}
 
-	// Confirm final StageClear -> Victory: only run-level counters change;
-	// lifetime kills/qtes/seconds must NOT be added a second time.
-	// Advance from stage index 2 clear through one more draft to final stage 3.
-	h.key(ui.KeySpace) // StageClear -> Upgrade
-	h.key(ui.Key1)     // -> Intro stage 4 (index 3)
-	h.key(ui.KeySpace) // -> Battle stage 4 (index 3)
-	h.quietBattle()
-	if w.stage != 3 || w.state != stateBattle {
-		t.Fatalf("expected battle on final stage index 3, got stage=%d state=%v", w.stage, w.state)
+	// Confirm the final StageClear -> Victory after advancing through stages 4
+	// and 5. Lifetime totals must not be added a second time on confirmation.
+	for stage := w.stage + 1; stage < len(stageDefs); stage++ {
+		h.key(ui.KeySpace) // StageClear -> Upgrade
+		h.key(ui.Key1)     // Upgrade -> next Intro
+		h.key(ui.KeySpace) // Intro -> Battle
+		h.quietBattle()
+		w.stageKills, w.stageQtes, w.stageTime = 4+stage, stage%2, 5
+		clearViaTransition(h)
 	}
-	w.stageKills, w.stageQtes, w.stageTime = 4, 0, 5
-	clearViaTransition(h)
 	sFinalClear := stats()
 	h.key(ui.KeySpace)
 	if w.state != stateVictory {
@@ -410,8 +408,8 @@ func TestProfileRetryNeverDoubleCountsLifetimeStats(t *testing.T) {
 		sv.TotalSeconds != sFinalClear.TotalSeconds || sv.BestTime != wantBest {
 		t.Fatalf("victory ledger mismatch:\n got %+v\nwant BestTime=%v totals from last clear=%+v", sv, wantBest, sLastClear)
 	}
-	// Failed-attempt times must NOT be inside BestTime, and BestStage reaches 4.
-	if sv.BestStage != 4 || !(sv.BestTime < sv.TotalSeconds-10) {
+	// Failed-attempt times must NOT be inside BestTime, and BestStage reaches 5.
+	if sv.BestStage != len(stageDefs) || !(sv.BestTime < sv.TotalSeconds-10) {
 		t.Fatalf("BestTime should exclude failed attempt durations: BestTime=%v TotalSeconds=%v", sv.BestTime, sv.TotalSeconds)
 	}
 	h.ticks(5)
@@ -450,7 +448,7 @@ func TestProfileManualRetryDoesNotUnlockNeverGiveUp(t *testing.T) {
 		t.Fatalf("manual R segment commit: kills=%d defeats=%d, want 17/0", s.TotalKills, s.Defeats)
 	}
 
-	// Clear stage 1, stage 2 (boss) and stage 3, then confirm victory on stage 4.
+	// Clear stage 1, stage 2 (boss), then the fourth and fifth stages.
 	w.stageKills, w.stageQtes = 6, 0
 	clearViaTransition(h)
 	h.key(ui.KeySpace)
@@ -459,18 +457,20 @@ func TestProfileManualRetryDoesNotUnlockNeverGiveUp(t *testing.T) {
 	h.quietBattle()
 	w.stageKills, w.stageQtes = 3, 0
 	clearViaTransition(h)
-	h.key(ui.KeySpace) // -> Upgrade for stage 4
-	h.key(ui.Key1)     // -> Intro stage 4 (index 3)
-	h.key(ui.KeySpace) // -> Battle stage 4
-	h.quietBattle()
-	w.stageKills, w.stageQtes = 8, 1
-	clearViaTransition(h)
+	for stage := w.stage + 1; stage < len(stageDefs); stage++ {
+		h.key(ui.KeySpace) // -> Upgrade
+		h.key(ui.Key1)     // -> next Intro
+		h.key(ui.KeySpace) // -> Battle
+		h.quietBattle()
+		w.stageKills, w.stageQtes = 8, stage%2
+		clearViaTransition(h)
+	}
 	h.key(ui.KeySpace)
 	if w.state != stateVictory {
 		t.Fatalf("expected victory, got %v", w.state)
 	}
 	s := store.statsSnapshot()
-	if s.Runs != 1 || s.Wins != 1 || s.TotalKills != 34 || s.TotalQtes != 4 ||
+	if s.Runs != 1 || s.Wins != 1 || s.TotalKills != 42 || s.TotalQtes != 4 ||
 		s.WinsAfterRetry != 0 || s.Defeats != 0 {
 		t.Fatalf("manual-retry victory stats: %+v", s)
 	}
@@ -487,7 +487,7 @@ func TestProfileManualRetryDoesNotUnlockNeverGiveUp(t *testing.T) {
 	h.key(ui.KeyEscape)
 	h.key(ui.KeyT) // abandon to title
 	s = store.statsSnapshot()
-	if w.state != stateTitle || s.Runs != 2 || s.Wins != 1 || s.TotalKills != 38 {
-		t.Fatalf("abandon run stats: state=%v stats=%+v (want Runs=2 Wins=1 Kills=38)", w.state, s)
+	if w.state != stateTitle || s.Runs != 2 || s.Wins != 1 || s.TotalKills != 46 {
+		t.Fatalf("abandon run stats: state=%v stats=%+v (want Runs=2 Wins=1 Kills=46)", w.state, s)
 	}
 }

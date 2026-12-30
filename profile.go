@@ -144,7 +144,7 @@ type achievementDef struct {
 }
 
 var achievementDefs = []achievementDef{
-	{ID: "first-victory", Name: "初灯长明", Desc: "首次完成四关守夜", Glyph: "灯", Goal: 1,
+	{ID: "first-victory", Name: "初灯长明", Desc: "首次完成五关守夜", Glyph: "灯", Goal: 1,
 		Current: func(st profileStats) int { return st.Wins }},
 	{ID: "no-hit", Name: "清风两袖", Desc: "无伤通过任意一关", Glyph: "净", Goal: 1,
 		Current: func(st profileStats) int { return st.NoHitStages }},

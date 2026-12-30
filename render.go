@@ -428,6 +428,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		}
 		g.drawPending(painter)
 		g.drawTideZone(painter)
+		g.drawRiftTide(painter)
 		g.drawMechZones(painter)
 		// Transition overlays dim the arena; the keeper is not part of the
 		// reward or victory tableaux and would otherwise peek between cards.
@@ -609,6 +610,16 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 				}
 				fillCircle(pt, b.x, b.y, 2.8, ui.RGBA(255, 214, 228, 0.72))
 			}
+			continue
+		}
+		if e.kind == kindTideWarden && e.action == actTideWindup {
+			progress := clamp01(1 - e.actionTimer/e.windupTotal(tideWardenBurstWindup))
+			for _, pos := range tideWardenBurstPositions(e.targetPos) {
+				glow(pt, pos.x, pos.y, riftPulseRadius*1.2, ui.RGB(102, 220, 232), float32(0.08+0.12*progress))
+				strokeCircle(pt, pos.x, pos.y, riftPulseRadius, 3, ui.RGBA(112, 224, 236, float32(0.42+0.26*progress)))
+				strokeCircle(pt, pos.x, pos.y, riftPulseRadius*(1-0.78*progress), 2, ui.RGBA(206, 248, 244, float32(0.46+0.24*progress)))
+			}
+			seg(pt, float32(e.pos.x), float32(e.pos.y), float32(e.targetPos.x), float32(e.targetPos.y), 2.2, ui.RGBA(120, 228, 238, 0.40))
 			continue
 		}
 		if e.kind == kindWarden && e.action == actTelegraph && e.dir.len() > 1e-6 {
@@ -936,7 +947,7 @@ func (a *artSet) bitmapForKind(k enemyKind) *ui.Bitmap {
 		return a.bellPriest
 	case kindCandlePuppet:
 		return a.candlePuppet
-	case kindXuanming:
+	case kindXuanming, kindTideWarden:
 		return a.xuanming
 	default:
 		return a.boss
@@ -1039,7 +1050,7 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			bob = math.Sin(t*1.8+float64(e.id)) * 0.8
 		case kindPaper, kindPaperlet:
 			bob = math.Sin(t*6.0+float64(e.id)*1.2) * 3.5
-		case kindBoss, kindXuanming:
+		case kindBoss, kindXuanming, kindTideWarden:
 			bob = math.Sin(t*1.8) * 4.0
 			scaleY = 1 + 0.02*math.Sin(t*2.7)
 			aura := cViolet

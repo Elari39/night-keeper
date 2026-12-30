@@ -183,7 +183,7 @@ func TestRouteHuntSpawnsAndSeedIsolation(t *testing.T) {
 		t.Fatal("offered route on final stage")
 	}
 	hunt.ContinueStageClear()
-	if hunt.state != stateVictory || hunt.rerollTokens != 3 || routeHistory(hunt.stageSummaries) != "猎夜道 → 猎夜道 → 猎夜道" {
+	if hunt.state != stateVictory || hunt.rerollTokens != 4 || routeHistory(hunt.stageSummaries) != "猎夜道 → 猎夜道 → 猎夜道 → 猎夜道" {
 		t.Fatal("incorrect route history or final stage payout")
 	}
 	hunt.NewRun()

@@ -48,8 +48,8 @@ func TestArenaEllipseParameterizedPerStageAndLegacyDefault(t *testing.T) {
 }
 
 func TestStage4DefinitionsScalingAndExtrapolationContinues(t *testing.T) {
-	if len(stageDefs) != 4 || len(stageScalingTable) != 4 {
-		t.Fatalf("expected 4 stages and 4 explicit scaling rows: stages=%d table=%d", len(stageDefs), len(stageScalingTable))
+	if len(stageDefs) != 5 || len(stageScalingTable) != 5 {
+		t.Fatalf("expected 5 stages and 5 explicit scaling rows: stages=%d table=%d", len(stageDefs), len(stageScalingTable))
 	}
 	st := stageDefs[3]
 	if st.name != "永夜灯冢" || !st.lampTide || st.bg != "bg_stage4.png" || !st.waves[2].boss {
@@ -61,20 +61,26 @@ func TestStage4DefinitionsScalingAndExtrapolationContinues(t *testing.T) {
 	if hp, dmg := stageScaling(3); hp != 145 || dmg != 130 {
 		t.Fatalf("stageScaling(3) = %d,%d, want 145,130", hp, dmg)
 	}
+	if hp, dmg := stageScaling(4); hp != 165 || dmg != 145 {
+		t.Fatalf("stageScaling(4) = %d,%d, want 165,145", hp, dmg)
+	}
 	// Beyond-table extrapolation must continue upward from the LAST table row
 	// (regression: hardcoded 130 base used to stall/drop after appending row 4).
-	if hp, dmg := stageScaling(4); hp != 160 || dmg != 140 {
-		t.Fatalf("stageScaling(4) = %d,%d, want 160,140 (145+15 / 130+10)", hp, dmg)
+	if hp, dmg := stageScaling(5); hp != 180 || dmg != 155 {
+		t.Fatalf("stageScaling(5) = %d,%d, want 180,155 (165+15 / 145+10)", hp, dmg)
 	}
 	if swiftVictorySeconds != 8*60 {
 		t.Fatalf("swiftVictorySeconds = %v, want 480s (8 min for 4 stages)", swiftVictorySeconds)
 	}
 	art := mustArt(t)
-	if len(art.bg) != 4 || art.bg[3] == nil || art.bgForStage(3) == nil {
-		t.Fatal("stage 4 background not loaded into artSet.bg[3]")
+	if len(art.bg) != 5 || art.bg[3] == nil || art.bg[4] == nil || art.bgForStage(4) == nil {
+		t.Fatal("stage 4/5 backgrounds not loaded into artSet")
 	}
 	if art.xuanming == nil || art.bitmapForKind(kindXuanming) != art.xuanming {
 		t.Fatal("xuanming boss sprite not bound in artSet / bitmapForKind")
+	}
+	if art.bitmapForKind(kindTideWarden) != art.xuanming {
+		t.Fatal("tide warden should use the bound boss sprite fallback")
 	}
 }
 

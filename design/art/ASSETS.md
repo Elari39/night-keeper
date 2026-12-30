@@ -2,7 +2,7 @@
 
 ## 生产概况
 
-- 工作目录：仓库根目录（除特别注明外，本文路径均相对仓库根目录）。本文记录**第一轮**基础美术（三张底图与四个旧立绘）；第二轮新增的四位守夜少女与四类妖物见文末「第二轮」章节。当前游戏运行时 `assets/px/` 中现有 19 个 PNG 文件（含批次 3B-1 新增的鸣铃祭司、阴烛傀，批次 3B-2 新增的玄冥灯主立绘与第 4 关底图）；`design/art/legacy/` 保留为第一轮来源档案，不再进入构建产物。
+- 工作目录：仓库根目录（除特别注明外，本文路径均相对仓库根目录）。本文记录**第一轮**基础美术（三张底图与四个旧立绘）；第二轮新增的四位守夜少女与四类妖物见文末「第二轮」章节。当前游戏运行时 `assets/px/` 中现有 20 个 PNG 文件（含批次 3B-1 新增的鸣铃祭司、阴烛傀，批次 3B-2 新增的玄冥灯主立绘与第 4 关底图，以及批次 8 复用风格的第 5 关底图）；`design/art/legacy/` 保留为第一轮来源档案，不再进入构建产物。
 - 生成工具：`img-gen` Skill（`scripts/img_gen.py`），全部 8 张成图使用默认 `generate` 路由 `l0veyou / gpt-image-2-6-full`；未使用任何 `edit` 请求；未读取或输出 `config.json` 的密钥。
 - 统一画风：东方志怪绘本方向，夜色为深靛蓝、墨青、青绿与紫黑，边缘琥珀暖灯/旧金与青色冷光对照；水彩晕染叠加厚涂、清晰轮廓。底图偏写实风景，立绘为略 Q 版、轮廓清楚的 RGBA 精灵。
 - 提示词：8 个 UTF-8 文件在 `design/art/prompts/<name>.txt`；全部明确禁止文字、字母、数字、Logo、UI、水印、边框/画框，立绘额外明确 `isolated on transparent background, real alpha channel, no background, no shadow, no checkerboard`。
@@ -197,6 +197,15 @@
 
 ---
 
+## 第七轮：批次 8 第 5 关底图与环境叠加（潮门天阙、潮门遗将）
+
+- `bg_stage5`（第 5 关「潮门天阙」底图）：批次 8 先复用 `bg_stage4.png` 的无文字底图并以独立文件名嵌入，运行时通过 `render_stage5.go` 叠加潮线与潮汐裂隙提示，避免为本批次引入未经目检的新生成素材。最终文件 `assets/px/bg_stage5.png`。
+- **Boss 美术说明**：潮门遗将当前暂时复用玄冥灯主的主立绘 fallback，新增内容集中在战斗动作、三圈爆裂预警、八向环弹与二阶段特效，没有新增未经目检的 Boss 立绘。
+- 游戏内集成快照 `stage5_rift_battle.png` 来自 `TestRenderSnapshots`，展示第五关潮汐裂隙与潮门遗将二阶段蓄力预警。快照目检通过后才同步到 `docs/preview/`。
+
+
+---
+
 ## 第六轮：批次 P3 管线安全审计、依赖锁定与交付预览同步
 
 - **依赖锁定**：新增 `design/art/requirements.txt`，以本机 `pip show` 实测版本钉住 `pillow==12.2.0`、`fonttools==4.62.1`（fontTools 版本与 `.github/workflows/ci.yml` 固定安装版本一致）。开发环境子集字体已含 GB2312 一、二级 6763 汉字，`build_fonts.py --check` 实测检查全部 `.go` 文案 0 缺失。
@@ -207,4 +216,4 @@
   - 默认跳过已有原图（防重扣，`--force` 显式重做）；`--dry-run` 无需端点或 key、不写回执/原图，只写提示词；HTTP 400 参数降级仅对明确的 background/size 拒绝保留一次。离线 9 组测试全部通过，仓库内 `.py` 已 grep 确认不含任何硬编码生图域名。
 - **`process_pixel.py` 参数补全**：保留 `main()` guard 与 `--only`/`--dry-run`/`--no-legacy`，新增 `--raw-dir`/`--out-dir`（默认仍为 `design/art/pixel_raw` 与 `assets/px`）以及 `xuanming` 原图回退查找（`gen_content_art.py` 把玄冥原图存于 `design/art/raw/xuanming_raw.png`）。已验证 `--help` 与 `--dry-run` 对 `assets/px` 与预览图**零写入**；`--dry-run` 现能解析全部 11 个立绘原图；向临时 `--out-dir` 单独输出 `xuanming.png` 与已入库 `assets/px/xuanming.png` **逐像素完全一致**。
 - **`verify_exe_icon.py` 检查**：脚本只把重构出的 ICO/PNG 写到 `design/art/preview/`（已跟踪文件重构字节一致），**从不写 `docs/preview/` 或 `assets/`**。P3 用 `build.ps1` 产出的发布 exe 实测 Windows Shell `ExtractIconExW` 图标数 = 1，重构 ICO 含全部 7 种尺寸（16/24/32/48/64/128/256）。
-- **交付预览同步**：`docs/preview/` 已按最新生产代码重新渲染 `TestRenderSnapshots`（52 张）并逐张目检后更新，替换了此前停留在旧版文案（如「三关」、旧 14 灯印构图）的 12 张旧图并新增 6 张亮点图（第 4 关灯潮战、玄冥第二波螺旋预警、天赋面板、灯录 Hub、夜行图鉴、进阶挑战面板）；所有 PNG 均与测试输出字节一致。
+- **交付预览同步**：`docs/preview/` 已按最新生产代码重新渲染 `TestRenderSnapshots`（当前 58 张测试快照）并逐张目检后更新，替换了此前停留在旧版文案（如「三关」、旧 14 灯印构图）的 12 张旧图并新增亮点图（包含第 4 关灯潮战、第五关潮汐战、玄冥第二波螺旋预警、天赋面板、灯录 Hub、夜行图鉴、进阶挑战面板）；所有已入库 PNG 均与对应测试输出字节一致。

@@ -19,6 +19,8 @@ const (
 	kindCandlePuppet
 	// Batch 3B-2 boss appended before enemyKindCount (0..10 never shift).
 	kindXuanming
+	// Batch 8 boss appended after existing kinds so save/replay enemy IDs stay stable.
+	kindTideWarden
 	enemyKindCount // keep last; appended kinds go above this marker
 )
 
@@ -38,6 +40,7 @@ const (
 	actBellChant
 	actIgnite
 	actSpiralWindup
+	actTideWindup
 )
 
 const (
@@ -105,6 +108,7 @@ type enemy struct {
 	chargeCD         float64
 	ringCD           float64
 	summonCD         float64
+	tideCD           float64
 
 	spiralSecondTimer float64 // countdown for pending offset second spiral wave (>0 draws ray telegraph)
 	spiralSecondAngle float64 // locked angle for that pending second wave
@@ -151,6 +155,7 @@ var stageScalingTable = [...][2]int{
 	{115, 110}, // stage index 1
 	{130, 120}, // stage index 2
 	{145, 130}, // stage index 3 (永夜灯冢)
+	{165, 145}, // stage index 4 (潮门天阙)
 }
 
 func stageScaling(stage int) (hpPercent, dmgPercent int) {
@@ -414,6 +419,8 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 	if enemySpecFor(e.kind).isBoss {
 		if e.kind == kindXuanming {
 			w.stepBossXuanming(e, dt)
+		} else if e.kind == kindTideWarden {
+			w.stepBossTideWarden(e, dt)
 		} else {
 			w.stepBoss(e, dt)
 		}
@@ -884,6 +891,9 @@ func (w *world) enterBossPhaseTwo(e *enemy) {
 	e.chargeCD = 2.5
 	e.ringCD = 4.0
 	e.summonCD = 6.0
+	if e.kind == kindTideWarden {
+		e.tideCD = 2.5
+	}
 	e.chargeHit = false
 	e.spiralSecondTimer = 0
 	w.shake = max(w.shake, 10)
@@ -893,6 +903,8 @@ func (w *world) enterBossPhaseTwo(e *enemy) {
 	label := "魇狂！"
 	if e.kind == kindXuanming {
 		label = "玄冥怒潮！"
+	} else if e.kind == kindTideWarden {
+		label = "裂潮开启！"
 	}
 	w.addPopup(vec{e.pos.x, e.pos.y - e.radius - 34}, label, popViolet)
 }
@@ -1048,7 +1060,7 @@ func (w *world) enemyTouch(e *enemy) {
 		if w.hurtPlayerFrom(e.damage, e.pos, e.source(attackTouch)) {
 			e.touchCD = 0.9
 		}
-	case kindBoss, kindXuanming:
+	case kindBoss, kindXuanming, kindTideWarden:
 		if e.action == actPhaseShift {
 			return
 		}

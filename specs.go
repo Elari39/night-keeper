@@ -25,8 +25,9 @@ const (
 )
 
 const (
-	bossVariantGloommaw = 0
-	bossVariantXuanming = 1
+	bossVariantGloommaw   = 0
+	bossVariantXuanming   = 1
+	bossVariantTideWarden = 2
 )
 
 type enemySpec struct {
@@ -148,6 +149,14 @@ var enemySpecs = [enemyKindCount]enemySpec{
 		isBoss: true, bossVariant: bossVariantXuanming,
 		chargeThreat: true, holdGround: true, spawnInset: 42,
 		desc: "第四关首领。锁定冲杀并留下落点余烬、扇形弹幕与援军召唤；半血进入玄冥怒潮，释放错开 18° 的双波螺旋环弹（第二波预警线先亮 0.45s 再发射）。",
+	},
+	kindTideWarden: {
+		name: "潮门遗将", hp: 1080, radius: 50, speed: 82, chargeSpeed: 450, chargeTime: 0.66,
+		damage: 18, shotDamage: 16, chargeDamage: 34,
+		spriteSize: 248, killFX: fxGold, barTone: hpBarRose, pendingRadius: 82,
+		isBoss: true, bossVariant: bossVariantTideWarden,
+		chargeThreat: true, holdGround: true, spawnInset: 44,
+		desc: "第五关首领。锁定潮汐冲杀与扇形弹幕；半血进入裂潮阶段，连续锁定三处潮汐爆裂圈并在爆裂后释放环形弹。",
 	},
 }
 

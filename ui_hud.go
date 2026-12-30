@@ -265,6 +265,8 @@ func drawBossGauge(pt *ui.Painter, boss *enemy) {
 		phaseText = "二阶段 · 魇狂"
 		if boss.kind == kindXuanming {
 			phaseText = "二阶段 · 玄冥怒潮"
+		} else if boss.kind == kindTideWarden {
+			phaseText = "二阶段 · 裂潮"
 		}
 	}
 	labelMid(pt, 640, by+bh/2, ui.Span{

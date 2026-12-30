@@ -51,6 +51,7 @@ type stageDef struct {
 	bg       string
 	rx, ry   float64      // arena ellipse radii (0 -> default 540/275)
 	lampTide bool         // stage 4 environmental warm lamp-tide safe zone
+	riftTide bool         // stage 5 periodic tidal-rift hazard pattern
 	huntFoes [2]enemyKind // additional swift/fury elites for the first two waves
 	waves    []waveDef
 }
@@ -93,6 +94,16 @@ var stageDefs = []stageDef{
 			{groups: []spawnGroup{{kindMist, 2}, {kindCrow, 2}, {kindBellPriest, 1}, {kindPaper, 2}}},
 			{groups: []spawnGroup{{kindStone, 2}, {kindCandlePuppet, 2}, {kindBellPriest, 1}, {kindImp, 2}, {kindMoth, 2}}},
 			{boss: true, groups: []spawnGroup{{kindXuanming, 1}}},
+		},
+	},
+	{
+		label: "第五关", name: "潮门天阙", bg: "bg_stage5.png", rx: 480, ry: 235, riftTide: true,
+		huntFoes: [2]enemyKind{kindBellPriest, kindCandlePuppet},
+		tagline:  "潮声越过天门，裂隙反复吞吐。踏着预警间隙，终结潮门遗将。",
+		waves: []waveDef{
+			{groups: []spawnGroup{{kindCrow, 2}, {kindImp, 2}, {kindPaper, 2}, {kindBellPriest, 1}}},
+			{groups: []spawnGroup{{kindStone, 2}, {kindWarden, 1}, {kindCandlePuppet, 2}, {kindMoth, 2}, {kindBellPriest, 1}}},
+			{boss: true, groups: []spawnGroup{{kindTideWarden, 1}}},
 		},
 	},
 }
