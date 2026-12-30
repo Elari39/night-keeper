@@ -505,9 +505,19 @@ func slideY(pt *ui.Painter, dy float64, draw func()) {
 // break at spaces and keeps common closing punctuation attached to its line.
 // Uses one rune buffer per call and binary search with local monotonic guard so
 // we do O(n log n) string conversions instead of O(n^2) prefix allocations, while
-// preserving the exact break decisions of the linear reference (verified by
-// TestWrapCJKMatchesLinearReference across widths and mixed scripts).
+// preserving the exact break decisions of the linear reference. Repeated UI
+// copy is served from the bounded shared text-layout cache.
 func wrapCJK(pt *ui.Painter, text string, size float32, weight int, maxWidth float64) []string {
+	key := makeTextLayoutKey(text, size, weight, maxWidth)
+	if lines, ok := cachedWrapCJK(key); ok {
+		return lines
+	}
+	lines := wrapCJKUncached(pt, text, size, weight, maxWidth)
+	cacheWrapCJK(key, lines)
+	return lines
+}
+
+func wrapCJKUncached(pt *ui.Painter, text string, size float32, weight int, maxWidth float64) []string {
 	span := styleSpan(ui.Span{Text: text, Size: size, Weight: weight, Color: uiPaper, Font: fontSans})
 	measure := func(s string) float64 {
 		span.Text = s
@@ -596,8 +606,19 @@ func wrapCJK(pt *ui.Painter, text string, size float32, weight int, maxWidth flo
 }
 
 // fitText trims supplementary copy to one line with an ellipsis using binary
-// search instead of removing one rune and re-measuring on every step.
+// search instead of removing one rune and re-measuring on every step. Repeated
+// UI copy is served from the bounded shared text-layout cache.
 func fitText(pt *ui.Painter, text string, size float32, weight int, maxWidth float64) string {
+	key := makeTextLayoutKey(text, size, weight, maxWidth)
+	if shown, ok := cachedFitText(key); ok {
+		return shown
+	}
+	shown := fitTextUncached(pt, text, size, weight, maxWidth)
+	cacheFitText(key, shown)
+	return shown
+}
+
+func fitTextUncached(pt *ui.Painter, text string, size float32, weight int, maxWidth float64) string {
 	span := styleSpan(ui.Span{Text: text, Size: size, Weight: weight, Color: uiPaper, Font: fontSans})
 	span.Text = text
 	w, _ := pt.MeasureText(0, span)

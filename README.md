@@ -440,6 +440,7 @@ setup_render.go    共享英雄/灯器强调色、精修武器矢量图标、灯
 render.go          1280×720 逻辑坐标、战斗场景与特效、共享绘制基元与通用线段 seg
 render_stage5.go   第五关潮线与潮汐裂隙地面提示
 ui_theme.go        统一墨蓝玻璃、暖金焦点与纸色排版的主题色板与基础组件
+ui_text_cache.go   有界中文换行与单行截断缓存，复用静态 UI 文案布局
 ui_fonts.go        内嵌可变字体注册（带系统字体回退）与 styleSpan 字体分工
 ui_widgets.go      统一主/次按钮、开关胶囊、标签、焦点框与灯印流式徽章组件
 ui_motion.go       入场动效、悬停/按压反馈、血条拖尾、能量缓动与减弱闪烁
@@ -534,11 +535,12 @@ CHANGELOG.md        变更记录
   - `BenchmarkDrawFrameOnly`（纯软件绘制）：**150.0–168.8 ms/op**，约 `61.2–61.8 KB/op`、`809–815 allocs/op`；`BenchmarkBattleFrameDraw`（含每帧 `tt.Image()` 像素读回）：**147.5–210.2 ms/op**，约 `3.75 MB/op`、`808–814 allocs/op`（无头 CPU 软件光栅器口径，不代表真实窗口 GPU 帧率）；
   - `BenchmarkNewSoundsSynth`：约 **0.50 s/op**（全 23 音效离线 PCM 合成，后台运行不影响窗口启动）。
 - **第 7 批渲染分层基准**：新增 `BenchmarkRenderLayers/Background|Particles|Actors|Telegraphs|HUD|Scene` 与 `BenchmarkRenderSceneReducedEffects`，分别观察背景、粒子、角色、危险预警、HUD、完整场景和低特效场景。AMD Ryzen 7 6800H / Windows amd64 本机三次复跑（`benchtime=300ms`）中，完整场景为 **250–254 µs/op**，低特效场景为 **205–214 µs/op**，约减少 **16–20%**；基准只适合同机相对比较，默认使用 Mygo 无头 CPU 软件光栅器。低特效场景跳过装饰性粒子、残影、速度线和环境脉动，`drawHazards` 与 `drawTelegraphs` 始终保留。
+- **第 9 批文字布局缓存**：`wrapCJK` 与 `fitText` 以文案、字号、字重和宽度为键使用有界共享缓存，静态 UI 文案在稳态帧中不再重复测宽。`BenchmarkWrapCJK`（单次迭代包含 16 段重复换行）本机三次复跑为 **3.3–3.4 µs/op**、**48 B/op**、**1 allocs/op**；缓存容量达到 2048 条后整体清理，避免运行期动态文案长期增长。输出通过旧线性参考逐字等价测试。
 - **稳态零分配断言**：`TestStepProjectilesSteadyStateAllocFree` 测远弹基线，`TestBusyProjectileCollisionAllocFree` 测 24 个穿透弹 + 24 颗敌弹互消 + 16 个目标的繁忙碰撞稳态（伤害飘字数字使用 0–999 预格式化查表字符串、弹体命中切片预留 cap 64、特效缓冲复用至上限），两者均断言 `AllocsPerRun == 0`。
 - **快速门禁与 `-short` 真实含义**：`.\scripts\check.ps1 -Short`（即 `go test -short ./...`）现在会跳过软件渲染快照（`TestRenderSnapshots`、`TestBattleFrameScalesTo960x540`）和真实多兆字节 BGM PCM 合成测试，但仍执行纯逻辑单测、全部真实 View 输入测试、带胜率/终止性断言的 Bot 平衡矩阵（三策略各 12 局，约 0.3s）与使用微型静音假 PCM builder 的音乐引擎状态机测试（毫秒级）。音乐引擎支持注入 `buildTrack`/`buildWar` builder，未就绪曲目的音量更新现在先于提前 return 执行（修复 Boss 曲合成窗口内静音/暂停压低失效），静音时也不再触发 Boss 曲合成。`-race` 需要 `CGO_ENABLED=1` 与 C 编译器（本机 mingw 位于 `C:\MinGW\w64devkit\bin`，在 Git Bash 中运行 `export PATH="/c/MinGW/w64devkit/bin:$PATH" && CGO_ENABLED=1 CC='C:/MinGW/w64devkit/bin/gcc.exe' go test -short -race ./...` 已实测通过，本机含全量竞态插桩耗时约 120–155s；仅给 `CC` 全路径但不把该 `bin` 加入 `PATH` 会因找不到汇编器 `as` 失败；GitHub `windows-latest` CI 已显式设置 `CGO_ENABLED=1`）。
 - **CI 与字体门禁**：新增 `.github/workflows/ci.yml`（`windows-latest`：PR 跑字体子集 `--check`、`check.ps1 -Short`、`-short -race` 与发布构建；push/手动触发额外跑非短测全量并上传 14 天 exe 构件；只配置本地文件，是否推送远端由维护者决定）。`py -3 design/art/build_fonts.py --check`（或指定 Python 解释器运行）只读校验内嵌子集字体仍覆盖当前 `.go` 源码用到的全部中文/常用标点/ASCII 字符及 `wght` 轴，防止新增生僻文案出现豆腐块。
 - **音频与反馈**：配乐时长、立体声、响度、峰值与循环接缝；场景曲目切换；特效上限与时序回收；顿帧/震屏/各类武器事件。
-- **性能细节**：`stats()` 按（英雄、灯器、灯印等级、开局加成、本关奇遇）组合缓存并在直接改写等级/配装后失效（`TestStatsCacheMatchesCompute`）；弹体命中记录使用小切片并在回旋返程清空（`TestFriendlyProjectileHitListDeduplicates`）；Boss 曲目与战鼓层仅在首次请求时合成（`TestMusicEngineLazilyBuildsBossTrack`）。
+- **性能细节**：`stats()` 按（英雄、灯器、灯印等级、开局加成、本关奇遇）组合缓存并在直接改写等级/配装后失效（`TestStatsCacheMatchesCompute`）；`wrapCJK`/`fitText` 复用有界文字布局缓存（`TestTextLayoutCacheReusesExactResults`）；弹体命中记录使用小切片并在回旋返程清空（`TestFriendlyProjectileHitListDeduplicates`）；Boss 曲目与战鼓层仅在首次请求时合成（`TestMusicEngineLazilyBuildsBossTrack`）。
 - **自动对战**。短测和全量都会运行 `TestFightBotBalance`、`TestFightBotAllWeaponsClear` 与 `TestFightBotHeroWeaponSmoke`，检查三种策略、四名角色 × 六件灯器的通关能力和流程终止性。全量另有 `TestFightBotRouteMatrix`，用两个固定种子分别测试四名角色、六件灯器、A0/A3 和两条路线，共 192 局。运行 `go test -v -run '^TestFightBot(RouteMatrix|HeroWeaponSmoke)$' .` 查看分组胜场、通关用时、承伤和绝技次数。自动玩家全程走同一路线，无重试，也不使用重骰，结果仅供回归对比。
 - **进化与奇遇测试**。`TestFightBotEvolutionMatrix` 覆盖四位角色、六件灯器、两条路线和 A0/A3，共 96 局。每局从进化配方、铁骨和灯煌起步，有奇遇就参与。另有专项测试验证两次重试、扣费边界、种子复现、各灯器命中行为及延迟伤害来源。
 - **测试提速**：`mustArt` 通过 `sync.Once` 缓存只读 `artSet` 位图解码（此前每个 harness 测试都重新解码全部运行时 PNG，累计浪费约 10 秒）；`juice_test.go` 的音乐时长检查直接复用同一份已合成 PCM 构造 `audio.Sound`，不再为读 Duration 重复合成一次标题曲。
