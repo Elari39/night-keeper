@@ -47,20 +47,21 @@ func main() {
 	mygo.Theme.SetSource(mygo.ThemeDark)
 	mygo.App.WhenReady(func() {
 		ww := g.prefs.WindowW
-		if ww < 960 {
+		if ww < minWindowContentW {
 			ww = 1280
 		}
 		wh := g.prefs.WindowH
-		if wh < 540 {
+		if wh < minWindowContentH {
 			wh = 720
 		}
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "夜行灯守 · Night Keeper",
 			Width:           ww,
 			Height:          wh,
-			MinWidth:        960,
-			MinHeight:       540,
+			MinWidth:        minWindowContentW,
+			MinHeight:       minWindowContentH,
 			UseContentSize:  true,
+			Hidden:          true,
 			TitleBarStyle:   mygo.TitleBarHidden,
 			BackgroundColor: windowInk,
 			FullScreen:      g.prefs.Fullscreen,
@@ -72,6 +73,30 @@ func main() {
 		g.onToggleFullscreen = func() { w.ToggleFullScreen() }
 		g.queryFullscreen = w.IsFullScreen
 		g.queryMaximized = w.IsMaximized
+		// Mygo sizes the initial content in DIPs but limits the native
+		// tracking rectangle. Measure the frame so the limit includes it.
+		lastMinW, lastMinH := 0, 0
+		updateMinimum := func() {
+			if w.IsFullScreen() || w.IsMaximized() || w.IsMinimized() {
+				return
+			}
+			outerW, outerH := w.Size()
+			contentW, contentH := w.ContentSize()
+			if contentW <= 0 || contentH <= 0 {
+				return
+			}
+			minW := minWindowContentW + max(0, outerW-contentW)
+			minH := minWindowContentH + max(0, outerH-contentH)
+			if minW != lastMinW || minH != lastMinH {
+				w.SetMinimumSize(minW, minH)
+				lastMinW, lastMinH = minW, minH
+			}
+		}
+		w.OnResize(updateMinimum)
+		w.OnReadyToShow(func() {
+			updateMinimum()
+			w.Show()
+		})
 		// Embedded lantern icon for the window title bar and taskbar button.
 		if png, err := fs.ReadFile(assetsFS, "assets/ui/nightkeeper_icon.png"); err == nil {
 			if err := w.SetIcon(png); err != nil {

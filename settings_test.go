@@ -207,6 +207,28 @@ func TestFullscreenRequestAndWindowSizePersistence(t *testing.T) {
 	}
 }
 
+func TestWindowSizeMemoryAtFractionalDPILimit(t *testing.T) {
+	h := newHarness(t, 195, 1280, 720)
+	store, _ := attachTestProfile(t, h)
+	g := h.g
+	g.steps = 120
+	g.viewContentW = minWindowContentW - 0.7
+	g.viewContentH = minWindowContentH - 0.7
+	g.syncProfile()
+	got := store.settings()
+	if got.WindowW != minWindowContentW || got.WindowH != minWindowContentH {
+		t.Fatalf("DPI rounding discarded the minimum size: %dx%d", got.WindowW, got.WindowH)
+	}
+
+	g.steps += 120
+	g.viewContentW = 1100
+	g.viewContentH = 530
+	g.syncProfile()
+	if got := store.settings(); got.WindowW != minWindowContentW || got.WindowH != minWindowContentH {
+		t.Fatalf("saved an undersized window: %dx%d", got.WindowW, got.WindowH)
+	}
+}
+
 func TestSettingsLayoutRectsAndTargetMapping(t *testing.T) {
 	overlap := func(a, b boxRect) bool {
 		return a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h

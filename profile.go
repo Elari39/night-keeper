@@ -18,6 +18,11 @@ import (
 // silently with defaults.
 const profileVersion = 4
 
+const (
+	minWindowContentW = 960
+	minWindowContentH = 540
+)
+
 // swiftVictorySeconds is the target time for the "疾风守夜" achievement.
 const swiftVictorySeconds = 8 * 60
 
@@ -80,10 +85,10 @@ func validProfileSettings(s profileSettings) bool {
 			return false
 		}
 	}
-	if s.WindowW != 0 && (s.WindowW < 960 || s.WindowW > 7680) {
+	if s.WindowW != 0 && (s.WindowW < minWindowContentW || s.WindowW > 7680) {
 		return false
 	}
-	if s.WindowH != 0 && (s.WindowH < 540 || s.WindowH > 4320) {
+	if s.WindowH != 0 && (s.WindowH < minWindowContentH || s.WindowH > 4320) {
 		return false
 	}
 	for _, b := range s.Binds {

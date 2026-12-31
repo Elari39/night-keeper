@@ -53,10 +53,13 @@ func (g *nightGame) syncProfile() {
 	}
 	// Persist settled non-fullscreen window content size at most once per second
 	// when it actually moved (never resizes the window back -> no feedback loop).
-	if !g.fullscreen && (g.queryMaximized == nil || !g.queryMaximized()) && g.viewContentW >= 960 && g.viewContentH >= 540 &&
+	// Content and tracking sizes may round in opposite directions at fractional DPI.
+	const windowRoundingTolerance = 1
+	if !g.fullscreen && (g.queryMaximized == nil || !g.queryMaximized()) &&
+		g.viewContentW >= minWindowContentW-windowRoundingTolerance && g.viewContentH >= minWindowContentH-windowRoundingTolerance &&
 		g.steps-g.lastWindowSaveStep >= 60 {
-		wInt := int(math.Round(g.viewContentW))
-		hInt := int(math.Round(g.viewContentH))
+		wInt := max(minWindowContentW, int(math.Round(g.viewContentW)))
+		hInt := max(minWindowContentH, int(math.Round(g.viewContentH)))
 		if absInt(wInt-g.prefs.WindowW) >= 4 || absInt(hInt-g.prefs.WindowH) >= 4 {
 			g.prefs.WindowW = wInt
 			g.prefs.WindowH = hInt
