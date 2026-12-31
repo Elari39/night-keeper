@@ -358,8 +358,17 @@ func TestReducedFlashingDisablesKeeperStrobeAndFreezesSpawnClock(t *testing.T) {
 
 	g.ui.reduced = true
 	reducedOnBlinkFrame := renderEffectCanvas(t, func(p *ui.Painter) { g.drawKeeper(p, 1) })
-	if !bytes.Equal(reducedOnBlinkFrame.Pix, normalShow.Pix) {
-		t.Fatal("reduced-flashing mode still hid the keeper on a blink-phase frame")
+	g.w.player.hurtFlash = hShow
+	reducedOnVisibleFrame := renderEffectCanvas(t, func(p *ui.Painter) { g.drawKeeper(p, 1) })
+	if !bytes.Equal(reducedOnBlinkFrame.Pix, reducedOnVisibleFrame.Pix) {
+		t.Fatal("reduced-flashing mode changed the hurt sprite between blink phases")
+	}
+	// The reduced-effects background differs from the standard light pool.
+	// Sample the opaque sprite core to verify a visible keeper in both modes.
+	const cx, cy = 635, 375
+	if reducedOnBlinkFrame.RGBAAt(cx, cy) != normalShow.RGBAAt(cx, cy) ||
+		reducedOnBlinkFrame.RGBAAt(cx, cy) == normalBlink.RGBAAt(cx, cy) {
+		t.Fatal("reduced-flashing mode did not retain the keeper on a blink-phase frame")
 	}
 
 	// Spawn circles freeze ambient rotation/pulse in reduced mode and while

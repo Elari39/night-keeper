@@ -422,10 +422,10 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		// information is never removed by an accessibility preference.
 		if !g.ui.reduced {
 			g.drawMotes(painter)
-			g.drawBursts(painter)
 			g.drawShockwaves(painter)
 			g.drawTrails(painter)
 		}
+		g.drawBursts(painter)
 		g.drawPending(painter)
 		g.drawTideZone(painter)
 		g.drawRiftTide(painter)
@@ -442,7 +442,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 			g.drawMechPlayerBadges(painter)
 		}
 		g.drawProjectiles(painter, alpha)
-		if keepKeeper && !g.ui.reduced {
+		if keepKeeper {
 			g.drawSlashArc(painter, alpha)
 		}
 		if !g.ui.reduced {
@@ -1191,17 +1191,11 @@ func (g *nightGame) drawProjectiles(pt *ui.Painter, alpha float64) {
 			strokeCircle(pt, at.x, at.y, pr.radius+3, 1.5, cGold.Alpha(0.74))
 		}
 		switch pr.shape {
-		case projArrow, projSunArrow:
+		case projSunArrow:
+			g.drawSunArrow(pt, at, ang, pr.radius)
+		case projArrow:
 			col := cCyan
-			if pr.shape == projSunArrow {
-				col = cGold
-			}
 			length := 26.0 + pr.radius*0.8
-			if pr.shape == projSunArrow {
-				length, col = 58, cGold
-				glow(pt, at.x, at.y, 46, col, 0.46)
-				seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), 9, col.Alpha(0.30))
-			}
 			if l := pr.vel.len(); l > 1e-6 {
 				tail := at.sub(pr.vel.scale(min(34, l*0.05) / l))
 				seg(pt, float32(tail.x), float32(tail.y), float32(at.x), float32(at.y), 10, ui.RGBA(4, 9, 22, 0.58))
@@ -1257,6 +1251,8 @@ func (g *nightGame) drawProjectiles(pt *ui.Painter, alpha float64) {
 				fillCircle(pt, pr.radius*0.35, 0, 4, cCream.Alpha(float32(fade)))
 				strokeCircle(pt, 0, 0, pr.radius*1.23, 1.6, cCream.Alpha(float32(0.34*fade)))
 			})
+		case projStar:
+			g.drawStarShot(pt, pr, at, ang)
 		default:
 			col := cCyan
 			if pr.homing {
@@ -1268,17 +1264,6 @@ func (g *nightGame) drawProjectiles(pt *ui.Painter, alpha float64) {
 			strokeCircle(pt, at.x, at.y, pr.radius*0.86, 1.8, col.Alpha(0.78))
 			fillCircle(pt, at.x, at.y, pr.radius*0.64, col)
 			fillCircle(pt, at.x, at.y, pr.radius*0.30, cCream)
-			if pr.shape == projStar {
-				for j := range 4 {
-					a := float64(j)*math.Pi/2 + float64(pr.age)*7
-					ra := float32(pr.radius * 0.5)
-					rb := float32(pr.radius * 1.42)
-					ca, sa := float32(math.Cos(a)), float32(math.Sin(a))
-					seg(pt, float32(at.x)+ca*ra, float32(at.y)+sa*ra, float32(at.x)+ca*rb, float32(at.y)+sa*rb, 5.2, ui.RGBA(4, 9, 22, 0.62))
-					seg(pt, float32(at.x+math.Cos(a)*pr.radius*0.5), float32(at.y+math.Sin(a)*pr.radius*0.5),
-						float32(at.x+math.Cos(a)*pr.radius*1.4), float32(at.y+math.Sin(a)*pr.radius*1.4), 2.5, cCream.Alpha(0.82))
-				}
-			}
 		}
 	}
 }
@@ -1287,8 +1272,8 @@ func (g *nightGame) drawTrails(pt *ui.Painter) {
 	w := g.w
 	for _, tr := range w.trails {
 		k := clamp01(tr.life / tr.maxLife)
-		tint := ui.RGBA(132, 228, 236, float32(0.34*k))
-		size := 92.0
+		tint := keeperLighting[w.loadout.hero].accent.Alpha(float32(0.38 * k))
+		size := 96.0
 		pt.ImageRegion(g.art.heroes[w.loadout.hero], ui.Rect{}, ur(tr.pos.x-size/2, tr.pos.y-size/2-6, size, size),
 			ui.ImageOptions{Tint: tint, FlipX: tr.dir.x < -0.1})
 	}
@@ -1301,9 +1286,25 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 	t := g.ambientTime()
 	pulse := g.battlePulse(3.4, 0)
 
+	look := pl.facing
+	if pl.attackTimer > 0 {
+		look = pl.attackDir
+	}
+	flip := look.x < -0.1
+	light := keeperLighting[w.loadout.hero]
+	lightX := light.x
+	if flip {
+		lightX = -lightX
+	}
 	toneA, toneB := lanternGlowPalette(g.cosmeticTone)
-	glow(pt, at.x, at.y-2, 104, toneA, float32(0.12+0.045*pulse))
-	glow(pt, at.x+18, at.y-8, 42, toneB, float32(0.17+0.07*pulse))
+	// The reflected light sits behind the sprite and follows its held lamp.
+	glow(pt, at.x, at.y+16, 64, light.accent, float32(0.19+0.045*pulse))
+	glow(pt, at.x+lightX, at.y+light.y, 44, toneB, float32(0.21+0.07*pulse))
+	if !g.ui.reduced {
+		glow(pt, at.x-lightX*0.34, at.y-22, 45, toneA, 0.13)
+		strokeArc(pt, at.x, at.y+16, 28, 0.20, 0.90, 1.5, light.lamp.Alpha(0.30))
+		strokeArc(pt, at.x, at.y+16, 28, 2.23, 2.94, 1.5, light.lamp.Alpha(0.30))
+	}
 	if pl.energy >= energyMax {
 		glow(pt, at.x, at.y, 112, cCyan, float32(0.10+0.08*pulse))
 		strokeCircle(pt, at.x, at.y+6, 56+3*pulse, 2, cGold.Alpha(float32(0.36+0.28*pulse)))
@@ -1320,7 +1321,7 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 	// The longer post-hit and lantern-burst i-frames keep the keeper readable.
 	blink := !g.ui.reduced && pl.hurtFlash > 0 && int(pl.hurtFlash*24)%2 == 0
 	if !blink {
-		size := 100.0
+		size := 106.0
 		bob := 0.0
 		if pl.pos.sub(pl.prev).len() > 0.02 || pl.dashTimer > 0 {
 			bob = math.Sin(t*12) * 2.2
@@ -1334,16 +1335,14 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 			lunge = pl.attackDir.scale(math.Sin(prog*math.Pi) * 7)
 		}
 		cx := at.x + lunge.x
-		cy := at.y - 7 + bob + lunge.y
-		look := pl.facing
+		cy := at.y - 10 + bob + lunge.y
 		tilt := -look.x * 10
 		if pl.attackTimer > 0 {
 			tilt = -pl.attackDir.x * 15
-			look = pl.attackDir
 		}
-		opts := ui.ImageOptions{FlipX: look.x < -0.10}
+		opts := ui.ImageOptions{FlipX: flip}
 		if pl.dashTimer > 0 {
-			opts.Tint = ui.RGBA(140, 232, 238, 1)
+			opts.Tint = light.dashTint
 		} else if pl.hurtFlash > 0 {
 			opts.Tint = ui.RGBA(255, 166, 150, 1)
 		}
@@ -1381,43 +1380,7 @@ func (g *nightGame) drawSlashArc(pt *ui.Painter, alpha float64) {
 	if opacity <= 0 {
 		return
 	}
-	as := float32(opacity)
-	mainCol := cGold
-	hotCol := cCream
-	if pl.attackStep == 2 {
-		mainCol = ui.RGB(255, 230, 172)
-	}
-
-	// A faint full crescent shows the reach of the swing.
-	strokeArc(pt, at.x, at.y, def.reach*0.93, start, end, 6, mainCol.Alpha(0.10*as))
-	lead := start + (end-start)*tp
-	if math.Abs(lead-start) > 1e-4 {
-		for k, layer := range []struct {
-			r, w float32
-			a    float32
-		}{
-			{0.66, 18, 0.15}, {0.82, 10, 0.33}, {0.98, 4, 0.68},
-		} {
-			if k == 0 && pl.attackStep != 2 {
-				continue
-			}
-			col := mainCol
-			if k == 2 {
-				col = hotCol
-			}
-			strokeArc(pt, at.x, at.y, def.reach*float64(layer.r), start, lead, layer.w, col.Alpha(layer.a*as))
-		}
-	}
-	// The leading edge of the blade is a bright ray that sweeps across the arc.
-	leadDir := vec{math.Cos(lead), math.Sin(lead)}
-	r0 := def.reach * 0.24
-	r1 := def.reach * 1.04
-	seg(pt,
-		float32(at.x+leadDir.x*r0), float32(at.y+leadDir.y*r0),
-		float32(at.x+leadDir.x*r1), float32(at.y+leadDir.y*r1),
-		4, hotCol.Alpha(0.78*as),
-	)
-	glow(pt, at.x+leadDir.x*def.reach*0.86, at.y+leadDir.y*def.reach*0.86, 24, mainCol, 0.34*as)
+	drawBladeCrescent(pt, at, def, start, end, tp, float32(opacity), g.ui.reduced)
 }
 
 func (g *nightGame) drawShockwaves(pt *ui.Painter) {
@@ -1429,47 +1392,6 @@ func (g *nightGame) drawShockwaves(pt *ui.Painter) {
 		}
 		strokeCircle(pt, sw.pos.x, sw.pos.y, sw.radius, 3.5, col.Alpha(float32(0.65*k)))
 		strokeCircle(pt, sw.pos.x, sw.pos.y, sw.radius*0.92, 8, col.Alpha(float32(0.12*k)))
-	}
-}
-
-// drawBursts paints the lantern-burst nova: a warm floor bloom, rotating rays
-// and three staggered rings behind the real damage shockwaves.
-func (g *nightGame) drawBursts(pt *ui.Painter) {
-	for i := range g.w.bursts {
-		b := &g.w.bursts[i]
-		k := clamp01(b.age / b.life)
-		fade := 1 - k
-		if fade <= 0 {
-			continue
-		}
-		col := fxUI(b.color)
-		grow := math.Sqrt(k)
-		glow(pt, b.pos.x, b.pos.y, b.radius*(0.55+0.22*grow), col, float32(0.32*fade))
-		glow(pt, b.pos.x, b.pos.y, b.radius*0.38*(1-0.45*k)+26, cCream, float32(0.46*fade*fade))
-		spin := k*0.5 + 0.22
-		for ray := range 20 {
-			a := spin + float64(ray)*math.Pi/10
-			inner := b.radius * (0.24 + 0.1*float64(ray%3))
-			outer := b.radius * (0.72 + 0.30*grow) * (0.82 + 0.09*float64((ray*5)%3))
-			x0, y0 := float32(b.pos.x+math.Cos(a)*inner), float32(b.pos.y+math.Sin(a)*inner)
-			x1, y1 := float32(b.pos.x+math.Cos(a)*outer), float32(b.pos.y+math.Sin(a)*outer)
-			if ray%4 == 0 {
-				seg(pt, x0, y0, x1, y1, float32(4.4-2.2*k), cCream.Alpha(float32(0.58*fade)))
-			} else {
-				seg(pt, x0, y0, x1, y1, float32(3.0-1.5*k), col.Alpha(float32(0.40*fade)))
-			}
-		}
-		for ring := range 3 {
-			rr := b.radius * (0.22 + 0.74*grow) * (1 - 0.17*float64(ring))
-			if rr < 10 || rr > b.radius*1.02 {
-				continue
-			}
-			alpha := float32((0.42 - 0.09*float64(ring)) * fade)
-			if ring == 0 {
-				alpha = min(1, alpha*1.35)
-			}
-			strokeCircle(pt, b.pos.x, b.pos.y, rr, float32(3.2-1.4*k), col.Alpha(alpha))
-		}
 	}
 }
 
@@ -1496,8 +1418,8 @@ func (g *nightGame) drawArcGhosts(pt *ui.Painter) {
 		end := base + def.halfArc*sign
 		r := def.reach * (0.98 + 0.055*(1-k))
 		mainCol, hotCol := cGold, cCream
-		if gh.step == 2 {
-			mainCol = ui.RGB(255, 230, 172)
+		if def.heavy {
+			mainCol = ui.RGB(248, 149, 94)
 		}
 		strokeArc(pt, gh.pos.x, gh.pos.y, r, start, end, float32(12+5*(1-k)), mainCol.Alpha(float32(0.17*k*k)))
 		strokeArc(pt, gh.pos.x, gh.pos.y, r*0.93, start, end, 5, mainCol.Alpha(float32(0.23*k*k)))
