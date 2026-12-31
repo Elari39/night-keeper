@@ -611,6 +611,7 @@ footer.page-footer {
       <p class="subtitle">适用岗位：角色原画 · AI 美术管线 · 特效/技术美术 · 客户端表现程序 · QA 验收　|　审计基线：仓库 HEAD <code>8f295e5</code> 与 <code>CHANGELOG.md</code> 未发布条目（暗夜哥特主题已合入）</p>
     </div>
     <div class="header-tools">
+      <span class="tag tag-keep">A–D 批次已交付</span>
       <span class="tag tag-keep">已确认保留</span>
       <span class="tag tag-rec">推荐方案</span>
       <span class="tag tag-open">待拍板决策</span>
@@ -623,7 +624,8 @@ footer.page-footer {
   <nav class="toc-desktop" aria-label="方案目录">
     <div class="toc-title">目录 · CONTENTS</div>
     <ul class="toc-list">
-      <li><a href="#overview">修改总纲与一句话方向</a></li>
+      <li><a href="#delivery-status">实施交付记录（A–D 已完成）</a></li>
+        <li><a href="#overview">修改总纲与一句话方向</a></li>
       <li><a href="#scenarios">最终适用场景对照</a></li>
       <li><a href="#preserve">保留元素与兼容红线</a></li>
       <li><a href="#audit">现状审计：问题与证据</a>
@@ -663,6 +665,7 @@ footer.page-footer {
     <details class="toc-mobile">
       <summary>展开 / 收起本页目录</summary>
       <ul class="toc-list">
+        <li><a href="#delivery-status">实施交付记录（A–D 已完成）</a></li>
         <li><a href="#overview">修改总纲与一句话方向</a></li>
         <li><a href="#scenarios">最终适用场景对照</a></li>
         <li><a href="#preserve">保留元素与兼容红线</a></li>
@@ -675,6 +678,73 @@ footer.page-footer {
         <li><a href="#snapshot-map">快照映射与文档更新</a></li>
       </ul>
     </details>
+
+    <section class="doc-section" id="delivery-status" aria-labelledby="h-delivery-status">
+      <div class="sec-head">
+        <div class="sec-kicker">交付状态 · IMPLEMENTATION RECORD</div>
+        <h2 id="h-delivery-status">实施交付记录（批次 A–D 已全部落地）</h2>
+        <p class="lead">本方案已由用户拍板关键决策并按 A → B → C → D 四批次顺序执行完毕。每批次均做一次独立本地 Conventional Commit（<strong>不 push、不 --amend、不 --no-verify</strong>），用 <code>scripts/build.ps1</code> 更新 <code>build\NightKeeper.exe</code>（提交后重刷为干净提交版本戳），并通过全量质量门禁。下文原始制作案保留作设计与审计档案；如原始文字与最终实现存在差异，<strong>以本节与 <code>design/art/ASSETS.md</code> 第八/九轮记录为准</strong>。</p>
+      </div>
+
+      <div class="callout ok">
+        <div class="callout-title">用户拍板项全部落实</div>
+        <p>
+          ① 星璃保留称号<strong>「蓝蝶提灯人」</strong>，立绘右肩领口带幽蓝珐琅蓝蝶徽记，被动「星芒」弹加一对短蝶翼光片（批次 A 已上线）；
+          ② 四位角色<strong>全部统一为平滑赛璐璐精灵</strong>（Q2 选平滑而非 64 色像素）；
+          ③ 标题页<strong>固定星璃</strong>作看板娘（始终绘制 <code>g.art.uiXingli</code>，有像素级不变测试锁定）；
+          ④ <strong>默认零 <code>hitstop</code> 数值与触发条件改动版</strong>（Q4 顿帧数值增强未开启，<code>TestFXBatchAZeroHitstopChangeLock</code> 与全量模拟回归锁死）。
+        </p>
+      </div>
+
+      <div class="table-wrap" role="region" aria-label="批次交付记录表" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">批次</th><th scope="col">本地提交与 EXE</th><th scope="col">核心交付</th><th scope="col">门禁与目检</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>批次 A</strong><br>命中反馈与色彩归位</td>
+              <td><code>4babe77</code><br><code>version=4babe77</code></td>
+              <td>接触点统一发射 <code>emitBodyHitFX</code> 防基础/弹体重复叠加；<code>impactKind</code> 分层与池化 tier 淘汰；追加 <code>fxJade / fxEmberCopper / fxMoonSilver / fxBronze</code>；<code>burstStyle</code> 解耦 QTE 青方阵与星环紫金星阵；锥形月牙刀光、弓矢/重弩深衬底渐细拖尾、四角紫金星弹、星芒短蝶翼光片、剑澜刀波；铃膜分支只发青铜涟漪不叠大闪光；<code>hitstop</code> 数值零改动。</td>
+              <td>全量 <code>check.ps1</code>、非测试 <code>go build</code>、<code>BenchmarkBattleStep</code> 0 allocs/op；FX 联络表经 <code>ViewImage</code> 多轮修正目检通过。</td>
+            </tr>
+            <tr>
+              <td><strong>批次 B</strong><br>顿震解耦、白闪与挂点接口</td>
+              <td><code>e9b754e</code><br><code>version=e9b754e</code></td>
+              <td><code>view_feedback.go</code>：<code>fxClock</code> 与指数包络 <code>shakeAmp</code> 在顿帧中继续振荡衰减（不修改 <code>w.shake</code>），4/6/10px 分级上限与无障碍/暂停门控；背景 0.25 视差外扩；<code>enemyWhite/heroWhite</code> 预乘白剪影缓存替换乘法暗黄 tint、敌人命中白闪与局部挤压回弹；脚底支点 <code>computeHeroFrame</code>、待机零倾角与前倾去负号、取消水平 lunge；<code>heroPortrait / heroAvatar</code> 访问器与 <code>weaponArt</code> 槽位（nil 时不画占位）。</td>
+              <td>全量 <code>check.ps1</code>、<code>view_feedback_test.go</code> 专项与 3 张视觉检查图目检通过。</td>
+            </tr>
+            <tr>
+              <td><strong>批次 C</strong><br>四角色平滑立绘与六灯器</td>
+              <td><code>d9d5be4</code><br><code>version=d9d5be4</code></td>
+              <td>4 张 640 立绘（<code>ui_*.png</code>）、同源 256 平滑战斗精灵（<code>hero_*.png</code>）、192 胸像（<code>avatar_*.png</code>，供 HUD 圆裁与切换卡）与 6 张手持灯器（握柄 <code>(128,128)</code>）上线；<code>heroVisualSpecs</code> 挂点与灯芯 UV 经 4 倍 UV 标尺卡复核；整备立绘按 <code>handSocket</code> 实时持械预览；四人被动改两行纯被动文案并配专属 <code>heroAccent</code>；六武器姿态曲线与杖/弩蓄力光晕、月轮投出隐藏；刀光重构为手部支点极坐标刀尖锚定月牙 + 池化 <code>ui.Path</code> 赛璐璐色带（修复旧刀光部分进度呈「橄榄豆」脱节问题）。</td>
+              <td>18 个正式 PNG 与暂存审计件逐字节一致；字体 <code>--check</code> 0 缺失；全量 <code>check.ps1</code> 与无缓存全量测试通过；3 张 Batch C 审查图目检归档于 <code>design/art/preview/batch_c/</code>。</td>
+            </tr>
+            <tr>
+              <td><strong>批次 D</strong><br>Boss 立绘收口与快照文档</td>
+              <td>本批收口提交<br>（见 <code>git log -1 --grep="batch D"</code>）<br><code>build\NightKeeper.exe</code> 同步更新</td>
+              <td>潮门遗将独立 384 立绘 <code>assets/px/tide_warden.png</code> 上线；<code>artSet.tideWarden</code>、<code>bitmapForKind</code>、<code>enemySpriteFile</code> 与 <code>enemyWhite</code> 与玄冥拆开；<code>enemyBaseTint</code> 去除蓝染/粉染；aura 改冷银蓝避开 QTE 灵青，bob 收敛 1.5px；<code>tideWardenCrownVisible</code> 令星弧仅在二阶段或 <code>actTideWindup</code> 显示；<code>docs/preview/</code> 全部 30 张字节一致刷新，<code>ASSETS.md</code>、<code>CHANGELOG.md</code>、<code>README.md</code>、<code>ARCHITECTURE.md</code>、<code>CONVENTIONS.md</code> 同步更新。</td>
+              <td>三 Boss 黑剪影一眼可辨、青绿荧光 0%；图鉴详情、一/二阶段星弧与独立白剪影审查图目检通过并归档于 <code>design/art/preview/batch_d/</code>；30 张预览目检后字节复制核验。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="two-col">
+        <div class="plain-card">
+          <h3>生图通道与费用纪律（如实交代）</h3>
+          <p><strong>优先使用文档环境变量接口</strong>（<code>gen_content_art.py</code>，读 <code>DRAWING_API_URL / KEY / MODEL</code>，模型 <code>gpt-image-2.6-flare</code>）：本轮累计对 11 个新 key 各只发 1 次请求，<strong>成功 8、失败 3</strong>。3 次失败（批次 C 的星璃立绘、弓、弩）均为网关 <strong>HTTP 200 但 JSON 缺 <code>data</code></strong>（<code>KeyError: 'data'</code>），因无法排除上游已计费，严格遵守防重扣纪律<strong>零重试</strong>，<code>ok:false</code> 回执全部保留。</p>
+          <p>8 张成功原图中 <strong>5 张直接进包</strong>（4 把武器 + 潮门 Boss）；3 张成功的正比例人物直出（约 7 头身、含踮脚/辫灯同侧问题）不符合 Q 版统一画风，<strong>未进包</strong>仅留档参考。<strong>内置 <code>ImageGen</code>（消耗对话生图 credits）</strong>仅用于：补齐环境变量失败的弓/弩 2 把武器、单参考精修 4 张 Q 版角色母版（以及精修前的小样候选迭代）；自批次 C 暂存收口之后至批次 D 全部完成，<strong>未再消耗任何生图额度</strong>（批次 D 潮门 Boss 完全走环境变量接口一次成功，<code>ImageGen</code> 调用为 0）。所有密钥零落盘，变更文件已做真实密钥字节扫描 0 泄漏。</p>
+        </div>
+        <div class="plain-card">
+          <h3>与原始方案文字的实施差异说明</h3>
+          <ul>
+            <li><strong>立绘比例与头像源</strong>：Q2 拍板平滑赛璐璐后，4 人均约 2.6–2.7 头身；HUD/切换卡使用专门裁切的 192×192 胸像（圆裁内脸部居中），不再直接缩全身立绘当小头像。</li>
+            <li><strong>刀光几何</strong>：批次 A 初版对称正弦锥形弧在部分挥砍进度（<code>travel&lt;1</code>）下会变成两端尖的悬空「橄榄豆」；批次 C 改为手部支点极坐标刀尖锚定月牙（<code>swingRibbonRadii</code> 尾尖精确落在过去刀尖 <code>tipDist</code>、前缘包住当前刀尖），分层 <code>FillPath</code> 色带取代笔刷堆叠。</li>
+            <li><strong>训练场与无尽刷怪池不改玩法</strong>：原始方案把「训练场选择详情、无尽逢五波潮门」列为潮门立绘适用场景。经核实训练场 <code>practiceEnemyKinds</code> 是固定 4×2 = 8 项精选靶单（第 9 项会压住开始按钮），<code>endlessBossKind</code> 交替的是吞光魇与玄冥——为遵守「不改平衡与刷怪玩法」口径均保持原样。潮门独立立绘在第五关主线、Boss 预警与夜行图鉴等所有实际生成 <code>kindTideWarden</code> 的场景自动生效。</li>
+            <li><strong>提示词路径细节</strong>：角色 4 张 Q 版精修母版实际提示词在 <code>design/art/smooth_prompts/</code>，潮门与武器/直出提示词在 <code>prompts/</code> 与 <code>pixel_prompts/</code>；潮门走 <code>process_sprite(src, 384)</code>（本身即预乘 LANCZOS 平滑缩放），离线重建命令统一用带 Pillow 的 <code>py -3</code>。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
 
     <section class="doc-section" id="overview" aria-labelledby="h-overview">
       <div class="sec-head">
@@ -1876,7 +1946,7 @@ func (w *world) addBurstFXStyle(pos vec, radius, life float64, color fxColor, st
           <thead><tr><th scope="col">批次与顺序</th><th scope="col">工作内容（对应本方案章节）</th><th scope="col">前置依赖</th><th scope="col">主责 / 协作</th><th scope="col">本批交付与通过门槛</th></tr></thead>
           <tbody>
             <tr>
-              <td><strong>批次 A</strong><br>纯表现热修复与色彩归位<br><span class="tag tag-rec">零新素材依赖，最先做</span></td>
+              <td><strong>批次 A</strong><br>纯表现热修复与色彩归位<br><span class="tag tag-rec">零新素材依赖，最先做</span><br><span class="tag tag-keep">已完成 · 4babe77</span></td>
               <td>
                 <ul>
                   <li>接触点公式替换所有命中 <code>e.pos</code> 爆点；合并 <code>hitEnemyWithFeedback</code> 与 <code>projectileImpactFX</code> 的双套重复粒子；溅射副目标走简化反馈</li>
@@ -1892,7 +1962,7 @@ func (w *world) addBurstFXStyle(pos vec, radius, life float64, color fxColor, st
               <td><code>.\scripts\check.ps1 -Short</code>、<code>go build -o build/nightkeeper-dev.exe .</code>、<code>TestSwingAndBurstEmitNewFeedback</code>、<code>TestBattleArtReducedKeepsSkillSilhouette</code> 全绿；短测下平衡矩阵通过；产出 6 主武 + 3 绝技对比截图目检</td>
             </tr>
             <tr>
-              <td><strong>批次 B</strong><br>顿震解耦、白闪与挂点接口<br><span class="tag tag-rec">可与 C 的原画生产并行</span></td>
+              <td><strong>批次 B</strong><br>顿震解耦、白闪与挂点接口<br><span class="tag tag-rec">可与 C 的原画生产并行</span><br><span class="tag tag-keep">已完成 · e9b754e</span></td>
               <td>
                 <ul>
                   <li><code>fxClock</code> 表现时钟 + <code>shakeAmp</code> 指数包络 + 双频防混叠波形 + 位移上限钳制 + 背景 0.25 视差（外扩防露边）+ 纳入 <code>motionReduced</code> 门控</li>
@@ -1907,7 +1977,7 @@ func (w *world) addBurstFXStyle(pos vec, radius, life float64, color fxColor, st
               <td>所有 <code>TestReduced*</code>、<code>TestReplay*</code>、<code>TestStepProjectilesSteadyStateAllocFree</code> 通过；<code>-benchmem -count=3</code> 证明无热路径分配回退；手动拖动回放逐帧看白闪与刀光定格正确</td>
             </tr>
             <tr>
-              <td><strong>批次 C</strong><br>四角色立绘与六灯器贴图生产<br><span class="tag tag-open">含付费 AI 生图，严格执行防重扣纪律</span></td>
+              <td><strong>批次 C</strong><br>四角色立绘与六灯器贴图生产<br><span class="tag tag-open">含付费 AI 生图，严格执行防重扣纪律</span><br><span class="tag tag-keep">已完成 · d9d5be4</span></td>
               <td>
                 <ul>
                   <li>在 <code>gen_content_art.py</code> 的 <code>SPECS</code> 中新增/修订 4 角色 + 6 武器提示词（使用本文完整提示词）；先 <code>--dry-run</code> 检查文本</li>
@@ -1922,7 +1992,7 @@ func (w *world) addBurstFXStyle(pos vec, radius, life float64, color fxColor, st
               <td>所有 PNG 真 RGBA、尺寸正确、四角透明；<code>py -3 design/art/build_fonts.py --check</code> 0 缺失；整备切换 4 角色 × 6 灯器手持无穿帮；<code>TestKeeperArtAndStageText</code>（更新后）与 UI 布局测试通过</td>
             </tr>
             <tr>
-              <td><strong>批次 D</strong><br>Boss 立绘收口、交付快照与文档</td>
+              <td><strong>批次 D</strong><br>Boss 立绘收口、交付快照与文档<br><span class="tag tag-keep">已完成 · 本批收口提交</span></td>
               <td>
                 <ul>
                   <li>生成 <code>tide_warden</code> 并做 384 平滑处理；<code>artSet.tideWarden</code> 与 <code>bitmapForKind</code> 独立绑定，去掉蓝染 tint，<code>drawTideCrown</code> 改为二阶段/蓄力战术提示</li>

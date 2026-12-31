@@ -219,7 +219,7 @@ py -3 design/art/process_pixel.py --batch-c --write-assets
 ## 第七轮：批次 8 第 5 关底图与环境叠加（潮门天阙、潮门遗将）
 
 - `bg_stage5`（第 5 关「潮门天阙」底图）：批次 8 先复用 `bg_stage4.png` 的无文字底图并以独立文件名嵌入，运行时通过 `render_stage5.go` 叠加潮线与潮汐裂隙提示，避免为本批次引入未经目检的新生成素材。最终文件 `assets/px/bg_stage5.png`。
-- **Boss 美术说明**：潮门遗将当前暂时复用玄冥灯主的主立绘 fallback，新增内容集中在战斗动作、三圈爆裂预警、八向环弹与二阶段特效，没有新增未经目检的 Boss 立绘。
+- **Boss 美术说明**：潮门遗将在第七轮曾暂时复用玄冥灯主的主立绘 fallback（当时未新增独立 Boss 立绘）；**现已在批次 D 替换为独立立绘 `assets/px/tide_warden.png`**（见文末「第九轮」章节）。
 - 游戏内集成快照 `stage5_rift_battle.png` 来自 `TestRenderSnapshots`，展示第五关潮汐裂隙与潮门遗将二阶段蓄力预警。快照目检通过后才同步到 `docs/preview/`。
 
 
@@ -317,3 +317,46 @@ py -3 design/art/build_fonts.py --check
 ```
 
 如需重跑生图（不建议、会产生新费用或额度消耗）：`gen_content_art.py` 默认跳过 `pixel_raw/` 已存在文件，切勿随意加 `--force`；HTTP 200 解码错误（如缺 `data`）不可盲目重试以防重复扣费。
+
+---
+
+## 第九轮：美术批次 D —— 潮门遗将独立 Boss 立绘与交付预览同步
+
+### 生图来源与防重扣记录（仅用环境变量接口，`ImageGen` 零调用）
+
+- **模型与接口**：沿用文档 `DRAWING_API_*` 环境变量接口与 `design/art/gen_content_art.py`，模型 `gpt-image-2.6-flare`，端点主机 `717333.xyz`（`/v1/images/generations`）。本轮在 `SPECS` 新增 `tide_warden`（`raw: "raw/tide_warden_raw.png"`、`prompt_file: "prompts/tide_warden.txt"`、`sizes: ["1024x1024"]`、`transparent: True`），提示词从方案 HTML `<pre class="prompt-pre">` 原样提取（脚本比对与 HTML 文本完全一致，772 字符）。
+- **单次调用一次成功**：先 `--dry-run --only tide_warden` 核对提示词并确认 `raw/tide_warden_raw.png` 原本不存在，随后仅执行一次 `py -3 design/art/gen_content_art.py --only tide_warden`（无 `--force`、脚本自带零重试/禁止 30x 重定向/HTTP 200 解码失败不重发保护）。结果 **HTTP 200，24.97s**，实返 **1254×1254 RGBA**，`alpha_min=0`，原始 PNG `sha256 = b29c72a6ed9afc5a96740bade85e0a0258eda410ccfcebee67a6c08cc820b07c`。
+  - 原图：`design/art/raw/tide_warden_raw.png`；提示词：`design/art/prompts/tide_warden.txt`；成功回执：`design/art/receipts/content_tide_warden.json`（`ok: true`，无密钥）。
+  - **批次 D `ImageGen` 调用次数 = 0，消耗对话生图额度 = 0**，未发生任何重试或重复扣费风险。
+- **累计本轮环境变量接口统计**：批次 C 对 10 个新 key 各请求 1 次（成功 7 张：`blade`/`greatsword`/`staff`/`chakram` 4 把武器 + 3 张正比例人物直出；HTTP 200 缺 `data` 失败 3 个：`hero_xingli_gothic`、`weapon_bow`、`weapon_crossbow`），加批次 D `tide_warden` 1 次成功 → 文档环境变量接口合计 **11 次请求、8 次成功、3 次失败且 3 次失败全部零重试**。8 张成功原图中**直接采用进包 5 张**（4 把武器 + 潮门 Boss），其余 **3 张正比例人物直出未进包**（仅留档参考）；未产出的星璃立绘与弓/弩 2 把失败武器改由内置 `ImageGen` 补齐/精修（另用 `ImageGen` 单参考精修其余 3 位角色的 Q 版母版）。
+
+### 后处理、像素审计与原画目检
+
+- **离线后处理**：`process_pixel.py` 的 `SPRITE_SPECS` 追加 `("tide_warden", "tide_warden", 384)`，`raw_fallbacks` 增加 `"tide_warden": HERE / "raw" / "tide_warden_raw.png"`，并允许旧路径接受 `--preview-dir` 重定向（避免定点处理覆盖已跟踪的 `process_only_sheet.png`）。先输出到 `build/tide_preview` 目检，确认后执行 `py -3 design/art/process_pixel.py --only tide_warden --preview-dir build/tide_preview/review` 写入 `assets/px/tide_warden.png`（`process_sprite(src, 384)`：alpha `<18` 噪点清理 → 外接框裁切 + 6% 留白正方形居中 → **预乘 `RGBa` LANCZOS 缩放 384×384**）。
+  - 运行时成品：`assets/px/tide_warden.png`（384×384 RGBA，`sha256 = 59f84d22c5693028907bcd146b173cc7d491ea439da55d19f7d40b4470602909`，与暂存目检文件逐字节一致）。
+  - 像素审计：`alpha≥40` 外接框 `(37,21,347,363)`；实体底行（`alpha≥150` 且 ≥4 像素的最末行）`y=362` → **`footV = 363/384 = 0.945312`**（沿用 `enemyFootV(kindTideWarden)=0.9453` 精确吻合）；四角 `alpha=0`；连续抗锯齿半透明像素 **4796**；**青绿荧光像素 0 个（0.00%）**。
+- **原画目检结论**：断角尖顶铁战盔、两侧后弯暗银海兽角、冷银哑光覆面面具两道细窄冷白目缝（非红眼）、深靛铁青鳞甲配古铜旧金边、双海兽首吞肩甲、残破银蓝战袍左肩斜披右腰且下摆撕裂浪形尖条；右手（画面左）长柄阔刃潮头战戟（刃如浪峰、冷银亮刃），左手腰前虚抬托棱角几何多面体潮汐星核（外绕两圈断口细银刻度弧），肩后竖向缺月银色半环背饰（开口朝前上方）。全身战盔至战靴与战戟尖完整入画，无地面阴影、无文字/Logo/边框，深靛与中灰底无黑白杂边。
+- **三 Boss 剪影差异化验证**：将吞光魇、玄冥灯主、潮门遗将三张 384 立绘转为纯黑并排，剪影分别为**横向圆宽墨焰巨兽 / 宽袍弯钩杖冥官 / 长戟战盔半环重甲武将**，无需颜色即可一眼分辨。
+
+### 代码绑定与表现收口
+
+- `art.go`：`artSet` 新增 `tideWarden *ui.Bitmap`（`loadArt` 必读加载 `assets/px/tide_warden.png`）；`enemySpriteFile` 拆开 `kindXuanming → "xuanming.png"` 与 `kindTideWarden → "tide_warden.png"`，因此 `loadArt` 的 `enemyWhite` 缓存循环自动为潮门遗将建立**同源新立绘白剪影**（`fx_d_tide_warden_flash_pair.png` 实测白闪轮廓含长戟与缺月半环，不再串玄冥轮廓）。
+- `render.go`：`bitmapForKind` 拆开 `case kindXuanming` 与 `case kindTideWarden`（后者返回 `a.tideWarden`，仅在 nil 时防御性回退 `xuanming`）。抽出纯函数 `enemyBaseTint(e)` 替代局部 tint 逻辑：**潮门遗将一/二阶段一律返回 `ui.Color{}`**，彻底移除旧乘法蓝染 `RGB(207,225,255)` 并跳过通用 Boss 二阶段粉染（`xuanming` 的二阶段粉染保持不变，有测试断言）。潮门 aura 由 `uiSpirit` 灵青改为冷银蓝 `RGB(156,196,240)`（避开 QTE 灵青），常态 bob 收敛为 1.5px（`scaleY` 振幅 0.012）让重甲战靴稳稳踩在影子中心，二阶段与蓄力时另有战术星弧提示。
+- `render_stage5.go`：新增纯函数 `tideWardenCrownVisible(e)`（仅 `e.kind == kindTideWarden && (e.phase >= 2 || e.action == actTideWindup)` 为真）；`drawTideCrown` 配色改为冷银蓝（常态 `RGB(166,204,248)`、二阶段 `RGB(132,190,250)`），不再使用 `uiSpirit`。所有潮门 AI 数值、伤害、引信、弹体与 `hitstop` 均未改动。
+- 自动生效路径：`g.enemyBitmap` 被夜行图鉴（列表 40px 圆标与详情 104px 肖像，含未遭遇时的暗剪影染色）与训练场目标卡/双首连战图引用，绑定拆分后这些路径对 `kindTideWarden` 自动使用新立绘（已渲染图鉴潮门遗将已解锁详情目检通过：立绘清晰、称号与 1080 HP 属性无误）。
+- **范围边界如实说明（不借美术批次偷改玩法池）**：训练场 `practiceEnemyKinds` 仍是固定的 4×2 = 8 项精选靶单（`practiceEnemyRect` 第 9 项会落到 y=506..608 压住 y=570 的「进入训练场」按钮，故未硬塞）；`endlessBossKind` 在无尽逢五波仍交替 `kindBoss`/`kindXuanming`；`bossRushKinds` 仍为吞光魇→玄冥。方案 HTML 中关于「训练场选择详情 / 无尽逢五波潮门」的预期描述属于早期设想，本批次按用户「只改立绘与打击表现、不改平衡」口径保持玩法列表原样，并在 HTML 交付记录中显式标注此差异。
+
+### 目检与交付快照同步记录
+
+- 归档的美术审查图（存于 `design/art/preview/batch_d/`）：`fx_d_three_boss_lineup.png`（三 Boss 在第五关地面实战立绘与 104px/64px 图标对照）、`fx_d_tide_warden_phase_compare.png`（一阶段常态无头顶星弧 vs 二阶段战术星弧）、`fx_d_tide_warden_flash_pair.png`（常态无蓝染立绘 vs 潮门独立白剪影命中闪）。
+- **`docs/preview/` 全量同步**：设置 `NIGHTKEEPER_SNAPSHOT_DIR` 到临时目录运行 `TestRenderSnapshots`、`TestBatch4RenderSnapshots`、`TestBatch5RenderSnapshots`、`TestBatch6RenderSnapshots` 及 `TestBattleArtSnapshots`（全部通过），30 张 `docs/preview/` 目标图先拼成 3 张联络表 `ViewImage` 全量目检，关键图（标题、两幅整备、第五关潮门、选印、Boss 战、QTE 对照等）另单张放大目检，确认无立绘穿帮、挂点错位、脚底离影或头像裁切问题后，按映射用 Python `shutil.copyfile` **字节一致复制**（并逐文件断言复制后与源字节完全相等）：
+  - 23 张同名复制；7 张历史别名映射：`setup_alt.png`←`setup.png`、`battle_boss.png`←`stage3_boss.png`、`battle_caster.png`←`staff_battle.png`、`battle_chakram.png`←`chakram_battle.png`、`qte_dodge.png`←`battle_qte.png`、`qte_dodge_reduced.png`←`battle_qte_reduced.png`、`upgrade.png`←`upgrade_lv3_reroll.png`（与 `README.md` 第 363 行公开映射一致）。
+  - 结果：**30/30 文件 SHA256 与旧版本不同**（四英雄战斗精灵/立绘/HUD 胸像、标题星璃新立绘、背景/受击/震屏表现升级，连纯覆层截图因底层背景含新标题立绘或新配装立绘而全部产生差异），**0 个新增文件、0 个删除文件**，`README.md` 全部 `docs/preview/*.png` 链接仍存在且指向有效文件。`small_*.png` 只留在临时输出目录，不写入 `docs/preview/`。
+- **门禁**：`go vet ./...`、非测试 `go build`、字体 `py -3 design/art/build_fonts.py --check`（0 缺失）与全量 `.\scripts\check.ps1` 均通过，并使用 `go test -count=1 ./...` 做无缓存全量复验。`build.ps1` 更新 `build/NightKeeper.exe`，按用户要求只做本地 Conventional Commit（不 push、不 `--amend`、不 `--no-verify`）。
+
+### 离线重建命令（立绘后处理部分，无需密钥）
+
+```powershell
+# 若已有 raw/tide_warden_raw.png 与 receipts 回执（切勿 --force 重发生图），离线重建 384 Boss 贴图：
+py -3 design/art/process_pixel.py --only tide_warden
+```

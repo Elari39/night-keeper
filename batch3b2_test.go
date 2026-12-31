@@ -79,8 +79,8 @@ func TestStage4DefinitionsScalingAndExtrapolationContinues(t *testing.T) {
 	if art.xuanming == nil || art.bitmapForKind(kindXuanming) != art.xuanming {
 		t.Fatal("xuanming boss sprite not bound in artSet / bitmapForKind")
 	}
-	if art.bitmapForKind(kindTideWarden) != art.xuanming {
-		t.Fatal("tide warden should use the bound boss sprite fallback")
+	if art.tideWarden == nil || art.bitmapForKind(kindTideWarden) != art.tideWarden || art.bitmapForKind(kindTideWarden) == art.xuanming {
+		t.Fatal("tide warden must bind its own independent sprite, not xuanming fallback")
 	}
 }
 

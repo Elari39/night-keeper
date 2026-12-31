@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/prompts/tide_warden.txt",
+  "raw_file": "design/art/raw/tide_warden_raw.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 2056336,
+  "sha256": "b29c72a6ed9afc5a96740bade85e0a0258eda410ccfcebee67a6c08cc820b07c",
+  "elapsed_seconds": 24.97,
+  "total_elapsed_seconds": 25.08,
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T07:04:59.554190+00:00"
+}

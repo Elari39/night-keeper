@@ -360,7 +360,7 @@
 
 另有整备界面第二套搭配预览：[`docs/preview/setup_alt.png`](docs/preview/setup_alt.png)（白露 + 星火杖，含左栏「难度/种子」入口），以及同一帧在减弱闪烁模式下的对照画面 [`docs/preview/qte_dodge_reduced.png`](docs/preview/qte_dodge_reduced.png)（保留减速标记、预警、暴击/击杀飘字与横幅文字，但不绘制速度线、泛青与滑入放大）。
 
-> **预览图来源与目检说明**：`docs/preview/` 中全部 PNG 均为 `TestRenderSnapshots` 渲染原图经 `ViewImage` 逐张目检后的原样复制（字节一致，零手工改图），默认 `go test` 只写测试临时目录、绝不覆盖本目录。为兼容既有链接保留的少量历史文件名与快照原名的对应关系为：`setup_alt.png`←`setup.png`、`battle_boss.png`←`stage3_boss.png`、`battle_caster.png`←`staff_battle.png`、`battle_chakram.png`←`chakram_battle.png`、`qte_dodge.png`←`battle_qte.png`、`qte_dodge_reduced.png`←`battle_qte_reduced.png`、`upgrade.png`←`upgrade_lv3_reroll.png`；其余新增亮点预览直接使用同名快照文件。更多目检快照可在本地设置 `NIGHTKEEPER_SNAPSHOT_DIR` 输出。
+> **预览图来源与目检说明**：`docs/preview/` 中全部 30 张 PNG 均为快照测试渲染原图经 `ViewImage` 目检后的字节一致复制（零手工改图），来源测试为 `TestRenderSnapshots`（含绝大多数帧）、`TestBatch4RenderSnapshots`（`practice_overlay`、`combat_stats_overlay`、`records_detail_reuse`）、`TestBatch5RenderSnapshots`（`endless_*` 3 张）与 `TestBatch6RenderSnapshots`（`replay_overlay`）。最近一次在立绘/打击美术精修批次 D 全量重跑上述 4 个测试并逐张目检同步（30 张全部更新、0 增删文件）。默认 `go test` 只写测试临时目录、绝不覆盖本目录。为兼容既有链接保留的 7 个历史文件名与快照原名对应关系为：`setup_alt.png`←`setup.png`、`battle_boss.png`←`stage3_boss.png`、`battle_caster.png`←`staff_battle.png`、`battle_chakram.png`←`chakram_battle.png`、`qte_dodge.png`←`battle_qte.png`、`qte_dodge_reduced.png`←`battle_qte_reduced.png`、`upgrade.png`←`upgrade_lv3_reroll.png`；其余预览均使用同名快照文件。更多目检快照可在本地设置 `NIGHTKEEPER_SNAPSHOT_DIR` 输出。
 
 ## 声音与打击反馈
 
@@ -390,12 +390,13 @@
 
 ## 美术与音频
 
-- **角色与怪物**：4 位守夜少女与 4 类新妖物（夜枭、灯魇、盾卫、纸傀）由 `img-gen`（`l0veyou/gpt-image-2-6-full`）生成 1024×1024 透明底立绘，成图实际 1254×1254 RGBA。`design/art/process_pixel.py` 清理低 alpha 噪点、按 alpha 裁切、留 6% 透明边、LANCZOS 缩到 256×256 并收紧边缘，得到有限色阶的像素化精灵。原图、提示词、回执位于 `design/art/pixel_raw/`、`pixel_prompts/`、`pixel_raw/*.json`。
-- **既有素材**：3 张关卡底图（1536×864）、雾团、刺蛾、石甲兽与吞光魇 Boss 沿用第一轮成图；其提示词、回执、后处理说明见 [`design/art/ASSETS.md`](design/art/ASSETS.md)。
-- **暗夜哥特版** 使用新的城堡背景和破晓横幅。星璃的高清立绘和战斗精灵共用一份透明原画。参见[离线重建说明](design/art/ASSETS.md)。
+- **守夜人立绘与胸像（平滑赛璐璐）**：4 位可玩角色统一为约 2.6–2.7 头身的平滑赛璐璐精灵（粗深紫黑描线、连续抗锯齿 alpha，不再做 64 色量化与最近邻放大）。定稿母版在 `design/art/smooth_raw/`（SHA256 与来源见 `smooth_raw/manifest.json`），离线派生 640×640 立绘 `assets/ui/ui_*.png`、同源 256×256 战斗精灵 `assets/px/hero_*.png` 与 192×192 胸像 `assets/ui/avatar_*.png`。标题页固定星璃作看板娘（保留「蓝蝶提灯人」称号与右肩领口蓝蝶珐琅徽记），整备主立绘使用 640 立绘并实时叠显当前主武，HUD 圆裁头像与整备切换卡使用 192 胸像，战斗与冲刺残影使用 256 平滑精灵。
+- **六灯器手持贴图与打击表现**：6 把主武有独立 256×256 透明贴图（`assets/px/weapon_*.png`，握柄固定在 `(128,128)`、刀/剑/杖/弩轴向 `+X`、弓臂沿 `±Y`），在前手挂点按攻击状态曲线挥动/拉弦/后坐/蓄力。打击效果包含接触点武器专属命中反馈、锥形月牙刀光（紧贴刀尖甩出）、方向拖尾、预乘白剪影受击闪光、局部挤压回弹，以及与 `hitstop` 顿帧解耦的连续震屏衰减包络；灵青色保留给 QTE/迟滞/斩弹，默认零 `hitstop` 数值改动。
+- **潮门遗将独立 Boss 立绘**：第五关首领潮门遗将使用独立 384×384 立绘 `assets/px/tide_warden.png`（断角尖战盔、冷银覆面铁面具、海兽首重甲、长柄潮头战戟、掌心潮汐星核与缺月半环背饰），不再复用玄冥灯主立绘、无蓝染；银蓝星弧仅在二阶段或潮爆蓄力时作为战术提示出现。
+- **敌人与早期立绘素材**：4 类新增妖物（夜枭、灯魇、盾卫、纸傀）与祭司/阴烛傀等精灵由 `design/art/process_pixel.py` 预乘 `RGBa` LANCZOS 缩至 256×256（旧默认无参流程只处理敌人，不会覆盖平滑英雄）；雾团、刺蛾、石甲兽、吞光魇、玄冥灯主与前 4 关底图沿用既有素材。历次生成模型、提示词、回执、`sha256` 与离线命令详见 [`design/art/ASSETS.md`](design/art/ASSETS.md)。
 - **第三轮 UI 专属美术（历史记录）**：标题夜色千灯背景 `ui_bg_title.png`、透明底宫灯纹章 `ui_crest_lantern.png`、通关晨曦横幅 `ui_banner_dawn.png`、灯行长卷纹样横幅 `ui_banner_ribbon.png`，由用户指定的 OpenAI 兼容接口（模型 `gpt-image-2.6-flare`）生成，沿用东方志怪水彩晕染 + 厚涂 + 深靛蓝暖金配色风格。生成脚本 `design/art/gen_ui_art.py`（密钥仅通过环境变量读取，绝不写入脚本或回执），后处理 `design/art/process_ui.py`（Pillow 裁切、真透明/边缘泛洪清理、底部面板色渐变与边缘羽化），提示词、原图与回执分别在 `design/art/ui_prompts/`、`ui_raw/`、`receipts/ui_*.json`，人工审阅联络表见 [`design/art/preview/ui_preview_sheet.png`](design/art/preview/ui_preview_sheet.png)。
 - **内嵌字体**：`assets/fonts/nk-sans.ttf` 与 `nk-serif.ttf` 由系统 Noto Sans SC / Noto Serif SC 可变字体经 `design/art/build_fonts.py` 子集化（覆盖项目全部文案字符、ASCII、常用标点符号及 GB2312 一、二级汉字 6763 字，保留 `wght` 可变字重轴），注册族名为 `NK Sans` / `NK Serif`；许可文本见 `assets/fonts/OFL.txt`（SIL Open Font License 1.1），子集说明见 `assets/fonts/README.md`。若注册失败自动回退系统微软雅黑/宋体，不中断启动。
-- **运行时嵌入**：`assets/px/`（15 个战斗精灵与关卡底图）、`assets/ui/`（4 张 UI 素材）与 `assets/fonts/` 一起经 `go:embed` 打进二进制；`design/art/legacy/` 保留早期源图，`design/art/` 保留原始生成与提示词，不进入运行包体。
+- **运行时嵌入**：`assets/px/`（27 个 PNG：英雄/妖物/Boss 精灵、6 把武器贴图与关卡底图等）、`assets/ui/`（13 个 PNG：4 张角色立绘、4 张胸像与 5 张 UI 素材）与 `assets/fonts/` 一起经 `go:embed` 打进二进制；`design/art/legacy/` 保留早期源图，`design/art/` 保留原始生成与提示词，不进入运行包体。
 - 战斗区、预警线、斩击弧光、弹幕、粒子、绝技环、HUD、按钮、开关、灯印徽章与全部面板由游戏代码以 1280×720 逻辑坐标实时矢量绘制，再按窗口等比变换直接输出。
 - 音效与全部配乐由 Go 代码合成，经 Mygo 音频播放器实时循环播放。
 - **程序图标（exe 与窗口）**：`assets/nightkeeper.ico` 为包含 16/24/32/48/64/128/256 多尺寸的宫灯纹章图标（墨蓝圆角金边底托，在白色标题栏与深色任务栏上都清晰），经 `scripts/windows/nightkeeper.rc` 与 `windres` 编译为 `icon_windows_amd64.syso`，由 Go 构建器自动链接进 exe 资源段（资源管理器 / 任务栏预览读取）；运行窗口标题栏与任务栏图标则在 `main.go` 通过 Mygo `Window.SetIcon` 加载内嵌的 `assets/ui/nightkeeper_icon.png` 设置。修改图标素材后可重新生成并验证：

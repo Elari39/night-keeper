@@ -80,13 +80,23 @@ func (g *nightGame) drawTideWarning(pt *ui.Painter, h *hazard, progress float64)
 	}
 }
 
-// A broken silver astrolabe identifies the tide warden without changing
-// the enemy bitmap or giving the halo the silhouette of a danger ring.
+// tideWardenCrownVisible reports when the tactical tide crown arc appears:
+// phase-two (裂潮) or active tide-burst windup only, so phase-one combat never
+// stacks a 7-star halo over the boss's own back ring ornament.
+func tideWardenCrownVisible(e *enemy) bool {
+	if e == nil || e.kind != kindTideWarden {
+		return false
+	}
+	return e.phase >= 2 || e.action == actTideWindup
+}
+
+// A broken silver astrolabe marks the tide warden's phase-two / burst windup
+// tactical window (cold silver-blue, distinct from QTE spirit cyan and danger red).
 func (g *nightGame) drawTideCrown(pt *ui.Painter, at vec, phase int) {
 	x, y := at.x, at.y-2
-	col := uiSpirit
+	col := ui.RGB(166, 204, 248)
 	if phase >= 2 {
-		col = ui.RGB(129, 215, 255)
+		col = ui.RGB(132, 190, 250)
 	}
 	for i := range 7 {
 		a := math.Pi * (1.0 + float64(i)/6)

@@ -33,6 +33,7 @@ type artSet struct {
 	bellPriest   *ui.Bitmap
 	candlePuppet *ui.Bitmap
 	xuanming     *ui.Bitmap
+	tideWarden   *ui.Bitmap
 
 	// White-silhouette caches (RGB = premultiplied white = alpha) used for crisp
 	// additive-looking hit flashes and coloured dash afterimages without the
@@ -109,8 +110,10 @@ func enemySpriteFile(k enemyKind) string {
 		return "bellpriest.png"
 	case kindCandlePuppet:
 		return "candlepuppet.png"
-	case kindXuanming, kindTideWarden:
+	case kindXuanming:
 		return "xuanming.png"
+	case kindTideWarden:
+		return "tide_warden.png"
 	default:
 		return "gloommaw.png"
 	}
@@ -207,6 +210,7 @@ func loadArt() (*artSet, error) {
 		{"bellpriest.png", &a.bellPriest},
 		{"candlepuppet.png", &a.candlePuppet},
 		{"xuanming.png", &a.xuanming},
+		{"tide_warden.png", &a.tideWarden},
 	}
 	for _, item := range names {
 		bm, err := load(item.file)

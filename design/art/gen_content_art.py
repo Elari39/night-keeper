@@ -267,6 +267,15 @@ SPECS = {
         "prompt_file": "pixel_prompts/weapon_chakram.txt",
         "prompt": "高精度日系幻想游戏武器设定插画，细腻赛璐璐分块上色与利落色阶阴影，干净深紫黑色外描线，金属窄条状高光，非像素风，无像素块锯齿。一枚东方幻想回旋月轮武器，银白色与月金色相间的金属圆环刃盘，外缘锋利明亮，圆环有一处新月形优雅缺口，中央有深色雕花握柄环，整体正对镜头呈正圆形平面图案，圆环中心位于画面几何中心。纯透明背景 PNG：isolated on transparent background, real alpha channel, no background, no shadow, no ground, no checkerboard。主体完整居中，四周留出约 8% 空白边距避免裁切。画面中绝对不能出现任何文字、汉字、字母、数字、符咒文字、牌匾字、印章、签名、Logo、水印、UI、边框。No text, no letters, no numbers, no calligraphy, no seal script, no logo, no watermark, no frame, no shadow.",
     },
+    "tide_warden": {
+        "kind": "boss",
+        "size": 384,
+        "sizes": ["1024x1024"],
+        "transparent": True,
+        "raw": "raw/tide_warden_raw.png",
+        "prompt_file": "prompts/tide_warden.txt",
+        "prompt": "东方志怪绘本风格的原创 Boss 游戏立绘，手绘水彩质感叠加厚涂笔触与细腻宣纸肌理，清晰粗犷的深墨蓝外轮廓，极具压迫感与终局仪式感，适合作为 2D 动作游戏最终首领的全身立绘。角色为「潮门遗将」，一位魁梧高大的人形潮汐战将，完全不是文官也不是软体巨兽。他头戴断裂的尖顶铁战盔，两侧一对向后弯曲的暗银海兽角，脸部戴着冷银色哑光覆面铁面具，面具眼孔只透出两道细窄的冷白色目缝。身穿深靛铁青色层叠重甲，双肩是凶猛的海兽首吞肩甲，配古铜旧金镶边，左肩斜披一件残破银蓝色战袍斜过身体，下摆撕裂成几道潮浪形尖角。右手单手握持一柄醒目的长柄阔刃潮头战戟，戟刃如翻涌浪峰，刃口泛冷银白光芒，长柄从身体侧旁斜伸向上，轮廓清晰；左手在腰前虚抬，掌心上方悬浮一枚拳头大小的棱角潮汐星核，星核外环绕两圈断开的细银几何刻度弧。肩背之后立着一枚竖向缺月形银色半环背饰，开口朝向前上方。整体配色严格限定为深靛蓝、铁甲蓝灰、月白冷银、少量银蓝冷光与古铜旧金，绝不出现青色、青绿色或碧绿色荧光，也不出现大面积粉红紫光。全身完整从战盔顶到战靴与战戟尖都在画面内，居中，占画面约 82%，四周留透明空白边距，不裁切，脚下不画地面阴影。墨焰与战袍边缘清晰不散成乱烟。纯透明背景：isolated on transparent background, real alpha channel, no background, no shadow, no ground, no checkerboard。画面中绝对不能出现任何文字、汉字、字母、数字、符咒文字、印章、签名、Logo、UI、水印、边框、底座。No text, no letters, no numbers, no logo, no watermark, no frame, no checkerboard, no shadow.",
+    },
 }
 
 

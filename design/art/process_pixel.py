@@ -43,6 +43,7 @@ SPRITE_SPECS = [
     ("bellpriest", "bellpriest", 256),
     ("candlepuppet", "candlepuppet", 256),
     ("xuanming", "xuanming", 384),
+    ("tide_warden", "tide_warden", 384),
 ]
 
 LEGACY_COPY = {
@@ -554,14 +555,15 @@ def main() -> int:
         return run_batch_c(args)
     if args.write_assets:
         raise SystemExit("--write-assets only applies with --batch-c")
-    if args.ui_out_dir or args.preview_dir or args.hero_raw_dir:
-        raise SystemExit("--ui-out-dir / --preview-dir / --hero-raw-dir only apply with --batch-c")
+    if args.ui_out_dir or args.hero_raw_dir:
+        raise SystemExit("--ui-out-dir / --hero-raw-dir only apply with --batch-c")
 
     raw_dir = Path(args.raw_dir).resolve() if args.raw_dir else (HERE / "pixel_raw")
     out_dir = Path(args.out_dir).resolve() if args.out_dir else (ROOT / "assets" / "px")
-    preview_dir = HERE / "preview"
+    preview_dir = Path(args.preview_dir).resolve() if args.preview_dir else (HERE / "preview")
     raw_fallbacks = {
         "xuanming": HERE / "raw" / "xuanming_raw.png",
+        "tide_warden": HERE / "raw" / "tide_warden_raw.png",
     }
 
     only = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else None
@@ -601,7 +603,7 @@ def main() -> int:
         if only is not None and review_imgs:
             preview_dir.mkdir(parents=True, exist_ok=True)
             make_review_sheet(review_imgs, preview_dir / "process_only_sheet.png")
-            print("review sheet -> design/art/preview/process_only_sheet.png")
+            print(f"review sheet -> {preview_dir / 'process_only_sheet.png'}")
     return 0
 
 

@@ -891,6 +891,26 @@ func enemySpriteSize(e *enemy) float64 {
 	return size
 }
 
+// enemyBaseTint returns the multiply tint applied to the base enemy bitmap
+// (zero Color = untinted in Mygo). Tide Warden owns dedicated silver-blue armour
+// artwork, so neither the legacy blue fallback tint nor generic boss pink phase
+// tint may multiply-darken it.
+func enemyBaseTint(e *enemy) ui.Color {
+	if e == nil {
+		return ui.Color{}
+	}
+	if e.kind == kindStone && e.action == actCharge {
+		return ui.RGBA(255, 206, 186, 1)
+	}
+	if e.kind == kindTideWarden {
+		return ui.Color{}
+	}
+	if isBossKind(e.kind) && e.phase >= 2 {
+		return ui.RGBA(255, 222, 255, 1)
+	}
+	return ui.Color{}
+}
+
 // ensureEnemySprites lazily binds each enemySpec's sprite slot once per game
 // view, so adding a kind only needs one entry in the table below.
 func (g *nightGame) ensureEnemySprites() {
@@ -930,8 +950,13 @@ func (a *artSet) bitmapForKind(k enemyKind) *ui.Bitmap {
 		return a.bellPriest
 	case kindCandlePuppet:
 		return a.candlePuppet
-	case kindXuanming, kindTideWarden:
+	case kindXuanming:
 		return a.xuanming
+	case kindTideWarden:
+		if a.tideWarden != nil {
+			return a.tideWarden
+		}
+		return a.xuanming // defensive fallback only if optional slot ever nil
 	default:
 		return a.boss
 	}
@@ -1041,8 +1066,15 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 				aura = ui.RGB(232, 125, 218)
 			}
 			if e.kind == kindTideWarden {
-				aura = uiSpirit
-				g.drawTideCrown(pt, at, e.phase)
+				// Independent halberd warlord art: cold silver-blue aura (never QTE
+				// spirit cyan), grounded heavy armour bob, and crown halo shown only
+				// for phase 2 or tide-burst windup as a tactical telegraph.
+				bob = math.Sin(t*1.8) * 1.5
+				scaleY = 1 + 0.012*math.Sin(t*2.7)
+				aura = ui.RGB(156, 196, 240)
+				if tideWardenCrownVisible(e) {
+					g.drawTideCrown(pt, at, e.phase)
+				}
 			}
 			if e.action == actPhaseShift {
 				aura = cCyan
@@ -1074,17 +1106,9 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			glow(pt, at.x, at.y-8, 54, ui.RGB(255, 156, 90), float32(0.20+0.16*math.Sin(t*20)))
 		}
 
-		// Base tint carries only intentional state tints (charge, boss phase, tide
-		// fallback). e.flash no longer multiply-tints the body (which darkened
-		// sprites to muddy yellow); a cached white silhouette is overlaid instead.
-		tint := ui.Color{}
-		if e.kind == kindStone && e.action == actCharge {
-			tint = ui.RGBA(255, 206, 186, 1)
-		} else if e.kind == kindTideWarden {
-			tint = ui.RGB(207, 225, 255)
-		} else if isBossKind(e.kind) && e.phase >= 2 {
-			tint = ui.RGBA(255, 222, 255, 1)
-		}
+		// Base tint carries only intentional state tints (charge, generic boss
+		// phase); Tide Warden never receives multiply tint. e.flash uses white silhouette.
+		tint := enemyBaseTint(e)
 		flipX := w.player.pos.x < at.x
 		opts := ui.ImageOptions{FlipX: flipX, Tint: tint}
 		shadowY := at.y + e.radius*0.82 // matches drawActorShadows and depth-sort footY

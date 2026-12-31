@@ -592,7 +592,7 @@ func enemyFootV(k enemyKind) float64 {
 	case kindImp, kindBellPriest, kindCandlePuppet, kindPaper, kindPaperlet, kindWarden, kindXuanming:
 		return 0.9453
 	case kindTideWarden:
-		return 0.9453
+		return 0.9453 // measured on tide_warden.png: bottom solid row 362, (362+1)/384 = 0.94531
 	case kindBoss:
 		return 0.9766
 	default:
