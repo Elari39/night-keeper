@@ -48,7 +48,7 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		glow(pt, 66, 57, 40, ha, 0.16)
 		fillCircle(pt, 66, 57, 28, uiInkDeep.Alpha(.9))
 		pt.Clip(ur(38, 29, 56, 56), 28, func() {
-			pt.ImageRegion(g.art.heroes[hero], ui.Rect{}, ur(36, 27, 60, 60), ui.ImageOptions{})
+			pt.ImageRegion(g.heroAvatar(hero), ui.Rect{}, ur(36, 27, 60, 60), ui.ImageOptions{})
 		})
 		strokeCircle(pt, 66, 57, 28, 1.6, ha.Alpha(0.68))
 

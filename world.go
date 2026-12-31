@@ -1193,7 +1193,18 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 		dmg = max(1, int(math.Ceil(float64(dmg)*bellShieldDamageMul)))
 	}
 	e.hp -= dmg
-	e.flash = max(e.flash, 0.15)
+	if !blocked {
+		// Local white-flash / squash timers only (global hitstop untouched).
+		// They live on world timers so hitstop naturally freezes the flash frame.
+		fd := 0.10
+		if feedback.crit {
+			fd = 0.13
+		}
+		if fd >= e.flash {
+			e.flash, e.flashMax = fd, fd
+		}
+		e.hitSquash = max(e.hitSquash, 0.09)
+	}
 	if gainHitEnergy {
 		w.gainEnergy(energyPerEnemyHit)
 	}

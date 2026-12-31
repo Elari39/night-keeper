@@ -321,8 +321,19 @@ func (g *nightGame) drawHurtVignette(pt *ui.Painter, k float64) {
 }
 
 func (g *nightGame) drawBackground(pt *ui.Painter, bm *ui.Bitmap) {
+	g.drawBackgroundOffset(pt, bm, 0, 0)
+}
+
+// drawBackgroundOffset applies 0.25x camera parallax to the painted backdrop on
+// an over-scanned margin (never exposes empty screen edges) while the vignette
+// gradients stay anchored to screen space.
+func (g *nightGame) drawBackgroundOffset(pt *ui.Painter, bm *ui.Bitmap, bdx, bdy float64) {
 	full := ur(0, 0, canvasW, canvasH)
-	pt.ImageRegion(bm, ui.Rect{}, full, ui.ImageOptions{})
+	imgRect := full
+	if bdx != 0 || bdy != 0 {
+		imgRect = ur(-16+bdx, -16+bdy, canvasW+32, canvasH+32)
+	}
+	pt.ImageRegion(bm, ui.Rect{}, imgRect, ui.ImageOptions{})
 	pt.FillGradient(full, ui.LinearGradient{
 		Angle: 180, From: ui.RGBA(4, 8, 22, 0.48), To: ui.RGBA(4, 8, 22, 0.10),
 	}, 0)
@@ -385,7 +396,8 @@ type renderActor struct {
 
 func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 	w := g.w
-	g.drawBackground(pt, g.art.bgForStage(w.stage))
+	dx, dy := g.cameraShakeOffset()
+	g.drawBackgroundOffset(pt, g.art.bgForStage(w.stage), dx*0.25, dy*0.25)
 	draw := func(painter *ui.Painter) {
 		g.drawArenaDepth(painter)
 		g.drawArenaRim(painter)
@@ -440,10 +452,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 			g.drawQteFlash(painter)
 		}
 	}
-	if !g.ui.reduced && g.prefs.ShakeScale > 0 && (w.shake > 0 || w.kick.len() > 0.05) {
-		t := w.runTime * 78
-		dx := (math.Sin(t)*w.shake + w.kick.x) * g.prefs.ShakeScale
-		dy := (math.Cos(t*1.27)*w.shake*0.7 + w.kick.y) * g.prefs.ShakeScale
+	if dx != 0 || dy != 0 {
 		pt.Transform(ui.Translation(float32(dx), float32(dy)), 0, 0, func() { draw(pt) })
 		return
 	}
@@ -1065,33 +1074,65 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			glow(pt, at.x, at.y-8, 54, ui.RGB(255, 156, 90), float32(0.20+0.16*math.Sin(t*20)))
 		}
 
+		// Base tint carries only intentional state tints (charge, boss phase, tide
+		// fallback). e.flash no longer multiply-tints the body (which darkened
+		// sprites to muddy yellow); a cached white silhouette is overlaid instead.
 		tint := ui.Color{}
-		if e.flash > 0 {
-			tint = ui.RGBA(255, 234, 204, 1)
-		} else if e.kind == kindStone && e.action == actCharge {
+		if e.kind == kindStone && e.action == actCharge {
 			tint = ui.RGBA(255, 206, 186, 1)
 		} else if e.kind == kindTideWarden {
 			tint = ui.RGB(207, 225, 255)
 		} else if isBossKind(e.kind) && e.phase >= 2 {
 			tint = ui.RGBA(255, 222, 255, 1)
 		}
-		opts := ui.ImageOptions{FlipX: w.player.pos.x < at.x, Tint: tint}
-		rect := ur(at.x-size/2, at.y-size/2+bob, size, size)
-		if scaleY != 1 {
-			pt.Transform(ui.Scaling(1, float32(scaleY)), float32(at.x), float32(at.y+bob), func() {
-				pt.ImageRegion(g.enemyBitmap(e), ui.Rect{}, rect, opts)
-			})
-		} else {
-			pt.ImageRegion(g.enemyBitmap(e), ui.Rect{}, rect, opts)
+		flipX := w.player.pos.x < at.x
+		opts := ui.ImageOptions{FlipX: flipX, Tint: tint}
+		shadowY := at.y + e.radius*0.82 // matches drawActorShadows and depth-sort footY
+		rectF := boxRect{x: at.x - size/2, y: shadowY - enemyHoverLift(e) - enemyFootV(e.kind)*size + bob, w: size, h: size}
+		rect := ur(rectF.x, rectF.y, rectF.w, rectF.h)
+
+		// Local squash-and-recover around the foot/shadow line (pure visual spring).
+		sqX := 1.0
+		sqY := scaleY
+		if e.hitSquash > 0 {
+			prog := 1 - clamp01(e.hitSquash/0.09)
+			s := math.Sin(math.Pi * prog)
+			ampX, ampY := 0.06, 0.04
+			if enemySpecFor(e.kind).isBoss {
+				ampX, ampY = 0.03, 0.02
+			}
+			if g.ui.reduced {
+				ampX *= 0.5
+				ampY *= 0.5
+			}
+			sqX -= ampX * s
+			sqY += ampY * s
 		}
-		if e.flash > 0 {
-			glow(pt, at.x, at.y+bob, size*0.42, cCream, float32(0.16+min(0.3, e.flash*2)))
+		bm := g.enemyBitmap(e)
+		wm := g.enemyWhiteBitmap(e)
+		flashA := enemyFlashAlpha(e, g.ui.reduced)
+		paintBody := func() {
+			pt.ImageRegion(bm, ui.Rect{}, rect, opts)
+			if wm != nil && flashA > 0 {
+				pt.ImageRegion(wm, ui.Rect{}, rect, ui.ImageOptions{
+					FlipX: flipX,
+					Tint:  ui.RGBA(255, 255, 255, float32(flashA)),
+				})
+			}
+		}
+		if math.Abs(sqX-1) > 0.001 || math.Abs(sqY-1) > 0.001 {
+			pt.Transform(ui.Scaling(float32(sqX), float32(sqY)), float32(at.x), float32(shadowY), paintBody)
+		} else {
+			paintBody()
+		}
+		if e.flash > 0 && !g.ui.reduced {
+			glow(pt, at.x, rectF.y+size*0.42, size*0.44, ui.RGB(255, 248, 232), float32(0.10+0.16*flashA))
 		}
 		if e.stun > 0 && !enemySpecFor(e.kind).isBoss {
 			for k := range 3 {
 				a := t*5.0 + float64(k)*2*math.Pi/3
 				x := at.x + math.Cos(a)*17
-				y := at.y - size*0.46 + bob + math.Sin(a)*4
+				y := rectF.y + size*0.05 + math.Sin(a)*3.5
 				fillCircle(pt, x, y, 3.2, cCyan.Alpha(0.9))
 			}
 		}
@@ -1107,7 +1148,7 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 				})
 			}
 			mx := at.x + size*0.26
-			my := at.y - size*0.27 + bob
+			my := rectF.y + size*0.22
 			glow(pt, mx, my, 15, cCyan, 0.36)
 			spin := phase * 0.45
 			for k := range 3 {
@@ -1121,7 +1162,7 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			const bw, bh = 58.0, 7.0
 			x0 := at.x - bw/2
 			// Keep small enemy bars out from under the top HUD glass panels.
-			y0 := max(106.0, at.y-size*0.48+bob-12)
+			y0 := max(106.0, rectF.y-8)
 			ratio := float64(e.hp) / float64(e.maxHP)
 			bar := cRose.Alpha(0.95)
 			switch enemySpecFor(e.kind).barTone {
@@ -1378,12 +1419,24 @@ func (g *nightGame) drawStaffOrb(pt *ui.Painter, pr *projectile, at vec) {
 
 func (g *nightGame) drawTrails(pt *ui.Painter) {
 	w := g.w
+	hero := w.loadout.hero
+	spec := heroVisualSpecFor(hero)
+	wm := g.heroWhiteBitmap(hero)
+	if wm == nil {
+		return
+	}
+	accent := keeperLighting[hero].accent
+	s := heroBattleSpriteSize
 	for _, tr := range w.trails {
 		k := clamp01(tr.life / tr.maxLife)
-		tint := keeperLighting[w.loadout.hero].accent.Alpha(float32(0.38 * k))
-		size := 96.0
-		pt.ImageRegion(g.art.heroes[w.loadout.hero], ui.Rect{}, ur(tr.pos.x-size/2, tr.pos.y-size/2-6, size, size),
-			ui.ImageOptions{Tint: tint, FlipX: tr.dir.x < -0.1})
+		// White silhouette x hero accent: bright luminous afterimage instead of a
+		// dark multiply-tinted sprite, sharing body size and foot anchor.
+		rect := ur(tr.pos.x-s*0.5, tr.pos.y+17-spec.footV*s, s, s)
+		glow(pt, tr.pos.x, tr.pos.y, s*0.42, accent, float32(0.12*k))
+		pt.ImageRegion(wm, ui.Rect{}, rect, ui.ImageOptions{
+			FlipX: tr.dir.x < -0.1,
+			Tint:  accent.Alpha(float32(0.62 * k)),
+		})
 	}
 }
 
@@ -1400,16 +1453,34 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 	}
 	flip := look.x < -0.1
 	light := keeperLighting[w.loadout.hero]
-	lightX := light.x
+	spec := heroVisualSpecFor(w.loadout.hero)
+
+	motionScale := 1.0
+	if g.ui.motionReduced {
+		motionScale = 0 // ReducedMotion: no body lunge / large lean stretch
+	} else if g.ui.reduced {
+		motionScale = 0.5
+	}
+	tiltDeg, bodyScaleY := heroBodyPose(w, motionScale)
+	bob := 0.0
+	if !g.ui.reduced && !g.ui.motionReduced && (pl.pos.sub(pl.prev).len() > 0.02 || pl.dashTimer > 0) {
+		bob = math.Sin(t*12) * 1.5 // bounded ±1.5px breathing/step bounce
+	}
+	// Foot pivot sits on the ground shadow center (at.y+17); no horizontal body lunge
+	// so feet and shadow never slide apart.
+	geom := computeHeroFrame(spec, at, look, bob, tiltDeg, bodyScaleY)
+	lightX := 30.0
 	if flip {
 		lightX = -lightX
 	}
+
 	toneA, toneB := lanternGlowPalette(g.cosmeticTone)
-	// The reflected light sits behind the sprite and follows its held lamp.
+	// Back-layer accent glow and lamp flame glow (lamp glow tracks measured lampPos).
 	glow(pt, at.x, at.y+16, 64, light.accent, float32(0.19+0.045*pulse))
-	glow(pt, at.x+lightX, at.y+light.y, 44, toneB, float32(0.21+0.07*pulse))
+	glow(pt, geom.lamp.x, geom.lamp.y, 42, toneB, float32(0.20+0.07*pulse))
+	glow(pt, geom.lamp.x, geom.lamp.y, 28, light.lamp, float32(0.15+0.05*pulse))
 	if !g.ui.reduced {
-		glow(pt, at.x-lightX*0.34, at.y-22, 45, toneA, 0.13)
+		glow(pt, at.x+lightX*0.4, at.y-24, 42, toneA, 0.12)
 		strokeArc(pt, at.x, at.y+16, 28, 0.20, 0.90, 1.5, light.lamp.Alpha(0.30))
 		strokeArc(pt, at.x, at.y+16, 28, 2.23, 2.94, 1.5, light.lamp.Alpha(0.30))
 	}
@@ -1429,35 +1500,22 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 	// The longer post-hit and lantern-burst i-frames keep the keeper readable.
 	blink := !g.ui.reduced && pl.hurtFlash > 0 && int(pl.hurtFlash*24)%2 == 0
 	if !blink {
-		size := 106.0
-		bob := 0.0
-		if pl.pos.sub(pl.prev).len() > 0.02 || pl.dashTimer > 0 {
-			bob = math.Sin(t*12) * 2.2
-		}
-		if g.ui.reduced {
-			bob = 0
-		}
-		lunge := vec{}
-		if pl.attackTimer > 0 && pl.attackTotal > 0 {
-			prog := 1 - pl.attackTimer/pl.attackTotal
-			lunge = pl.attackDir.scale(math.Sin(prog*math.Pi) * 7)
-		}
-		cx := at.x + lunge.x
-		cy := at.y - 10 + bob + lunge.y
-		tilt := -look.x * 10
-		if pl.attackTimer > 0 {
-			tilt = -pl.attackDir.x * 15
-		}
 		opts := ui.ImageOptions{FlipX: flip}
 		if pl.dashTimer > 0 {
 			opts.Tint = light.dashTint
 		} else if pl.hurtFlash > 0 {
 			opts.Tint = ui.RGBA(255, 166, 150, 1)
 		}
-		rect := ur(cx-size/2, cy-size/2, size, size)
-		pt.Transform(ui.Rotation(float32(tilt)), float32(cx), float32(cy), func() {
-			pt.ImageRegion(g.art.heroes[w.loadout.hero], ui.Rect{}, rect, opts)
-		})
+		// Rotation + scale happen around the foot pivot inside drawHeroSpriteBody.
+		drawHeroSpriteBody(pt, g.art.heroes[w.loadout.hero], geom, opts)
+
+		// Front-hand weapon layer (above body, below drawSlashArc). Batch B has no
+		// weaponArt bitmaps installed yet, so nothing placeholder is drawn yet.
+		windup := weaponWindup(w.loadout.weapon) * w.stats().primaryCadenceMul
+		reducedPose := g.ui.reduced || g.ui.motionReduced
+		pose := heldWeaponPose(w.loadout.weapon, pl.attackStep, pl.attackElapsed, pl.attackTotal, windup, reducedPose)
+		hideHeld := w.loadout.weapon == weaponChakram && !chakramHeldVisible(w)
+		g.drawHeldWeapon(pt, w.loadout.weapon, pose, geom.hand, look, hideHeld, reducedPose)
 	}
 }
 

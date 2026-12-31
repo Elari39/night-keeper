@@ -49,16 +49,36 @@ func (g *nightGame) drawMechPlayerBadges(pt *ui.Painter) {
 	if w.state != stateBattle || p.hp <= 0 {
 		return
 	}
-	x, y := p.pos.x, p.pos.y-58
-	// 白露月护 ready halo arc above keeper's head.
+	// Anchor badges and 月护 halo to the measured crown position of the new
+	// foot-aligned body frame so they float above the head rather than on the face.
+	spec := heroVisualSpecFor(w.loadout.hero)
+	motionScale := 1.0
+	if g.ui.motionReduced {
+		motionScale = 0
+	} else if g.ui.reduced {
+		motionScale = 0.5
+	}
+	tiltDeg, scaleY := heroBodyPose(w, motionScale)
+	bob := 0.0
+	if !g.ui.reduced && !g.ui.motionReduced && (p.pos.sub(p.prev).len() > 0.02 || p.dashTimer > 0) {
+		bob = math.Sin(g.ambientTime()*12) * 1.5
+	}
+	geom := computeHeroFrame(spec, p.pos, p.facing, bob, tiltDeg, scaleY)
+	x, y := geom.headTop.x, geom.headTop.y-11
+	// 白露月护 ready halo arc above keeper's head (hugs crown anchor).
 	if w.loadout.hero == heroBailu && !m.bailuUsed {
-		strokeArc(pt, p.pos.x, p.pos.y, playerRadius+11, -math.Pi/2-0.8, -math.Pi/2+0.8, 2.5, cGold.Alpha(0.75))
+		strokeArc(pt, geom.headTop.x, geom.headTop.y+22, 26, -math.Pi/2-0.78, -math.Pi/2+0.78, 2.5, cGold.Alpha(0.8))
 	}
 	lines := 0
 	drawBadge := func(text string, col ui.Color) {
-		labelMid(pt, x, y-float64(lines)*18, ui.Span{
-			Text: text, Size: 13, Weight: 700, Color: col, Font: fontSans,
-		})
+		s := ui.Span{Text: text, Size: 13, Weight: 700, Color: col, Font: fontSans}
+		ty := y - float64(lines)*17
+		if lines > 0 {
+			// Subtle dark backing on stacked lines keeps text legible if it nears HUD edge.
+			tw, th := pt.MeasureText(0, s)
+			pt.Fill(ur(x-float64(tw)/2-4, ty-float64(th)/2-1, float64(tw)+8, float64(th)+2), uiInkDeep.Alpha(0.58), 4)
+		}
+		labelMid(pt, x, ty, s)
 		lines++
 	}
 	if m.thunderStacks > 0 {

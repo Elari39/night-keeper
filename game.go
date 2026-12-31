@@ -52,6 +52,14 @@ type nightGame struct {
 	enemySprites [enemyKindCount]*ui.Bitmap
 	actorBuf     []renderActor
 
+	// View-layer camera shake clock and exponential envelope (decoupled from
+	// simulation hitstop freezes and stepFX linear decay; never touches w.shake).
+	fxClock     float64
+	shakeAmp    float64
+	shakePeak   float64
+	lastWShake  float64
+	viewFXTicks uint64
+
 	// Overlay origin & pagination state for scalable lists/containers.
 	recordsReturnToPause bool
 	recordsPage          int
@@ -375,6 +383,7 @@ func (g *nightGame) Update(in *game.Input) {
 	if g.replayActive {
 		g.updateReplayInput(in, in.Focused())
 		g.finishReplayPresentation()
+		g.stepViewFX(w.state == stateBattle, w.paused || g.replayPaused || g.settingsOpen || g.recordsOpen)
 		return
 	}
 	if !g.settingsOpen && !g.runeGridOpen && !g.talentsOpen && !g.challengeOpen && !g.practiceOpen && !g.combatStatsOpen && in.Pressed(ui.KeyM) {
@@ -684,6 +693,8 @@ func (g *nightGame) Update(in *game.Input) {
 	clicked := clickedTarget.kind != targetNone && sameSurface
 	g.ui.motionReduced = g.prefs.ReducedMotion
 	g.ui.advance(w, w.state == stateBattle && w.paused, clicked)
+	g.stepViewFX(w.state != stateTitle && w.state != stateSetup,
+		w.paused || g.settingsOpen || g.recordsOpen || g.talentsOpen || g.runeGridOpen || g.challengeOpen || g.combatStatsOpen || g.practiceOpen)
 
 	if g.snd != nil {
 		g.snd.setEventPan(w.eventPanAverage())

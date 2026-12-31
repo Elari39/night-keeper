@@ -8,12 +8,11 @@ import (
 
 var keeperLighting = [heroCount]struct {
 	accent, lamp, dashTint ui.Color
-	x, y                   float64
 }{
-	heroXingli:  {ui.RGB(165, 147, 248), ui.RGB(255, 210, 124), ui.RGB(223, 207, 255), 32, 0},
-	heroFeiyue:  {ui.RGB(234, 91, 116), ui.RGB(255, 166, 132), ui.RGB(255, 175, 183), 20, -5},
-	heroBailu:   {ui.RGB(255, 194, 112), ui.RGB(255, 239, 190), ui.RGB(255, 230, 177), 26, 0},
-	heroQingzhi: {ui.RGB(103, 215, 174), ui.RGB(157, 250, 213), ui.RGB(172, 249, 204), 26, -10},
+	heroXingli:  {ui.RGB(165, 147, 248), ui.RGB(255, 210, 124), ui.RGB(223, 207, 255)},
+	heroFeiyue:  {ui.RGB(234, 91, 116), ui.RGB(255, 166, 132), ui.RGB(255, 175, 183)},
+	heroBailu:   {ui.RGB(255, 194, 112), ui.RGB(255, 239, 190), ui.RGB(255, 230, 177)},
+	heroQingzhi: {ui.RGB(103, 215, 174), ui.RGB(157, 250, 213), ui.RGB(172, 249, 204)},
 }
 
 var skillBacking = ui.RGB(17, 12, 28)

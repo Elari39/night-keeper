@@ -89,6 +89,8 @@ type enemy struct {
 	touchCD     float64
 	stun        float64
 	flash       float64
+	flashMax    float64 // duration of the current flash for alpha decay curve
+	hitSquash   float64 // local squash-and-recover timer (pure visual, no RNG)
 	chargeTime  float64
 	guardBreak  float64
 	bellShieldT float64 // remaining bell-membrane damage reduction seconds (25%)
@@ -395,6 +397,9 @@ func (w *world) stepEnemy(e *enemy, dt float64) {
 	}
 	if e.flash > 0 {
 		e.flash = max(0, e.flash-dt)
+	}
+	if e.hitSquash > 0 {
+		e.hitSquash = max(0, e.hitSquash-dt)
 	}
 	if e.guardBreak > 0 {
 		e.guardBreak = max(0, e.guardBreak-dt)

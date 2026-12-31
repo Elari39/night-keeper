@@ -105,10 +105,7 @@ func (g *nightGame) drawSetupHeroColumn(pt *ui.Painter, panel boxRect, t float64
 	}
 	pt.Fill(ur(cx-69, cy+78, 138, 12), uiInkDeep.Alpha(.72), 6)
 	bob := math.Sin(t*1.6) * 3
-	portrait := g.art.heroes[hero]
-	if hero == heroXingli {
-		portrait = g.art.uiXingli
-	}
+	portrait := g.heroPortrait(hero)
 	pt.ImageRegion(portrait, ui.Rect{}, ur(cx-94, cy-94+bob, 188, 188), ui.ImageOptions{})
 	def := heroDefs[hero]
 	labelMid(pt, cx, 343, ui.Span{Text: def.name, Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif})
@@ -150,7 +147,7 @@ func (g *nightGame) drawSetupHeroColumn(pt *ui.Painter, panel boxRect, t float64
 				size = 56
 			}
 			tcx := br.x + br.w/2
-			pt.ImageRegion(g.art.heroes[hk], ui.Rect{}, ur(tcx-size/2, br.y+32-size/2, size, size), ui.ImageOptions{})
+			pt.ImageRegion(g.heroAvatar(hk), ui.Rect{}, ur(tcx-size/2, br.y+32-size/2, size, size), ui.ImageOptions{})
 			nameCol := uiPaperDim
 			if sel {
 				nameCol = uiPaper
