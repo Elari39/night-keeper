@@ -117,11 +117,13 @@ type heroVisualSpec struct {
 	lampPos    vec     // normalized (u, v) identity lamp / star core center
 }
 
+// Measured on final Batch C smooth 640 masters (footV = solid sole baseline
+// 588/640 = 0.91875; UV anchors verified via 2x labelled measurement cards).
 var heroVisualSpecs = [heroCount]heroVisualSpec{
-	heroXingli:  {footV: 0.945, headTop: 0.055, handSocket: vec{0.695, 0.435}, lampPos: vec{0.785, 0.575}},
-	heroFeiyue:  {footV: 0.945, headTop: 0.055, handSocket: vec{0.805, 0.535}, lampPos: vec{0.580, 0.580}},
-	heroBailu:   {footV: 0.945, headTop: 0.055, handSocket: vec{0.685, 0.425}, lampPos: vec{0.715, 0.550}},
-	heroQingzhi: {footV: 0.945, headTop: 0.055, handSocket: vec{0.705, 0.460}, lampPos: vec{0.705, 0.385}},
+	heroXingli:  {footV: 0.91875, headTop: 0.0813, handSocket: vec{0.776, 0.520}, lampPos: vec{0.425, 0.650}},
+	heroFeiyue:  {footV: 0.91875, headTop: 0.0813, handSocket: vec{0.712, 0.558}, lampPos: vec{0.370, 0.624}},
+	heroBailu:   {footV: 0.91875, headTop: 0.0828, handSocket: vec{0.678, 0.432}, lampPos: vec{0.280, 0.647}},
+	heroQingzhi: {footV: 0.91875, headTop: 0.0813, handSocket: vec{0.738, 0.452}, lampPos: vec{0.573, 0.572}},
 }
 
 func heroVisualSpecFor(h heroKind) heroVisualSpec {
@@ -314,24 +316,26 @@ func heldWeaponPose(weapon weaponKind, step int, elapsed, total, windup float64,
 		}
 		def := slashDefs[step%len(slashDefs)]
 		// Map elapsed back to base slash seconds so cadence scaling stays exact.
+		// Strike windows run activeStart..activeEnd (0.05..0.16) so the blade lands
+		// on the edge of the combat sector (halfArc = 65 deg) exactly with hit frames.
 		baseT := elapsed * (def.duration / max(0.05, total))
 		pose.angleDeg = 15
 		switch step % 3 {
 		case 0:
 			if baseT < 0.05 {
 				pose.angleDeg = segLerp(baseT, 0, 0.05, 15, -90)
-			} else if baseT < 0.13 {
-				pose.angleDeg = segLerp(baseT, 0.05, 0.13, -90, 48)
+			} else if baseT < 0.16 {
+				pose.angleDeg = segLerp(baseT, 0.05, 0.16, -90, 65)
 			} else {
-				pose.angleDeg = segLerp(baseT, 0.13, def.duration, 48, 15)
+				pose.angleDeg = segLerp(baseT, 0.16, def.duration, 65, 15)
 			}
 		case 1:
 			if baseT < 0.05 {
 				pose.angleDeg = segLerp(baseT, 0, 0.05, 15, 85)
-			} else if baseT < 0.13 {
-				pose.angleDeg = segLerp(baseT, 0.05, 0.13, 85, -65)
+			} else if baseT < 0.16 {
+				pose.angleDeg = segLerp(baseT, 0.05, 0.16, 85, -65)
 			} else {
-				pose.angleDeg = segLerp(baseT, 0.13, def.duration, -65, 15)
+				pose.angleDeg = segLerp(baseT, 0.16, def.duration, -65, 15)
 			}
 		default:
 			if baseT < 0.08 {
@@ -417,10 +421,11 @@ func heldWeaponPose(weapon weaponKind, step int, elapsed, total, windup float64,
 }
 
 // drawHeldWeapon draws the held weapon sprite around the hand socket with
-// FlipY mirroring so the blade back stays upward on both facings. It returns
-// immediately when no bitmap is installed (Batch B ships zero placeholder
-// graphics in battle frames).
-func (g *nightGame) drawHeldWeapon(pt *ui.Painter, weapon weaponKind, pose weaponPose, hand, aimDir vec, hideHeld bool, reduced bool) {
+// FlipY mirroring so the blade back stays upward on both facings. scale=1 is the
+// 106px battle sprite; scale=188/heroBattleSpriteSize matches the 188px setup
+// portrait frame. It draws nothing when weaponArt is nil or hidden (never a
+// placeholder shape).
+func (g *nightGame) drawHeldWeapon(pt *ui.Painter, weapon weaponKind, pose weaponPose, hand, aimDir vec, hideHeld bool, reduced bool, scale float64) {
 	if pose.hide || hideHeld || g.art == nil || weapon < 0 || weapon >= weaponCount {
 		return
 	}
@@ -428,36 +433,124 @@ func (g *nightGame) drawHeldWeapon(pt *ui.Painter, weapon weaponKind, pose weapo
 	if bm == nil {
 		return
 	}
-	if aimDir.len() < 1e-6 {
-		aimDir = vec{1, 0}
+	if scale <= 0 {
+		scale = 1
 	}
-	aimDeg := math.Atan2(aimDir.y, aimDir.x) * 180 / math.Pi
 	flipLeft := aimDir.x < -0.1
-	relDeg := pose.angleDeg
-	if flipLeft {
-		relDeg = -relDeg
-	}
-	totalDeg := aimDeg + relDeg
+	rad := weaponScreenAngle(pose, aimDir)
+	totalDeg := rad * 180 / math.Pi
 
 	// Rotate local offset (offsetX forward, offsetY perpendicular) by totalDeg.
-	rad := totalDeg * math.Pi / 180
 	sn, cs := math.Sincos(rad)
-	wx := hand.x + pose.offsetX*cs - pose.offsetY*sn
-	wy := hand.y + pose.offsetX*sn + pose.offsetY*cs
+	wx := hand.x + (pose.offsetX*cs-pose.offsetY*sn)*scale
+	wy := hand.y + (pose.offsetX*sn+pose.offsetY*cs)*scale
 
-	var heldSizes = [weaponCount]float64{52, 68, 56, 52, 62, 34}
-	sz := heldSizes[weapon]
-	if sz <= 0 {
-		sz = 56
-	}
+	// Span on the 256 weapon canvas (measured by process_pixel.py) and desired
+	// on-screen span in logical pixels so blade/bow/staff lengths match the plan.
+	sz := heldWeaponBoxSize(weapon, scale)
 	opts := ui.ImageOptions{FlipY: flipLeft}
 	rect := ur(wx-sz*0.5, wy-sz*0.5, sz, sz)
 	// Weapon axis angle on screen: when mirrored via relDeg and FlipY, rotate
 	// along the mirrored direction so grip points forward from palm.
-	rotDeg := aimDeg + relDeg
-	pt.Transform(ui.Rotation(float32(rotDeg)), float32(wx), float32(wy), func() {
+	pt.Transform(ui.Rotation(float32(totalDeg)), float32(wx), float32(wy), func() {
 		pt.ImageRegion(bm, ui.Rect{}, rect, opts)
 	})
+	// Subtle charge aura on staff star crystal / crossbow muzzle while winding up
+	// (only once real weapon art exists; skipped under reduced effects).
+	if pose.chargeGlow > 0.05 && !reduced && (weapon == weaponStaff || weapon == weaponCrossbow) {
+		reach := sz * 0.30
+		if weapon == weaponStaff {
+			reach = sz * 0.34
+			glow(pt, wx+cs*reach, wy+sn*reach, (12+16*pose.chargeGlow)*scale, cViolet, float32(0.18+0.25*pose.chargeGlow))
+			glow(pt, wx+cs*reach, wy+sn*reach, (6+7*pose.chargeGlow)*scale, ui.RGB(255, 217, 138), float32(0.22+0.25*pose.chargeGlow))
+		} else {
+			glow(pt, wx+cs*reach, wy+sn*reach, (10+8*pose.chargeGlow)*scale, cGold, float32(0.14+0.2*pose.chargeGlow))
+		}
+	}
+}
+
+// weaponScreenAngle returns the exact on-screen axis angle (radians, y-down
+// clockwise from +X) of the held weapon for pose and aimDir. Shared by
+// drawHeldWeapon and drawSlashArc so the slash trail always leads from the blade.
+func weaponScreenAngle(pose weaponPose, aimDir vec) float64 {
+	if aimDir.len() < 1e-6 {
+		aimDir = vec{1, 0}
+	}
+	aimDeg := math.Atan2(aimDir.y, aimDir.x) * 180 / math.Pi
+	relDeg := pose.angleDeg
+	if aimDir.x < -0.1 {
+		relDeg = -relDeg
+	}
+	return (aimDeg + relDeg) * math.Pi / 180
+}
+
+// heldWeaponSpanPairs: [measured span on 256 canvas (px from batch_c_meta.json), desired on-screen span].
+var heldWeaponSpanPairs = [weaponCount][2]float64{
+	weaponBlade:      {128, 52},
+	weaponGreatsword: {132, 68},
+	weaponBow:        {196, 56},
+	weaponCrossbow:   {170, 48},
+	weaponStaff:      {156, 62},
+	weaponChakram:    {156, 30},
+}
+
+func heldWeaponSpanSpec(weapon weaponKind) (spanPx, dispSpan float64) {
+	if weapon < 0 || weapon >= weaponCount {
+		return 176, 52
+	}
+	return heldWeaponSpanPairs[weapon][0], heldWeaponSpanPairs[weapon][1]
+}
+
+func heldWeaponBoxSize(weapon weaponKind, scale float64) float64 {
+	if scale <= 0 {
+		scale = 1
+	}
+	spanPx, dispSpan := heldWeaponSpanSpec(weapon)
+	sz := dispSpan * 256.0 / max(1, spanPx) * scale
+	if sz <= 0 {
+		sz = 56
+	}
+	return sz
+}
+
+// heldWeaponTipForwardCanvas: measured blade/tip reach in px from grip (128,128)
+// along +X on the 256 weapon canvas (batch_c_meta.json tipForwardPx).
+var heldWeaponTipForwardCanvas = [weaponCount]float64{
+	weaponBlade:      112,
+	weaponGreatsword: 115,
+	weaponBow:        0,
+	weaponCrossbow:   110,
+	weaponStaff:      112,
+	weaponChakram:    78,
+}
+
+// heldWeaponTipDist returns the on-screen distance from grip center to blade tip
+// along the weapon axis for the given pose and scale.
+func heldWeaponTipDist(weapon weaponKind, scale float64) float64 {
+	if weapon < 0 || weapon >= weaponCount {
+		return 45
+	}
+	return heldWeaponTipForwardCanvas[weapon] * (heldWeaponBoxSize(weapon, scale) / 256.0)
+}
+
+// heldWeaponStrikeStartElapsed maps slashDef.activeStart (base seconds) back to
+// cadence-scaled elapsed seconds used by heldWeaponPose. Exact inverse of baseT.
+func heldWeaponStrikeStartElapsed(weapon weaponKind, step int, total float64) float64 {
+	var baseDur, activeStart float64
+	switch weapon {
+	case weaponBlade:
+		idx := ((step % 3) + 3) % 3
+		baseDur, activeStart = slashDefs[idx].duration, slashDefs[idx].activeStart
+	case weaponGreatsword:
+		idx := ((step % 2) + 2) % 2
+		baseDur, activeStart = greatswordSlashDefs[idx].duration, greatswordSlashDefs[idx].activeStart
+	default:
+		return 0
+	}
+	if baseDur <= 0 || total <= 0 {
+		return activeStart
+	}
+	return activeStart * (total / baseDur)
 }
 
 // chakramHeldVisible reports whether the thrown chakram has returned or is no

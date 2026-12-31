@@ -1440,6 +1440,27 @@ func (g *nightGame) drawTrails(pt *ui.Painter) {
 	}
 }
 
+// keeperFrameFor computes the shared foot-pivot hero frame (body sprite, hand
+// socket, lamp core) used identically by drawKeeper and drawSlashArc.
+func (g *nightGame) keeperFrameFor(at, look vec) heroFrame {
+	w := g.w
+	pl := &w.player
+	motionScale := 1.0
+	if g.ui.motionReduced {
+		motionScale = 0 // ReducedMotion: no body lunge / large lean stretch
+	} else if g.ui.reduced {
+		motionScale = 0.5
+	}
+	tiltDeg, bodyScaleY := heroBodyPose(w, motionScale)
+	bob := 0.0
+	if !g.ui.reduced && !g.ui.motionReduced && (pl.pos.sub(pl.prev).len() > 0.02 || pl.dashTimer > 0) {
+		bob = math.Sin(g.ambientTime()*12) * 1.5 // bounded ±1.5px breathing/step bounce
+	}
+	// Foot pivot sits on the ground shadow center (at.y+17); no horizontal body lunge
+	// so feet and shadow never slide apart.
+	return computeHeroFrame(heroVisualSpecFor(w.loadout.hero), at, look, bob, tiltDeg, bodyScaleY)
+}
+
 func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 	w := g.w
 	pl := &w.player
@@ -1453,37 +1474,13 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 	}
 	flip := look.x < -0.1
 	light := keeperLighting[w.loadout.hero]
-	spec := heroVisualSpecFor(w.loadout.hero)
-
-	motionScale := 1.0
-	if g.ui.motionReduced {
-		motionScale = 0 // ReducedMotion: no body lunge / large lean stretch
-	} else if g.ui.reduced {
-		motionScale = 0.5
-	}
-	tiltDeg, bodyScaleY := heroBodyPose(w, motionScale)
-	bob := 0.0
-	if !g.ui.reduced && !g.ui.motionReduced && (pl.pos.sub(pl.prev).len() > 0.02 || pl.dashTimer > 0) {
-		bob = math.Sin(t*12) * 1.5 // bounded ±1.5px breathing/step bounce
-	}
-	// Foot pivot sits on the ground shadow center (at.y+17); no horizontal body lunge
-	// so feet and shadow never slide apart.
-	geom := computeHeroFrame(spec, at, look, bob, tiltDeg, bodyScaleY)
-	lightX := 30.0
-	if flip {
-		lightX = -lightX
-	}
-
-	toneA, toneB := lanternGlowPalette(g.cosmeticTone)
-	// Back-layer accent glow and lamp flame glow (lamp glow tracks measured lampPos).
-	glow(pt, at.x, at.y+16, 64, light.accent, float32(0.19+0.045*pulse))
-	glow(pt, geom.lamp.x, geom.lamp.y, 42, toneB, float32(0.20+0.07*pulse))
-	glow(pt, geom.lamp.x, geom.lamp.y, 28, light.lamp, float32(0.15+0.05*pulse))
-	if !g.ui.reduced {
-		glow(pt, at.x+lightX*0.4, at.y-24, 42, toneA, 0.12)
-		strokeArc(pt, at.x, at.y+16, 28, 0.20, 0.90, 1.5, light.lamp.Alpha(0.30))
-		strokeArc(pt, at.x, at.y+16, 28, 2.23, 2.94, 1.5, light.lamp.Alpha(0.30))
-	}
+	geom := g.keeperFrameFor(at, look)
+	_, toneB := lanternGlowPalette(g.cosmeticTone)
+	// Back-layer accent rim glow and lamp flame glow on the measured lantern core
+	// (kept subtle so the smooth cel-shaded costume details stay crisp).
+	glow(pt, at.x, at.y+6, 54, light.accent, float32(0.11+0.03*pulse))
+	glow(pt, geom.lamp.x, geom.lamp.y, 30, toneB, float32(0.16+0.05*pulse))
+	glow(pt, geom.lamp.x, geom.lamp.y, 15, light.lamp, float32(0.15+0.04*pulse))
 	if pl.energy >= energyMax {
 		glow(pt, at.x, at.y, 112, cCyan, float32(0.10+0.08*pulse))
 		strokeCircle(pt, at.x, at.y+6, 56+3*pulse, 2, cGold.Alpha(float32(0.36+0.28*pulse)))
@@ -1509,44 +1506,67 @@ func (g *nightGame) drawKeeper(pt *ui.Painter, alpha float64) {
 		// Rotation + scale happen around the foot pivot inside drawHeroSpriteBody.
 		drawHeroSpriteBody(pt, g.art.heroes[w.loadout.hero], geom, opts)
 
-		// Front-hand weapon layer (above body, below drawSlashArc). Batch B has no
-		// weaponArt bitmaps installed yet, so nothing placeholder is drawn yet.
+		// Front-hand weapon layer (above body, below drawSlashArc so slash
+		// ribbons sweep over the blade edge while the hilt stays in the palm).
 		windup := weaponWindup(w.loadout.weapon) * w.stats().primaryCadenceMul
 		reducedPose := g.ui.reduced || g.ui.motionReduced
 		pose := heldWeaponPose(w.loadout.weapon, pl.attackStep, pl.attackElapsed, pl.attackTotal, windup, reducedPose)
 		hideHeld := w.loadout.weapon == weaponChakram && !chakramHeldVisible(w)
-		g.drawHeldWeapon(pt, w.loadout.weapon, pose, geom.hand, look, hideHeld, reducedPose)
+		g.drawHeldWeapon(pt, w.loadout.weapon, pose, geom.hand, look, hideHeld, reducedPose, 1)
 	}
 }
 
 func (g *nightGame) drawSlashArc(pt *ui.Painter, alpha float64) {
 	w := g.w
 	pl := &w.player
+	weapon := w.loadout.weapon
 	if w.currentWeaponClass() != classSword || pl.attackTimer <= 0 || pl.attackTotal <= 0 {
 		return
 	}
-	at := lerpVec(pl.prev, pl.pos, alpha)
 	def := w.currentSlashDef()
-	base := math.Atan2(pl.attackDir.y, pl.attackDir.x)
-	sign := 1.0
-	if pl.attackStep == 1 {
-		sign = -1
-	}
-	start := base - def.halfArc*sign
-	end := base + def.halfArc*sign
-	activeSpan := def.activeEnd - def.activeStart
-	tp := clamp01((pl.attackElapsed - def.activeStart*0.55) / (activeSpan + 0.10))
-	opacity := 1.0
-	if pl.attackElapsed < 0.035 {
-		opacity = pl.attackElapsed / 0.035
-	}
-	if fadeStart := def.activeEnd + 0.015; pl.attackElapsed > fadeStart {
-		opacity = max(0, 1-(pl.attackElapsed-fadeStart)/(def.duration-fadeStart))
-	}
-	if opacity <= 0 {
+	// Windup stays clean (blade lifts into stance); trail only traces strike motion.
+	strikeStart := heldWeaponStrikeStartElapsed(weapon, pl.attackStep, pl.attackTotal)
+	igniteAt := strikeStart
+	if pl.attackElapsed < igniteAt {
 		return
 	}
-	drawBladeCrescent(pt, at, def, pl.attackStep, start, end, tp, float32(opacity), g.ui.reduced)
+	at := lerpVec(pl.prev, pl.pos, alpha)
+	look := pl.attackDir
+	if look.len() < 1e-6 {
+		look = pl.facing
+	}
+	windup := weaponWindup(weapon) * w.stats().primaryCadenceMul
+	reducedPose := g.ui.reduced || g.ui.motionReduced
+	curPose := heldWeaponPose(weapon, pl.attackStep, pl.attackElapsed, pl.attackTotal, windup, reducedPose)
+	// Tail follows the weapon axis over the last `lag` seconds, clamped to strike
+	// start so windup never folds back into the trail. Always starts from blade tip.
+	lag := 0.115
+	if def.heavy {
+		lag = 0.145
+	}
+	pastElapsed := max(strikeStart, pl.attackElapsed-lag)
+	pastPose := heldWeaponPose(weapon, pl.attackStep, pastElapsed, pl.attackTotal, windup, reducedPose)
+	lead := weaponScreenAngle(curPose, look)
+	tail := weaponScreenAngle(pastPose, look)
+
+	// Exact steel tip distance from palm along weapon axis (shared with drawHeldWeapon).
+	tipDist := heldWeaponTipDist(weapon, 1)
+	geom := g.keeperFrameFor(at, look)
+	pivot := geom.hand
+	pivot.x += curPose.offsetX * math.Cos(lead)
+	pivot.y += curPose.offsetX * math.Sin(lead)
+
+	opacity := 1.0
+	if ramp := (pl.attackElapsed - igniteAt) / 0.022; ramp < 1 {
+		opacity = max(0, ramp)
+	}
+	if fadeStart := def.activeEnd + 0.01; pl.attackElapsed > fadeStart {
+		opacity = min(opacity, max(0, 1-(pl.attackElapsed-fadeStart)/max(0.05, def.duration-fadeStart)))
+	}
+	if opacity <= 0.01 {
+		return
+	}
+	drawBladeCrescent(pt, at, pivot, def, pl.attackStep, tail, lead, tipDist, float32(opacity), g.ui.reduced)
 }
 
 // drawShockwaves paints full-circle rings only (hazards, QTE, shield memos).

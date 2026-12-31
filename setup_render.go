@@ -12,13 +12,13 @@ const setupSlotCount = 4
 func heroAccent(h heroKind) ui.Color {
 	switch h {
 	case heroFeiyue:
-		return ui.RGBA(242, 132, 126, 0.96)
+		return ui.RGBA(235, 91, 116, 0.96) // 绯红，与战斗 accent 一致
 	case heroBailu:
-		return ui.RGBA(170, 214, 246, 0.96)
+		return ui.RGBA(240, 212, 150, 0.96) // 月白暖金（守月+暖灯）
 	case heroQingzhi:
-		return ui.RGBA(145, 222, 170, 0.96)
+		return ui.RGBA(110, 214, 172, 0.96) // 翠青玉绿，B 远低于 G 区别于灵青
 	default:
-		return ui.RGBA(140, 218, 242, 0.96)
+		return ui.RGBA(146, 168, 250, 0.96) // 星蓝紫（蓝蝶提灯人，远离灵青绿调）
 	}
 }
 

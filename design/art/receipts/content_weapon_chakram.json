@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/weapon_chakram.txt",
+  "raw_file": "design/art/pixel_raw/weapon_chakram.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 1293048,
+  "sha256": "f08382012df66d9c439b31de6594d68a5f2442eb407efb4e3800095d138c9a48",
+  "elapsed_seconds": 21.55,
+  "total_elapsed_seconds": 21.65,
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T06:21:55.306520+00:00"
+}

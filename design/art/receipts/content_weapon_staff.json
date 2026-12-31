@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/weapon_staff.txt",
+  "raw_file": "design/art/pixel_raw/weapon_staff.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 261074,
+  "sha256": "818db996cb2e379e6a37608ee008e3a251ae55cddc03611f673ca3e9faf230a3",
+  "elapsed_seconds": 16.68,
+  "total_elapsed_seconds": 16.74,
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T06:21:32.956465+00:00"
+}

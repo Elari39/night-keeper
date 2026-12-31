@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/weapon_greatsword.txt",
+  "raw_file": "design/art/pixel_raw/weapon_greatsword.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 392541,
+  "sha256": "b79a6fd5509ba790f58d030f5aec60a717440c98dda2df6ce5910efafdf354e1",
+  "elapsed_seconds": 18.18,
+  "total_elapsed_seconds": 18.24,
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T06:20:54.953698+00:00"
+}

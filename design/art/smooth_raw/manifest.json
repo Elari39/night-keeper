@@ -1,0 +1,90 @@
+{
+  "created_utc": "2026-12-31T06:30:44.366445+00:00",
+  "items": {
+    "hero_xingli": {
+      "source_tool": "WorkBuddy ImageGen",
+      "mode": "RGBA",
+      "local_build_source": "build/imagegen_c/xingli_smooth_v2.png",
+      "reference_images": [
+        "assets/ui/ui_xingli.png (at commit e9b754e, pre-Batch-C)"
+      ],
+      "file": "design/art/smooth_raw/hero_xingli.png",
+      "prompt_file": "design/art/smooth_prompts/hero_xingli.txt",
+      "width": 2048,
+      "height": 2048,
+      "alpha_min": 0,
+      "bytes": 4023619,
+      "sha256": "8fd7cc16facf3f69a67a3fa650670261f60f2a40d9d085fb4d01341d0f7daf57"
+    },
+    "hero_feiyue": {
+      "source_tool": "WorkBuddy ImageGen",
+      "mode": "RGBA",
+      "local_build_source": "build/imagegen_c/feiyue_chibi_v3.png",
+      "reference_images": [
+        "design/art/pixel_raw/hero_feiyue.png"
+      ],
+      "file": "design/art/smooth_raw/hero_feiyue.png",
+      "prompt_file": "design/art/smooth_prompts/hero_feiyue.txt",
+      "width": 2048,
+      "height": 2048,
+      "alpha_min": 0,
+      "bytes": 3555270,
+      "sha256": "ca0a725b9c8bf49918d58b82dab00382c262edac97085d64641fbb551811631f"
+    },
+    "hero_bailu": {
+      "source_tool": "WorkBuddy ImageGen",
+      "mode": "RGBA",
+      "local_build_source": "build/imagegen_c/bailu_chibi_v3.png",
+      "reference_images": [
+        "design/art/pixel_raw/hero_bailu.png"
+      ],
+      "file": "design/art/smooth_raw/hero_bailu.png",
+      "prompt_file": "design/art/smooth_prompts/hero_bailu.txt",
+      "width": 2048,
+      "height": 2048,
+      "alpha_min": 0,
+      "bytes": 4711076,
+      "sha256": "e9a227052a9d04ed60c0d4a50f4ff6dbddc2723e22ec765f4d1eb42afe12046e"
+    },
+    "hero_qingzhi": {
+      "source_tool": "WorkBuddy ImageGen",
+      "mode": "RGBA",
+      "local_build_source": "build/imagegen_c/qingzhi_chibi_v3.png",
+      "reference_images": [
+        "design/art/pixel_raw/hero_qingzhi.png"
+      ],
+      "file": "design/art/smooth_raw/hero_qingzhi.png",
+      "prompt_file": "design/art/smooth_prompts/hero_qingzhi.txt",
+      "width": 2048,
+      "height": 2048,
+      "alpha_min": 0,
+      "bytes": 3341031,
+      "sha256": "1596ba0de69170c8883aff45254eeafff3d10cfc38947b1e13b9cb42bdbe7a50"
+    },
+    "weapon_bow": {
+      "source_tool": "WorkBuddy ImageGen",
+      "mode": "RGBA",
+      "local_build_source": "build/imagegen_c/weapon_bow_v2.png",
+      "reference_images": [],
+      "file": "design/art/pixel_raw/weapon_bow.png",
+      "width": 2048,
+      "height": 2048,
+      "alpha_min": 0,
+      "bytes": 477314,
+      "sha256": "de9945a90360c7ee13f97ccdd862bb088f429d084d59582bac4f2c088ba9b4e3"
+    },
+    "weapon_crossbow": {
+      "source_tool": "WorkBuddy ImageGen",
+      "mode": "RGBA",
+      "local_build_source": "build/imagegen_c/weapon_crossbow_v2.png",
+      "reference_images": [],
+      "file": "design/art/pixel_raw/weapon_crossbow.png",
+      "width": 2048,
+      "height": 2048,
+      "alpha_min": 0,
+      "bytes": 1060673,
+      "sha256": "2e24d63a5122774146930ca375e5be9bea0146795da41fdede426b9b1e2452da"
+    }
+  },
+  "notes": "Canonical smooth masters are the 'file' paths in this repository (verified by sha256). 'local_build_source' records the local ImageGen cache path used during generation (gitignored build/). Xingli reference was assets/ui/ui_xingli.png at pre-Batch-C commit e9b754e (now replaced by the smooth master); Feiyue/Bailu/Qingzhi references are the preserved legacy Q-version raws in design/art/pixel_raw/hero_<slug>.png. No API keys or secrets are stored here."
+}

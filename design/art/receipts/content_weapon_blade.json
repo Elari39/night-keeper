@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/weapon_blade.txt",
+  "raw_file": "design/art/pixel_raw/weapon_blade.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 167540,
+  "sha256": "e5f6e65a20b2896ca6690305d7bef5377770356c519fd2f6dcc4af00920b8154",
+  "elapsed_seconds": 15.92,
+  "total_elapsed_seconds": 15.98,
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T06:20:35.994142+00:00"
+}

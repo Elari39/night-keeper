@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/hero_qingzhi_gothic.txt",
+  "raw_file": "design/art/pixel_raw/hero_qingzhi_gothic.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 792089,
+  "sha256": "67622fa931302d2cbc6101b0d42861b72c62038a90e35ee23f572a927f7a5fd7",
+  "elapsed_seconds": 21.28,
+  "total_elapsed_seconds": 21.35,
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T06:20:19.303262+00:00"
+}

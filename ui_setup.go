@@ -106,7 +106,16 @@ func (g *nightGame) drawSetupHeroColumn(pt *ui.Painter, panel boxRect, t float64
 	pt.Fill(ur(cx-69, cy+78, 138, 12), uiInkDeep.Alpha(.72), 6)
 	bob := math.Sin(t*1.6) * 3
 	portrait := g.heroPortrait(hero)
-	pt.ImageRegion(portrait, ui.Rect{}, ur(cx-94, cy-94+bob, 188, 188), ui.ImageOptions{})
+	px, py := cx-94, cy-94+bob
+	pt.ImageRegion(portrait, ui.Rect{}, ur(px, py, 188, 188), ui.ImageOptions{})
+	// Held weapon preview anchored to the same measured front-hand UV used in
+	// battle, scaled proportionally from the 106px battle sprite to the 188px portrait.
+	spec := heroVisualSpecFor(hero)
+	weapon := w.loadout.weapon
+	windup := weaponWindup(weapon)
+	pose := heldWeaponPose(weapon, 0, 0, max(0.3, windup+0.1), windup, true)
+	handPos := vec{px + spec.handSocket.x*188, py + spec.handSocket.y*188}
+	g.drawHeldWeapon(pt, weapon, pose, handPos, vec{1, 0}, false, true, 188/heroBattleSpriteSize)
 	def := heroDefs[hero]
 	labelMid(pt, cx, 343, ui.Span{Text: def.name, Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif})
 	labelMid(pt, cx, 373, ui.Span{Text: def.title + "  ·  " + def.trait, Size: 15, Weight: 700, Color: ha, Font: fontSans})

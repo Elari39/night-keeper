@@ -384,10 +384,16 @@ func TestBatchBWeaponPoseCurvesAndOverlay(t *testing.T) {
 		t.Fatal("chakram should reappear when returning disc is near keeper")
 	}
 
-	// drawHeldWeapon draws ZERO pixels when weaponArt is nil (no placeholders in Batch B).
+	// drawHeldWeapon draws ZERO pixels when weaponArt is nil (no placeholders).
+	// Batch C installs real weapon art, so isolate the nil-slot contract on a copy.
 	g := battleArtFixture(t, heroXingli, weaponBlade, 0)
+	artCopy := *g.art
+	for wk := range artCopy.weaponArt {
+		artCopy.weaponArt[wk] = nil
+	}
+	g.art = &artCopy
 	blank := renderEffectCanvas(t, func(pt *ui.Painter) {
-		g.drawHeldWeapon(pt, weaponBlade, weaponPose{angleDeg: 30}, vec{600, 400}, vec{1, 0}, false, false)
+		g.drawHeldWeapon(pt, weaponBlade, weaponPose{angleDeg: 30}, vec{600, 400}, vec{1, 0}, false, false, 1)
 	})
 	// Compare against same painter without drawHeldWeapon (canvas clear is deterministic per call).
 	emptyCall := renderEffectCanvas(t, func(*ui.Painter) {})
@@ -396,13 +402,11 @@ func TestBatchBWeaponPoseCurvesAndOverlay(t *testing.T) {
 	}
 
 	// With a synthetic bitmap installed (on a shallow copy of artSet), weapon draws near socket.
-	artCopy := *g.art
-	g.art = &artCopy
 	syn := ui.NewBitmap(solidTestImage(256, 256, colorRGBAMagenta()))
 	artCopy.weaponArt[weaponBlade] = syn
 	hand := vec{600, 400}
 	img := renderEffectCanvas(t, func(pt *ui.Painter) {
-		g.drawHeldWeapon(pt, weaponBlade, weaponPose{angleDeg: 0}, hand, vec{1, 0}, false, true)
+		g.drawHeldWeapon(pt, weaponBlade, weaponPose{angleDeg: 0}, hand, vec{1, 0}, false, true, 1)
 	})
 	pix := img.RGBAAt(int(hand.x), int(hand.y))
 	if pix.R < 200 || pix.B < 200 || pix.G > 50 {

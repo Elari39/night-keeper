@@ -1,0 +1,208 @@
+{
+  "hero_xingli": {
+    "canvas": 640,
+    "bbox": [
+      126,
+      51,
+      514,
+      588
+    ],
+    "footV": 0.9187,
+    "headTop": 0.0813,
+    "avatarBox640": [
+      290,
+      50,
+      512,
+      272
+    ]
+  },
+  "hero_feiyue": {
+    "canvas": 640,
+    "bbox": [
+      117,
+      51,
+      522,
+      589
+    ],
+    "footV": 0.9187,
+    "headTop": 0.0813,
+    "avatarBox640": [
+      300,
+      86,
+      524,
+      310
+    ]
+  },
+  "hero_bailu": {
+    "canvas": 640,
+    "bbox": [
+      156,
+      51,
+      484,
+      589
+    ],
+    "footV": 0.9187,
+    "headTop": 0.0828,
+    "avatarBox640": [
+      225,
+      72,
+      449,
+      296
+    ]
+  },
+  "hero_qingzhi": {
+    "canvas": 640,
+    "bbox": [
+      156,
+      51,
+      483,
+      589
+    ],
+    "footV": 0.9187,
+    "headTop": 0.0813,
+    "avatarBox640": [
+      262,
+      84,
+      502,
+      324
+    ]
+  },
+  "weapon_blade": {
+    "gripCanvas": [
+      128,
+      128
+    ],
+    "bbox256": [
+      112,
+      124,
+      240,
+      137
+    ],
+    "spanPx": 128,
+    "tipForwardPx": 112,
+    "tailBackPx": 16,
+    "verticalHalfPx": 9,
+    "displaySpan": 52.0,
+    "drawBoxPx": 104.0,
+    "rot_deg": -3.3,
+    "srcGrip": [
+      180,
+      614
+    ]
+  },
+  "weapon_greatsword": {
+    "gripCanvas": [
+      128,
+      128
+    ],
+    "bbox256": [
+      111,
+      116,
+      243,
+      143
+    ],
+    "spanPx": 132,
+    "tipForwardPx": 115,
+    "tailBackPx": 17,
+    "verticalHalfPx": 15,
+    "displaySpan": 68.0,
+    "drawBoxPx": 131.88,
+    "rot_deg": 0.0,
+    "srcGrip": [
+      170,
+      605
+    ]
+  },
+  "weapon_bow": {
+    "gripCanvas": [
+      128,
+      128
+    ],
+    "bbox256": [
+      71,
+      30,
+      154,
+      226
+    ],
+    "spanPx": 196,
+    "tipForwardPx": 0,
+    "tailBackPx": 0,
+    "verticalHalfPx": 98,
+    "displaySpan": 56.0,
+    "drawBoxPx": 73.14,
+    "rot_deg": 0.0,
+    "srcGrip": [
+      1165,
+      1024
+    ]
+  },
+  "weapon_crossbow": {
+    "gripCanvas": [
+      128,
+      128
+    ],
+    "bbox256": [
+      68,
+      70,
+      238,
+      194
+    ],
+    "spanPx": 170,
+    "tipForwardPx": 110,
+    "tailBackPx": 60,
+    "verticalHalfPx": 66,
+    "displaySpan": 48.0,
+    "drawBoxPx": 72.28,
+    "rot_deg": 0.0,
+    "srcGrip": [
+      760,
+      1020
+    ]
+  },
+  "weapon_staff": {
+    "gripCanvas": [
+      128,
+      128
+    ],
+    "bbox256": [
+      84,
+      114,
+      240,
+      144
+    ],
+    "spanPx": 156,
+    "tipForwardPx": 112,
+    "tailBackPx": 44,
+    "verticalHalfPx": 16,
+    "displaySpan": 62.0,
+    "drawBoxPx": 101.74,
+    "rot_deg": 0.0,
+    "srcGrip": [
+      360,
+      618
+    ]
+  },
+  "weapon_chakram": {
+    "gripCanvas": [
+      128,
+      128
+    ],
+    "bbox256": [
+      50,
+      51,
+      206,
+      204
+    ],
+    "spanPx": 156,
+    "tipForwardPx": 78,
+    "tailBackPx": 78,
+    "verticalHalfPx": 77,
+    "displaySpan": 30.0,
+    "drawBoxPx": 49.23,
+    "rot_deg": 0.0,
+    "srcGrip": [
+      625,
+      620
+    ]
+  }
+}

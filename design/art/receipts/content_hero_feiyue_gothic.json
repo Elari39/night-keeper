@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/hero_feiyue_gothic.txt",
+  "raw_file": "design/art/pixel_raw/hero_feiyue_gothic.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 786032,
+  "sha256": "a524fb358f664234ff2a28d64e05eebdf839877ed401f6ce61f7bfbbb2e5bfe6",
+  "elapsed_seconds": 19.86,
+  "total_elapsed_seconds": 19.95,
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T06:19:31.569115+00:00"
+}

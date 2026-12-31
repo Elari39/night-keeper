@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -9,10 +10,10 @@ import (
 var keeperLighting = [heroCount]struct {
 	accent, lamp, dashTint ui.Color
 }{
-	heroXingli:  {ui.RGB(165, 147, 248), ui.RGB(255, 210, 124), ui.RGB(223, 207, 255)},
-	heroFeiyue:  {ui.RGB(234, 91, 116), ui.RGB(255, 166, 132), ui.RGB(255, 175, 183)},
-	heroBailu:   {ui.RGB(255, 194, 112), ui.RGB(255, 239, 190), ui.RGB(255, 230, 177)},
-	heroQingzhi: {ui.RGB(103, 215, 174), ui.RGB(157, 250, 213), ui.RGB(172, 249, 204)},
+	heroXingli:  {ui.RGB(146, 168, 250), ui.RGB(255, 210, 124), ui.RGB(223, 207, 255)},
+	heroFeiyue:  {ui.RGB(235, 91, 116), ui.RGB(255, 166, 132), ui.RGB(255, 175, 183)},
+	heroBailu:   {ui.RGB(240, 212, 150), ui.RGB(255, 239, 190), ui.RGB(255, 230, 177)},
+	heroQingzhi: {ui.RGB(110, 214, 172), ui.RGB(157, 250, 213), ui.RGB(172, 249, 204)},
 }
 
 var skillBacking = ui.RGB(17, 12, 28)
@@ -33,7 +34,7 @@ func skillPoint(center vec, angle, radius float64) vec {
 // instead of a constant-width wire arc. The outer cutting edge stays at rOuter.
 func drawTaperedArcRibbon(pt *ui.Painter, cx, cy, rOuter, start, end, maxBand float64, body, edge ui.Color, opacity float32, reduced, fullRing bool) {
 	span := end - start
-	if math.Abs(span) < 0.02 || rOuter <= 0 {
+	if math.Abs(span) < 0.02 || rOuter <= 0 || opacity <= 0.01 {
 		return
 	}
 	n := 26
@@ -94,55 +95,108 @@ func drawTaperedArcRibbon(pt *ui.Painter, cx, cy, rOuter, start, end, maxBand fl
 // drawBladeCrescent follows the combat sector. The inner strokes converge
 // toward its tip so a heavy swing reads as a thicker blade even in silhouette.
 // step differentiates blade combo rhythm: 0 light cut, 1 echo cut, 2 finisher.
-func drawBladeCrescent(pt *ui.Painter, at vec, def slashDef, step int, start, end, travel float64, opacity float32, reduced bool) {
-	reach := def.reach
-	main, tip := ui.RGB(250, 196, 96), ui.RGB(255, 246, 214) // moon-gold blade
-	maxBand := reach * 0.20
-	if def.heavy {
-		main, tip = ui.RGB(244, 142, 78), ui.RGB(255, 228, 170) // heavy copper-gold
-		maxBand = reach * 0.32
-	} else if step == 2 {
-		// Blade finisher: wider band and moon-shard accents without changing hitstop.
-		maxBand = reach * 0.27
-		main = ui.RGB(255, 206, 112)
-	}
-	fullCircle := def.halfArc >= math.Pi-0.05
-	lead := start + (end-start)*travel
-	if !reduced {
-		strokeArc(pt, at.x, at.y, reach, start, end, 2.4, main.Alpha(0.18*opacity))
-	}
-	if math.Abs(lead-start) < 0.025 {
+// swingRibbonRadii returns inner and outer band radii (measured from the hand
+// pivot) at normalized position t in [0,1] from tail to lead.
+//   - t=0 (tail): both radii equal tipDist, so the trail begins as a needle point
+//     at the EXACT position of the past blade tip (never detached).
+//   - t=1 (lead): inner radius 0.86*tipDist lies ON the steel blade just behind its
+//     tip and outer radius tipDist+extend forms the glowing cutting edge beyond it,
+//     fusing steel and crescent seamlessly along the current blade axis.
+func swingRibbonRadii(t, tipDist, extend float64) (rIn, rOut float64) {
+	t = clamp01(t)
+	rIn = tipDist * (1 - 0.14*smoothStep01(t))
+	rOut = tipDist + extend*math.Pow(t, 0.62)
+	return rIn, rOut
+}
+
+// slashPathPool reuses ui.Path command buffers for the single active melee
+// crescent (at most 3 tiny polygons per frame). FillPath flattens synchronously
+// into engine-owned buffers, so returning p to the pool immediately is safe and
+// steady-state heap allocations stay zero.
+var slashPathPool = sync.Pool{New: func() any { return new(ui.Path) }}
+
+// fillSwingBand fills one closed crescent polygon bounded between radial
+// fractions inFrac..outFrac of the swing ribbon (inFrac<outFrac). Because rIn(0)
+// equals rOut(0), every band pinches to the exact past blade tip at the tail.
+func fillSwingBand(pt *ui.Painter, cx, cy, tail, lead, tipDist, extend, inFrac, outFrac float64, col ui.Color, n int) {
+	span := lead - tail
+	if math.Abs(span) < 0.03 || n < 4 {
 		return
 	}
-	drawTaperedArcRibbon(pt, at.x, at.y, reach*0.995, start, lead, maxBand, main, tip, opacity, reduced, fullCircle && lead >= end-0.02)
-
-	if !def.heavy && step == 1 {
-		// Second cut carries an inner parallel echo edge so 1-2-3 reads in sequence.
-		strokeArc(pt, at.x, at.y, reach*0.87, start+(lead-start)*0.10, lead, 3, main.Alpha(0.58*opacity))
-	}
-	if def.heavy {
-		// Heavy blade pressure lines hugging the leading edge.
-		strokeArc(pt, at.x, at.y, reach*0.89, start+(lead-start)*0.25, lead, 3.2, ui.RGB(255, 190, 124).Alpha(0.62*opacity))
-		strokeArc(pt, at.x, at.y, reach*0.80, start+(lead-start)*0.38, lead, 2.0, ui.RGB(255, 168, 96).Alpha(0.38*opacity))
-	}
-	if !fullCircle {
-		if !reduced {
-			atTip := skillPoint(at, lead, reach*0.96)
-			glow(pt, atTip.x, atTip.y, 26, main, 0.42*opacity)
+	p := slashPathPool.Get().(*ui.Path)
+	p.Reset()
+	for i := 0; i <= n; i++ {
+		t := float64(i) / float64(n)
+		rIn, rOut := swingRibbonRadii(t, tipDist, extend)
+		r := rIn + (rOut-rIn)*outFrac
+		a := tail + span*t
+		x, y := cx+r*math.Cos(a), cy+r*math.Sin(a)
+		if i == 0 {
+			p.MoveTo(float32(x), float32(y))
+		} else {
+			p.LineTo(float32(x), float32(y))
 		}
-	} else if step == 2 {
-		// Full Moon evolution: silver-gold outer halo ring around the 360° sweep.
-		strokeCircle(pt, at.x, at.y, reach*1.01, 2.6, ui.RGB(236, 242, 255).Alpha(0.72*opacity))
-		strokeCircle(pt, at.x, at.y, reach*0.93, 1.8, main.Alpha(0.48*opacity))
 	}
-	if !def.heavy && step == 2 && lead-start > 0.2 {
-		// Five outward moon-shard ticks along the finisher rim.
-		span := lead - start
+	for i := n; i >= 0; i-- {
+		t := float64(i) / float64(n)
+		rIn, rOut := swingRibbonRadii(t, tipDist, extend)
+		r := rIn + (rOut-rIn)*inFrac
+		a := tail + span*t
+		p.LineTo(float32(cx+r*math.Cos(a)), float32(cy+r*math.Sin(a)))
+	}
+	p.Close()
+	pt.FillPath(p, col)
+	p.Reset()
+	slashPathPool.Put(p)
+}
+
+// drawBladeCrescent paints the active melee swing trail around the palm pivot
+// from tail (blade position at pastElapsed >= strike start) to lead (current
+// blade axis angle), anchored to the measured steel tip distance tipDist.
+// Layered smooth cel-shaded crescents (no overlapping bristle alpha seams).
+func drawBladeCrescent(pt *ui.Painter, bodyAt, pivot vec, def slashDef, step int, tail, lead, tipDist float64, opacity float32, reduced bool) {
+	span := lead - tail
+	if math.Abs(span) < 0.03 || opacity <= 0.01 || tipDist <= 0 {
+		return
+	}
+	main, tipCol := ui.RGB(250, 196, 96), ui.RGB(255, 246, 214) // moon-gold blade
+	extend := 22.0
+	if def.heavy {
+		main, tipCol = ui.RGB(244, 142, 78), ui.RGB(255, 228, 170) // heavy copper-gold
+		extend = 28.0
+	} else if step == 2 {
+		main = ui.RGB(255, 206, 112)
+		extend = 26.0
+	}
+	n := 36
+	if reduced {
+		n = 24
+	}
+	cx, cy := pivot.x, pivot.y
+	if !reduced {
+		// One uniform low-alpha halo silhouette (inFrac < 0 extends slightly inward
+		// and past outer rim, completely covered by body on the interior).
+		fillSwingBand(pt, cx, cy, tail, lead, tipDist, extend+5, -0.18, 1, main.Alpha(0.13*opacity), n)
+	}
+	fillSwingBand(pt, cx, cy, tail, lead, tipDist, extend, 0, 1, main.Alpha(0.94*opacity), n)
+	// Inner luminous core band + bright cutting-edge bevel hugging the outer rim.
+	fillSwingBand(pt, cx, cy, tail, lead, tipDist, extend, 0.22, 0.62, tipCol.Alpha(0.34*opacity), n)
+	fillSwingBand(pt, cx, cy, tail, lead, tipDist, extend, 0.72, 1.0, tipCol.Alpha(0.95*opacity), n)
+
+	if fullCircle := def.halfArc >= math.Pi-0.05; fullCircle && step == 2 {
+		// Full Moon evolution: silver-gold outer halo ring around the 360° sweep.
+		reach := def.reach
+		strokeCircle(pt, bodyAt.x, bodyAt.y, reach*1.01, 2.6, ui.RGB(236, 242, 255).Alpha(0.72*opacity))
+		strokeCircle(pt, bodyAt.x, bodyAt.y, reach*0.93, 1.8, main.Alpha(0.48*opacity))
+	}
+	if !def.heavy && step == 2 {
+		// Five outward moon-shard ticks along the finisher ribbon.
+		rOuter := tipDist + extend
 		for i := 0; i < 5; i++ {
-			a := start + span*(0.22+0.15*float64(i))
-			p0 := skillPoint(at, a, reach*1.025)
-			p1 := skillPoint(at, a, reach*1.085)
-			skillSegment(pt, p0, p1, 3, tip.Alpha(0.88*opacity))
+			a := tail + span*(0.25+0.16*float64(i))
+			p0 := skillPoint(pivot, a, rOuter*1.02)
+			p1 := skillPoint(pivot, a, rOuter*1.12)
+			seg(pt, float32(p0.x), float32(p0.y), float32(p1.x), float32(p1.y), 2.4, tipCol.Alpha(0.85*opacity))
 		}
 	}
 }

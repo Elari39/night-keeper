@@ -26,22 +26,22 @@ type heroDef struct {
 var heroDefs = [heroCount]heroDef{
 	{
 		name: "星璃", title: "蓝蝶提灯人", trait: "聚灯",
-		desc:      "外观：月冠提灯与星纹披风。\n被动：灯能+10%；净获40灯能发射星芒。",
+		desc:      "灯能获取+10%；每净获40点灯能\n自动发射一枚追踪星芒弹。",
 		energyMul: 1.10, moveMul: 1, dashMul: 1, damageTakenMul: 1, primaryDmgMul: 1, primaryCadenceMul: 1,
 	},
 	{
 		name: "绯月", title: "赤羽夜行者", trait: "疾行",
-		desc:      "被动：移速+12%、闪步冷却-15%；\n闪步后2.2秒内下次主武强化必暴。",
+		desc:      "移速+12%、闪步冷却-15%；\n闪步后2.2秒内下次主武强化必暴。",
 		energyMul: 1, moveMul: 1.12, dashMul: 0.85, damageTakenMul: 1, primaryDmgMul: 1, primaryCadenceMul: 1,
 	},
 	{
 		name: "白露", title: "守月灯官", trait: "守月",
-		desc:       "被动：生命+20、承伤-10%；\n每关一次月护：致命伤留1血并清弹。",
+		desc:       "生命上限+20、承受伤害-10%；\n每关一次月护：致命留1血并清弹。",
 		maxHPBonus: 20, energyMul: 1, moveMul: 1, dashMul: 1, damageTakenMul: 0.90, primaryDmgMul: 1, primaryCadenceMul: 1,
 	},
 	{
 		name: "青栀", title: "青灯术士", trait: "锐意",
-		desc:      "被动：主武+12%、间隔-8%；\n主武暴击叠锐意增伤（至多3层）。",
+		desc:      "主武伤害+12%、出手间隔-8%；\n主武暴击叠锐意，三层再增伤。",
 		energyMul: 1, moveMul: 1, dashMul: 1, damageTakenMul: 1, primaryDmgMul: 1.12, primaryCadenceMul: 0.92,
 	},
 }

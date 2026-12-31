@@ -4,15 +4,17 @@
 
 ## 暗夜哥特版
 
-星璃的透明原画保存在 `pixel_raw/hero_xingli.png`。对应的提示词在 `pixel_prompts/`，最新回执在 `receipts/content_hero_xingli.json`。标题与整备使用 640×640 立绘，头像、战斗与残影使用同源的 256×256 像素精灵。处理时先清理透明边缘，预乘透明度缩放到 128×128，量化为 64 色，再用最近邻放大两倍。
+> **批次 C 更新**：四位可玩角色（星璃、绯月、白露、青栀）已全面切换为**平滑赛璐璐精灵**（256 战斗精灵不再做 64 色量化、二值 alpha 或最近邻放大）。角色立绘、胸像与六把武器的统一离线管线为 `py -3 design/art/process_pixel.py --batch-c --write-assets`（详见文末「第八轮」章节）。旧命令 `process_pixel.py --only hero_xingli` 已停用（防覆盖平滑立绘）。
 
-标题和破晓横幅使用 `ui_raw/` 下的新原画，对应提示词与回执在 `ui_prompts/` 和 `receipts/`。标题图按垂直锚点 0.23 裁为 1536×864，横幅按 0.47 裁为 1200×240，底部 44 像素融入面板色 #1C1522。
+星璃早期像素版透明原画保留在 `pixel_raw/hero_xingli.png` 作档案；现行 640×640 平滑立绘母版在 `smooth_raw/hero_xingli.png`，提示词在 `smooth_prompts/hero_xingli.txt`。标题页固定使用星璃 `assets/ui/ui_xingli.png` 作看板娘；整备与战斗立绘用 640 立绘、256 同源平滑精灵，HUD 与切换卡用 192 胸像 `avatar_<slug>.png`。
 
-在仓库根目录执行以下命令即可离线重新处理这三张图，保留其他运行时资源。
+标题和破晓横幅使用 `ui_raw/` 下的原画，对应提示词与回执在 `ui_prompts/` 和 `receipts/`。标题图按垂直锚点 0.23 裁为 1536×864，横幅按 0.47 裁为 1200×240，底部 44 像素融入面板色 #1C1522。
+
+在仓库根目录执行以下命令即可离线重新处理 UI 图与平滑角色/武器资产（建议用带 Pillow 的 `py -3`）：
 
 ```powershell
-python design/art/process_pixel.py --only hero_xingli
-python design/art/process_ui.py --only ui_bg_title,ui_banner_dawn
+py -3 design/art/process_ui.py --only ui_bg_title,ui_banner_dawn
+py -3 design/art/process_pixel.py --batch-c --write-assets
 ```
 
 下文记录历次制作过程。旧版的星璃、标题和破晓图可从 Git 历史恢复。
@@ -234,3 +236,84 @@ python design/art/process_ui.py --only ui_bg_title,ui_banner_dawn
 - **`process_pixel.py` 参数补全**：保留 `main()` guard 与 `--only`/`--dry-run`/`--no-legacy`，新增 `--raw-dir`/`--out-dir`（默认仍为 `design/art/pixel_raw` 与 `assets/px`）以及 `xuanming` 原图回退查找（`gen_content_art.py` 把玄冥原图存于 `design/art/raw/xuanming_raw.png`）。已验证 `--help` 与 `--dry-run` 对 `assets/px` 与预览图**零写入**；`--dry-run` 现能解析全部 11 个立绘原图；向临时 `--out-dir` 单独输出 `xuanming.png` 与已入库 `assets/px/xuanming.png` **逐像素完全一致**。
 - **`verify_exe_icon.py` 检查**：脚本只把重构出的 ICO/PNG 写到 `design/art/preview/`（已跟踪文件重构字节一致），**从不写 `docs/preview/` 或 `assets/`**。P3 用 `build.ps1` 产出的发布 exe 实测 Windows Shell `ExtractIconExW` 图标数 = 1，重构 ICO 含全部 7 种尺寸（16/24/32/48/64/128/256）。
 - **交付预览同步**：`docs/preview/` 已按最新生产代码重新渲染 `TestRenderSnapshots`（当前 58 张测试快照）并逐张目检后更新，替换了此前停留在旧版文案（如「三关」、旧 14 灯印构图）的 12 张旧图并新增亮点图（包含第 4 关灯潮战、第五关潮汐战、玄冥第二波螺旋预警、天赋面板、灯录 Hub、夜行图鉴、进阶挑战面板）；所有已入库 PNG 均与对应测试输出字节一致。
+
+---
+
+## 第八轮：美术批次 C —— 四角色平滑赛璐璐立绘、胸像与六灯器
+
+### 已确认美术口径（用户指定）
+
+- **星璃**：保留称号「蓝蝶提灯人」，立绘右肩领口带幽蓝珐琅蓝蝶徽记；被动「星芒」弹的短蝶翼光片在批次 A 已实装。标题页固定保留星璃作看板娘（`ui_title.go` 始终绘制 `g.art.uiXingli`，不随整备选择改变）。
+- **画风**：四位角色与六把灯器统一为**平滑赛璐璐精灵**（粗深紫黑描线、赛璐璐块面阴影、连续抗锯齿 alpha、色数不设像素级上限）；默认零全局 `hitstop` 改动版。
+
+### 生图通道使用记录（如实记录环境变量接口与内置 ImageGen 两条路径）
+
+1. **文档环境变量接口（`design/art/gen_content_art.py`）**
+   - 读取 `DRAWING_API_URL` / `DRAWING_API_KEY` / `DRAWING_API_MODEL`（白名单模型 `gpt-image-2.6-flare`，端点主机 `717333.xyz`，请求 `size="1024x1024"`、`background="transparent"`），Key 与完整 URL 绝不写入脚本、提示词、回执或清单。
+   - 本轮新增 10 个 key：`hero_xingli_gothic`、`hero_feiyue_gothic`、`hero_bailu_gothic`、`hero_qingzhi_gothic` 与 `weapon_blade/greatsword/bow/crossbow/staff/chakram`，提示词在 `pixel_prompts/<key>.txt`，回执在 `receipts/content_<key>.json`。
+   - **每个 key 只发一次请求**（不 `--force`、超时/429/5xx/HTTP 200 解码失败零自动重试）：**成功 7/10**（4 把武器 `blade/greatsword/staff/chakram` + 3 张人物直出，实返 `1254×1254 RGBA`，`alpha_min=0`）；**失败 3 个**（`hero_xingli_gothic`、`weapon_bow`、`weapon_crossbow`）：网关返回 **HTTP 200 但 JSON 缺少 `data` 字段**（`KeyError: 'data'`，`error_kind="decode_or_save_error"`，`ok=false` 回执已归档）。因 HTTP 200 无法排除上游已计费，严格遵守防重扣纪律未重发。
+   - **3 张成功的环境变量人物直出未采用进包**：`pixel_raw/hero_{feiyue,bailu,qingzhi}_gothic.png` 实际为约 7 头身正比例半厚涂立绘（非 Q 版统一比例），且存在青栀单脚悬空踮起、白露辫与灯同侧等问题，仅作为对照参考原样保留在 `pixel_raw/`（处理管线英雄只读 `smooth_raw/`，从不读取这三张）。
+2. **WorkBuddy 内置 `ImageGen` 工具补齐与 Q 版单参考精修（消耗对话内置生图 credits）**
+   - **补齐 2 把环境变量失败武器**：`weapon_bow`、`weapon_crossbow` 用 `ImageGen` 文生图各生成一次（`2048×2048 RGBA`、`alpha_min=0`，sha256 前 16 见下表），在确认目标文件原本不存在后复制到 `pixel_raw/`（绝不覆盖任何已有原图）。这 2 张保留 `pixel_raw/weapon_*.png` 作为其定稿原图（回执中对应的 `content_weapon_bow.json` / `content_weapon_crossbow.json` 仍为环境变量接口的 `ok:false` 失败回执，二者并存如实可查）。
+   - **人物 Q 版比例精修**：双参考图（画风参考 + 正比例参考）试稿中，除星璃外其余三人仍被正比例参考带偏成偏高头身；随后改为**各自旧 Q 版原画单参考图精修**成功锁定 Q 版比例。4 张最终采用母版存于 `design/art/smooth_raw/hero_<slug>.png`（`2048×2048 RGBA`，`alpha_min=0`），实际提示词存于 `smooth_prompts/hero_<slug>.txt`，来源工具、参考图（星璃参考为 commit `e9b754e` 时的旧 `assets/ui/ui_xingli.png`）、文件 SHA256 完整记录在 `design/art/smooth_raw/manifest.json`。探索迭代阶段另产生过未采用的候选图（仅留在 gitignored 的本地 `build/` 缓存，不进仓库）；定稿立绘目检确认四人统一约 2.6–2.7 头身、同一粗描线赛璐璐画法：
+     - **星璃**：左（画面左侧）挂暖灯、右前空手为武器手、右肩领口蓝蝶徽记与深蓝星纹披风、月冠，称号「蓝蝶提灯人」不变。
+     - **绯月**：高马尾大红羽饰、纯色红围巾、左腰挂铜风灯、后腰入鞘佩刀（作服饰配件保留）、右前握拳为武器手、双靴落地。
+     - **白露**：月白发配金羽饰、左手提圆月宫灯、右侧大粗辫、前手微抬为武器手、月扣袍饰、双靴落地。
+     - **青栀**：白花发饰与青玉耳坠、腰间青铜星盘灯（作灯芯光晕挂点）、左指诀、右前掌为武器手；已去掉多余漂浮蓝火球与背后大星盘，双靴落地。
+
+### 原图、后处理参数与像素级核验
+
+- 立绘后处理（`build_smooth_portrait` + `smooth_hero_tiers`）：清理 `alpha<16` 薄雾并 `alpha_composite` 透明黑清除全透明像素残留 RGB → 4 连通域 BFS 清除孤立小碎点 → 按实体 `alpha≥48` 外接框外扩 3px 裁切 → **预乘 `RGBa` 空间 LANCZOS** 等比缩放（高占画布 `0.84`、宽高上限 `0.80`，不拉伸）→ 脚底对齐基线（输出实测 `footV = 588/640 = 0.91875`，四人完全一致）→ 同源派生：
+  - `assets/ui/ui_<slug>.png`（640×640 立绘，其中 `ui_xingli.png` 直接覆盖嵌入同名文件，故 `artSet.uiXingli` 与 `uiHeroes[heroXingli]` 同步更新）；
+  - `assets/px/hero_<slug>.png`（256×256 战斗精灵，同源 LANCZOS 抗锯齿，**不做 64 色量化/二值 alpha/最近邻放大**）；
+  - `assets/ui/avatar_<slug>.png`（192×192 胸像，按 `AVATAR_CROPS` 在 640 母版上裁头部至衣领区域，星璃 `(290,50,512,272)`、绯月 `(300,86,524,310)`、白露 `(225,72,449,296)`、青栀 `(262,84,502,324)`）。
+- 武器后处理（`process_weapon`）：按原图网格实测的 `grip` 像素与 `rot_deg` 倾角在预乘 `RGBa` 空间做 BICUBIC 旋转对齐轴向（刀/剑/弩/杖轴向 `+X`，弓 `axis="y"` 弓臂沿 `±Y`、弦在左、射向 `+X`，月轮 `center_grip=True` 环心在画布中心），缩放到 `span_target` 后把**握柄精确放在 256 画布 `(128,128)`**，确保瞄准旋转不偏心。
+
+| 资产 | 定稿原图与来源 | 原图尺寸 / `alpha_min` / sha256 前 16 | 运行时 256 输出外接框 | 实测 `spanPx` → 屏幕显示跨度 `dispSpan` | 像素审计 |
+|---|---|---|---|---|---|
+| 星璃立绘/精灵/胸像 | `smooth_raw/hero_xingli.png`（ImageGen 单参考精修） | 2048×2048 / 0 / `8fd7cc16facf3f69` | `(50,20,206,236)` | 不适用 | 半透明像素 2563、不透明色数 13681、四角 alpha=0 |
+| 绯月立绘/精灵/胸像 | `smooth_raw/hero_feiyue.png`（ImageGen 旧 Q 版单参考精修） | 2048×2048 / 0 / `ca0a725b9c8bf499` | `(47,20,209,236)` | 不适用 | 半透明像素 3125、不透明色数 7547、四角 alpha=0 |
+| 白露立绘/精灵/胸像 | `smooth_raw/hero_bailu.png`（ImageGen 旧 Q 版单参考精修） | 2048×2048 / 0 / `e9a227052a9d04ed` | `(62,20,194,236)` | 不适用 | 半透明像素 2019、不透明色数 12664、四角 alpha=0 |
+| 青栀立绘/精灵/胸像 | `smooth_raw/hero_qingzhi.png`（ImageGen 旧 Q 版单参考精修） | 2048×2048 / 0 / `1596ba0de69170c8` | `(62,20,193,236)` | 不适用 | 半透明像素 3277、不透明色数 11475、四角 alpha=0 |
+| 残月刀 | `pixel_raw/weapon_blade.png`（环境变量接口） | 1254×1254 / 0 / `e5f6e65a20b2896c` | `(112,124,240,137)` | 128 → 52px | 握柄中心实心、四角 alpha=0 |
+| 镇岳大剑 | `pixel_raw/weapon_greatsword.png`（环境变量接口） | 1254×1254 / 0 / `b79a6fd5509ba790` | `(111,116,243,143)` | 132 → 68px | 握柄中心实心、四角 alpha=0 |
+| 风铃弓 | `pixel_raw/weapon_bow.png`（ImageGen 文生图补齐） | 2048×2048 / 0 / `de9945a90360c7ee` | `(71,30,154,226)` | 196（纵向弓展）→ 56px | 发射轴线居中、四角 alpha=0 |
+| 逐星弩 | `pixel_raw/weapon_crossbow.png`（ImageGen 文生图补齐） | 2048×2048 / 0 / `2e24d63a51227741` | `(68,70,238,194)` | 170 → 48px | 握柄中心实心、四角 alpha=0 |
+| 星火杖 | `pixel_raw/weapon_staff.png`（环境变量接口） | 1254×1254 / 0 / `818db996cb2e379e` | `(84,114,240,144)` | 156 → 62px | 握柄中心实心、四角 alpha=0 |
+| 月轮 | `pixel_raw/weapon_chakram.png`（环境变量接口） | 1254×1254 / 0 / `f08382012df66d9c` | `(50,51,206,204)` | 156 → 30px | 环心留空、环身实心、四角 alpha=0 |
+
+- **离线可重复性实测**：`py -3 design/art/process_pixel.py --batch-c --write-assets` 正式写出的 18 个 PNG 与之前审计通过的暂存 PNG **SHA256 全部逐字节一致（18/18 `True`）**；重复执行离线处理不消耗任何生图费用。
+- 联络表：`design/art/preview/batch_c/heroes_sheet.png`（深/浅底立绘、188 整备框、胸像方/圆对照、木色地面与暗石地面 106px/48px 精灵可读性）、`weapons_sheet.png`（深/浅底武器与握柄十字线、实战绘制框尺寸预览）、`batch_c_meta.json`（实测 `footV`/`spanPx`/`drawBoxPx` 等）。18 个正式 PNG 已直接写入 `assets/px` 与 `assets/ui` 并随 `go:embed` 打包，暂存目录不重复存放二进制副本；`process_pixel.py` 无参旧模式只处理敌人（`SPRITE_SPECS` 与 `LEGACY_COPY` 均不含英雄），不会把平滑英雄覆盖回像素图。
+
+### 游戏内集成与目检修正记录
+
+1. **立绘 / 胸像 / 头像分流**：`artSet` 新增 `uiHeroes`、`avatars`、`weaponArt` 与预建白剪影缓存，经 `heroPortrait(h)` / `heroAvatar(h)` 访问。整备主立绘用 640 `heroPortrait`；左栏 4 张切换卡与 HUD 圆形裁剪头像（圆心对应胸像 UV `(0.5,0.5)`、半径 `0.467`）统一用 192 `heroAvatar` 胸像（方框切四角预期透明，圆裁完整包住面部，目检四人脸部居中无裁下巴/额冠问题）。
+2. **整备立绘持械预览**：`drawSetupHeroColumn` 在 188px 立绘前手挂点（`handSocket` UV × 188）按 `188/106` 等比缩放调用 `drawHeldWeapon` 预览当前主武（`hideHeld=false`、静态角度曲线），大剑/杖等长兵允许伸入立绘框右侧开放拱廊空间，但严格限制在顶部分隔线（y=133）与姓名字（y=343）及左栏内边距之间（有测试锁死）。`desc` 四人统一改为两行纯被动说明（去掉「外观：」前缀，避免与立绘冲突），`heroAccent` 与 `keeperLighting.accent` 同步为星蓝紫 / 绯红 / 月白暖金 / 翠青玉绿四色区分。
+3. **挂点 UV 实测修正**：通过 4 倍局部放大 UV 标尺卡逐张复核（修正了初版凭缩略图误读坐标），最终 `heroVisualSpecs`：
+   - `handSocket`：星璃 `(0.776,0.520)`、绯月 `(0.712,0.558)`、白露 `(0.678,0.432)`、青栀 `(0.738,0.452)`（均位于前手心/指节内，握柄落在拳/掌心）。
+   - `lampPos`（灯芯光晕中心）：星璃 `(0.425,0.650)`（披风内悬挂提灯玻璃罩火焰，修正了误配在腰带扣宝石上的旧值）、绯月 `(0.370,0.624)`（左腰铜风灯焰心）、白露 `(0.280,0.647)`（左提圆灯球心）、青栀 `(0.573,0.572)`（腰间青铜星盘绿灯核，修正了偏到袖口的问题）。`footV=0.91875`（四人脚底基线 588/640），立绘脚底与脚下影子中心 `at.y+17` 精确对齐。
+4. **战斗光晕精简**：去掉旧像素小人时期遗留的脚底两段 28px 白色半透明 `strokeArc` 括号弧和头顶旁第二光斑（叠加在平滑立绘上像半透明罩子），改为低强度背后柔光 + 精确落在 `geom.lamp` 的小半径灯焰光晕；被动/徽章与冲刺白剪影残影同步共享 `computeHeroFrame` 脚底支点与实测 UV。
+5. **刀光与刀身一体（本批次目检发现并修复的真实缺陷）**：检视新立绘战斗快照时发现旧 `drawBladeCrescent` 的等宽对称正弦剖面在部分挥砍进度（`travel<1`）下会画成两端尖细、肚子鼓在中间、脱离刀尖悬空的「金橄榄豆」，外加一圈整条细铁丝弧。现重构为：
+   - **手部支点极坐标拖尾**：以掌心 `geom.hand` 为极心，刀光前缘角 `lead = weaponScreenAngle(curPose, look)`（与 `drawHeldWeapon` 共用同一角度函数），尾缘角取 `heldWeaponStrikeStartElapsed` 钳制后的 `pastElapsed = max(strikeStart, elapsed - lag)` 对应刀身角度（前摇不拖光尾，反手 step 1 与朝左挥砍方向自动正确镜像，永不从身后绕行）。
+   - **径向带剖面 `swingRibbonRadii`**：`t=0`（尾尖）内外径都等于 `tipDist`（`lag` 秒前刀尖精确位置，收成针尖）；`t=1`（当前刀轴）内径 `0.86*tipDist`（落在钢刀刃身内侧）到外径 `tipDist + extend`（越出刀尖的亮刃能量边），前缘光刃与钢刀尖端物理重叠，杜绝脱节。轻刀 `extend=22`、重剑 `28`、终结 `26`。
+   - **分层平滑赛璐璐色带绘制**：用池化 `ui.Path`（`sync.Pool` 复用命令切片，稳态零堆分配）做外柔光层（单层均匀 alpha，无重叠堆色）、主色层、内侧淡高光层与外缘亮刃层共 3–4 个闭合月牙多边形 `FillPath`（无梳齿状笔刷接缝），刀光层序仍在 `drawKeeper` 之上（刀光盖刃口、柄握手中）。保留月金/赤铜配色、终结月芒刻度与满月进化银金外环，所有 `hitstop` 数值与触发条件零改动。
+6. **验证门禁**：
+   - `TestKeeperArtAndStageText` 按 Q2 平滑赛璐璐规格重写（4 人 `hero_*` 256 安全边距、>1000 抗锯齿半透明像素、>500 色数、四角/外接框核验、`ui_*` 640、`avatar_*` 192 中心不透明、6 武器 256 与月轮空心环检测）。
+   - 新增 `view_feedback_c_test.go`：立绘/胸像/武器位图与固定星璃看板娘像素级不变契约、24 组（4 人×6 武器）双侧挂点真实绘制与隐藏零像素、整备持械安全区与被动文案 ≤2 行、刀光前摇不画/刀尖贴合/不向前冲过刀尖/左右镜像对称/纯函数零分配。
+   - 快照 `TestRenderSnapshots`、`TestBattleArtSnapshots` 与三张检查图（24 格持械矩阵、挥砍镜像图、整备四栏+HUD 头像图）已渲染并经 `ViewImage` 逐张目检；`docs/preview/` 本批次未改动，留待批次 D 统一全量目检后字节一致同步。
+   - `py -3 design/art/build_fonts.py --check` 两个内嵌字体均为 `missing=0`；完整 `scripts/check.ps1`（gofmt、`go vet`、非 short 全量 `go test`）通过；非测试 `go build` 通过。
+
+### 离线重建命令（仓库根目录，无需任何密钥/网络）
+
+```powershell
+# 1. 从 smooth_raw（4 人）与 pixel_raw（6 武器）重建全部 18 个平滑资产并写入 assets/
+py -3 design/art/process_pixel.py --batch-c --write-assets
+
+# 2. 可选：只输出到暂存目录（design/art/preview/batch_c）预览、不动 assets/
+py -3 design/art/process_pixel.py --batch-c
+
+# 3. 字体覆盖自检（无需重新生成字体）
+py -3 design/art/build_fonts.py --check
+```
+
+如需重跑生图（不建议、会产生新费用或额度消耗）：`gen_content_art.py` 默认跳过 `pixel_raw/` 已存在文件，切勿随意加 `--force`；HTTP 200 解码错误（如缺 `data`）不可盲目重试以防重复扣费。

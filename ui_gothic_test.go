@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"image/png"
 	"math"
 	"path/filepath"
@@ -15,35 +16,105 @@ func TestKeeperArtAndStageText(t *testing.T) {
 	if w, h := art.uiXingli.Size(); w != 640 || h != 640 {
 		t.Fatalf("portrait size %dx%d", w, h)
 	}
-	f, err := assetsFS.Open("assets/px/hero_xingli.png")
-	if err != nil {
-		t.Fatal(err)
+	openPNG := func(path string) image.Image {
+		t.Helper()
+		f, err := assetsFS.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		im, err := png.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return im
 	}
-	defer f.Close()
-	sprite, err := png.Decode(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := sprite.Bounds()
-	if b.Dx() != 256 || b.Dy() != 256 {
-		t.Fatal(b)
-	}
-	colors := map[[3]uint32]bool{}
-	for y := range b.Dy() {
-		for x := range b.Dx() {
-			r, g, b, a := sprite.At(x, y).RGBA()
-			if a == 0 {
-				continue
+
+	// Batch C unified smooth cel-shaded sprites (Q2: anti-aliased alpha, >64 colors).
+	for h := heroKind(0); h < heroCount; h++ {
+		slug := heroAssetSlug(h)
+		sprite := openPNG("assets/px/hero_" + slug + ".png")
+		b := sprite.Bounds()
+		if b.Dx() != 256 || b.Dy() != 256 {
+			t.Fatalf("hero %s battle sprite bounds %v", slug, b)
+		}
+		colors := map[[3]uint32]bool{}
+		partial := 0
+		for y := range b.Dy() {
+			for x := range b.Dx() {
+				r, g, bb, a := sprite.At(x, y).RGBA()
+				if a == 0 {
+					continue
+				}
+				if x < 10 || y < 10 || x >= 246 || y >= 246 {
+					t.Fatalf("hero %s sprite margin violated at (%d,%d) alpha=%d", slug, x, y, a)
+				}
+				if a < 65535 {
+					partial++
+				}
+				colors[[3]uint32{r, g, bb}] = true
 			}
-			if a != 65535 || x < 10 || y < 10 || x >= 246 || y >= 246 {
-				t.Fatalf("invalid alpha or margin (%d,%d)", x, y)
-			}
-			colors[[3]uint32{r, g, b}] = true
+		}
+		if partial < 1000 {
+			t.Errorf("hero %s lacks smooth anti-aliased alpha edge (partial=%d)", slug, partial)
+		}
+		if len(colors) < 500 {
+			t.Errorf("hero %s sprite palette too small for smooth cel shading: %d colors", slug, len(colors))
+		}
+		// Foot baseline UV and portrait UV must sit inside solid artwork rows.
+		spec := heroVisualSpecFor(h)
+		if spec.footV < 0.85 || spec.footV > 0.95 || spec.handSocket.x <= 0.5 || spec.handSocket.x >= 0.95 {
+			t.Errorf("hero %s implausible visual spec: %+v", slug, spec)
+		}
+
+		uiIm := openPNG("assets/ui/ui_" + slug + ".png")
+		if ub := uiIm.Bounds(); ub.Dx() != 640 || ub.Dy() != 640 {
+			t.Fatalf("hero %s ui portrait bounds %v", slug, ub)
+		}
+		avIm := openPNG("assets/ui/avatar_" + slug + ".png")
+		if ab := avIm.Bounds(); ab.Dx() != 192 || ab.Dy() != 192 {
+			t.Fatalf("hero %s avatar bounds %v", slug, ab)
+		}
+		// Avatar center (head/face region) must be opaque.
+		_, _, _, avA := avIm.At(96, 96).RGBA()
+		if avA < 65000 {
+			t.Errorf("hero %s avatar center not opaque: alpha=%d", slug, avA)
 		}
 	}
-	if len(colors) < 24 || len(colors) > 64 {
-		t.Errorf("unexpected sprite palette size %d", len(colors))
+
+	// Six held weapon sprites on 256 canvas: transparent corners, populated center grip,
+	// no stray opaque pixels jammed against the canvas edge.
+	for wk := weaponKind(0); wk < weaponCount; wk++ {
+		wname := weaponAssetSlug(wk)
+		wim := openPNG("assets/px/weapon_" + wname + ".png")
+		wb := wim.Bounds()
+		if wb.Dx() != 256 || wb.Dy() != 256 {
+			t.Fatalf("weapon %s bounds %v", wname, wb)
+		}
+		for _, c := range [][2]int{{0, 0}, {255, 0}, {0, 255}, {255, 255}} {
+			if _, _, _, a := wim.At(c[0], c[1]).RGBA(); a != 0 {
+				t.Fatalf("weapon %s corner (%d,%d) not transparent", wname, c[0], c[1])
+			}
+		}
+		if wk == weaponChakram {
+			// Chakram is an open ring centered on its grip: center is hollow, rim is solid.
+			solidRim := 0
+			for k := range 16 {
+				a := float64(k) * 2 * math.Pi / 16
+				x := int(math.Round(128 + 58*math.Cos(a)))
+				y := int(math.Round(128 + 58*math.Sin(a)))
+				if _, _, _, pa := wim.At(x, y).RGBA(); pa > 60000 {
+					solidRim++
+				}
+			}
+			if solidRim < 8 {
+				t.Errorf("weapon chakram rim around center grip too sparse: %d/16 solid samples", solidRim)
+			}
+		} else if _, _, _, a := wim.At(128, 128).RGBA(); a < 60000 {
+			t.Errorf("weapon %s grip at canvas center (128,128) is not solid (alpha=%d)", wname, a)
+		}
 	}
+
 	for i, want := range []string{"", "", "吞光魇", "玄冥灯主", "潮门遗将"} {
 		if got := stageBossName(&stageDefs[i]); got != want {
 			t.Errorf("stage %d boss = %q, want %q", i+1, got, want)

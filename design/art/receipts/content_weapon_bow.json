@@ -1,0 +1,9 @@
+{
+  "ok": false,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "error_kind": "decode_or_save_error",
+  "error": "KeyError: 'data'",
+  "attempts": [],
+  "timestamp_utc": "2026-12-31T06:21:02.358102+00:00"
+}
