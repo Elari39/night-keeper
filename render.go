@@ -339,42 +339,6 @@ func (g *nightGame) battlePulse(rate, phase float64) float64 {
 	return 0.5 + 0.5*math.Sin(g.steps*rate+phase)
 }
 
-// drawArenaDepth inserts the layer between the painted backdrop and the
-// actors: drifting low haze bands and a few breathing lamp pools. Everything
-// is deterministic and built from a handful of primitives.
-func (g *nightGame) drawArenaDepth(pt *ui.Painter) {
-	t := g.ambientTime()
-	bands := []struct {
-		y, h, drift, phase float64
-		col                ui.Color
-	}{
-		{286, 56, 26, 0.0, ui.RGB(146, 174, 210)},
-		{358, 74, -34, 1.9, ui.RGB(100, 134, 178)},
-		{452, 66, 20, 3.4, ui.RGB(64, 104, 142)},
-	}
-	for i, b := range bands {
-		x := 110 + b.drift*math.Sin(t*0.14+b.phase) + float64(i)*16
-		y := b.y + 5*math.Cos(t*0.11+b.phase)
-		pt.Fill(ur(x, y, 1060, b.h), b.col.Alpha(0.036), float32(b.h/2))
-		pt.Fill(ur(x+80, y+12, 860, b.h*0.44), b.col.Alpha(0.025), float32(b.h*0.22))
-	}
-	poolDefs := []struct {
-		x, y, r float64
-		col     ui.Color
-		phase   float64
-	}{
-		{282, 308, 118, ui.RGB(255, 190, 104), 0.2},
-		{974, 338, 104, ui.RGB(125, 207, 215), 2.1},
-		{628, 466, 136, ui.RGB(255, 196, 118), 1.2},
-	}
-	for _, p := range poolDefs {
-		breath := g.battlePulse(0.62, p.phase)
-		glow(pt, p.x, p.y, p.r*(0.94+0.06*breath), p.col, float32(0.042+0.026*breath))
-		fillCircle(pt, p.x, p.y, 3.0, p.col.Alpha(float32(0.25+0.12*breath)))
-		strokeCircle(pt, p.x, p.y, 11+2*breath, 1, p.col.Alpha(float32(0.10+0.08*breath)))
-	}
-}
-
 // drawMotes draws slow fireflies around the edge of the arena. They are
 // computed from the deterministic step counter, never from the world RNG.
 func (g *nightGame) drawMotes(pt *ui.Painter) {
@@ -479,6 +443,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 
 func (g *nightGame) drawArenaRim(pt *ui.Painter) {
 	arenaRX, arenaRY := g.w.arenaRadii()
+	lights := arenaLightingFor(g.w.stage)
 	// Broken arcs replace the old full ellipse so the boundary reads as a
 	// painted frame instead of another closed range indicator.
 	segments := []struct {
@@ -490,10 +455,10 @@ func (g *nightGame) drawArenaRim(pt *ui.Painter) {
 		{4.90, 5.48, false}, {5.64, 6.22, true},
 	}
 	for i, s := range segments {
-		col := ui.RGB(255, 218, 158)
+		col := lights.lamp
 		alpha := float32(0.20)
 		if !s.warm {
-			col = ui.RGB(125, 209, 211)
+			col = lights.cool
 			alpha = 0.12
 		}
 		withEllipseArcPoints(arenaCX, arenaCY, arenaRX, arenaRY, s.a0, s.a1, 14, func(pts [][2]float32) {
@@ -504,7 +469,7 @@ func (g *nightGame) drawArenaRim(pt *ui.Painter) {
 		})
 	}
 	withEllipseArcPoints(arenaCX, arenaCY, arenaRX-18, arenaRY-12, 0.30, 2.72, 22, func(pts [][2]float32) {
-		pt.StrokePolyline(pts, 1, ui.RGBA(127, 216, 218, 0.08))
+		pt.StrokePolyline(pts, 1, lights.cool.Alpha(0.10))
 	})
 }
 
