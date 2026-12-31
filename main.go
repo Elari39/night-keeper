@@ -42,6 +42,9 @@ func main() {
 	}
 	g := newNightGame(art, true, uint64(time.Now().UnixNano()))
 	g.attachProfile(newProfileStore(defaultProfilePath()))
+	// Match the native frame (including the one-pixel Windows 11 snap border)
+	// to the artwork from the first frame, even on a light desktop.
+	mygo.Theme.SetSource(mygo.ThemeDark)
 	mygo.App.WhenReady(func() {
 		ww := g.prefs.WindowW
 		if ww < 960 {
@@ -52,19 +55,23 @@ func main() {
 			wh = 720
 		}
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:          "夜行灯守 · Night Keeper",
-			Width:          ww,
-			Height:         wh,
-			MinWidth:       960,
-			MinHeight:      540,
-			UseContentSize: true,
-			FullScreen:     g.prefs.Fullscreen,
-			Content:        ui.View(g.view),
+			Title:           "夜行灯守 · Night Keeper",
+			Width:           ww,
+			Height:          wh,
+			MinWidth:        960,
+			MinHeight:       540,
+			UseContentSize:  true,
+			TitleBarStyle:   mygo.TitleBarHidden,
+			BackgroundColor: windowInk,
+			FullScreen:      g.prefs.Fullscreen,
+			Content:         ui.View(g.view),
 		})
+		w.SetWindowButtonsTheme(mygo.ThemeDark)
 		g.fullscreen = w.IsFullScreen()
 		g.prefs.Fullscreen = g.fullscreen
 		g.onToggleFullscreen = func() { w.ToggleFullScreen() }
-		g.queryFullscreen = func() bool { return w.IsFullScreen() }
+		g.queryFullscreen = w.IsFullScreen
+		g.queryMaximized = w.IsMaximized
 		// Embedded lantern icon for the window title bar and taskbar button.
 		if png, err := fs.ReadFile(assetsFS, "assets/ui/nightkeeper_icon.png"); err == nil {
 			if err := w.SetIcon(png); err != nil {

@@ -231,7 +231,7 @@ func drawMiniButton(pt *ui.Painter, r boxRect, text string, accent ui.Color, dis
 		dy = buttonOffsetY(hover, pressed, false)
 	}
 	slideY(pt, dy, func() {
-		radius := float32(math.Min(10, r.h*0.3))
+		radius := float32(math.Min(5, r.h*0.2))
 		acc := accent
 		bgA := float32(0.92)
 		if disabled {
@@ -240,22 +240,23 @@ func drawMiniButton(pt *ui.Painter, r boxRect, text string, accent ui.Color, dis
 		}
 		body := ur(r.x, r.y, r.w, r.h)
 		pt.Fill(ur(r.x, r.y+2, r.w, r.h), ui.RGBA(2, 5, 14, 0.35), radius)
-		pt.Fill(body, ui.RGBA(15, 24, 46, bgA), radius)
+		pt.Fill(body, mixColor(ui.RGBA(34, 26, 41, bgA), uiWine.Alpha(.82), hover), radius)
+		if r.h >= 44 && r.w >= 150 {
+			drawInlays(pt, r, uiLamp.Alpha(.52))
+		}
 		bw := float32(1.2)
 		if hover > 0.05 && !disabled {
 			bw = 1.8
 		}
 		pt.Stroke(body, acc.Alpha(float32(0.4+0.4*hover)), radius, bw)
-		shown := fitText(pt, text, 14, 600, r.w-14)
-		labelMid(pt, r.x+r.w/2, r.y+r.h/2+0.5, ui.Span{Text: shown, Size: 14, Weight: 600, Color: mixColor(uiPaperDim, uiPaper, max(hover, 0.5)), Font: fontSans})
+		shown := fitText(pt, text, 15, 600, r.w-14)
+		labelMid(pt, r.x+r.w/2, r.y+r.h/2+0.5, ui.Span{Text: shown, Size: 15, Weight: 600, Color: mixColor(uiPaperDim, uiPaper, max(hover, 0.5)), Font: fontSans})
 	})
 }
 
 func (g *nightGame) drawTalentsScreen(pt *ui.Painter) {
-	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(3, 7, 18, 0.84), 0)
 	panel := talentsPanelRect()
-	drawPanel(pt, panel, 22, panelRaised, cGold, 0)
-	glow(pt, 640, 56, 320, cGold, 0.09)
+	drawOverlayFrame(pt, panel)
 
 	var m profileMeta
 	if g.prof != nil {
@@ -267,7 +268,7 @@ func (g *nightGame) drawTalentsScreen(pt *ui.Painter) {
 
 	textLeft(pt, 130, 60, ui.Span{Text: "灯芯天赋 · 预设与灯焰", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 2, Font: fontSerif}, true)
 	textLeftMid(pt, 130, 124, ui.Span{
-		Text: "轻度永久成长（满级总加成严格 ≤12%，开局快照生效） · 现有英雄、灯器、24 灯印始终全部开放",
+		Text: "天赋在本轮出发时生效，满级总加成不超过 12%  ·  全部守夜人、灯器和灯印均已开放",
 		Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	}, false)
 
@@ -335,7 +336,10 @@ func (g *nightGame) drawTalentsScreen(pt *ui.Painter) {
 		}
 		t := uiTarget{kind: targetCosmeticNode, index: int16(i)}
 		hv, _ := g.ui.hoverOf(t)
-		drawPanel(pt, r, 12, panelHollow, acc, effHoverFocus(hv, 0))
+		drawPanel(pt, r, 7, panelHollow, acc, effHoverFocus(hv, boolToFloat(selected)*.65))
+		if selected {
+			drawInlays(pt, r, uiLamp.Alpha(.8))
+		}
 		glow(pt, r.x+32, r.y+36, 26, c1, 0.35)
 		fillCircle(pt, r.x+32, r.y+36, 12, c1.Alpha(0.35))
 		fillCircle(pt, r.x+32, r.y+36, 6, c1)
@@ -393,7 +397,7 @@ func (g *nightGame) drawTalentsScreen(pt *ui.Painter) {
 	}
 	textLeftMid(pt, urRect.x+16, urRect.y+21, ui.Span{Text: tuText, Size: 15, Weight: 700, Color: tuCol, Font: fontSans}, false)
 	textLeftMid(pt, urRect.x+16, urRect.y+43, ui.Span{
-		Text: "现有英雄/灯器/灯印本就永久全解锁（保护老档）", Size: 11, Weight: 500, Color: uiPaperFade, Font: fontSans,
+		Text: "现有守夜人、灯器与灯印始终开放", Size: 12, Weight: 500, Color: uiPaperFade, Font: fontSans,
 	}, false)
 	drawSwitchTrack(pt, urRect.x+urRect.w-66, urRect.y+urRect.h/2, 44, 22, m.UnlockAll, cGold)
 

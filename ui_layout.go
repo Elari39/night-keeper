@@ -2,6 +2,46 @@ package main
 
 import "github.com/egoist/mygo/ui"
 
+const windowInk = "#100c16"
+
+// View dimensions and caption metrics are DIPs. Only the intersection of
+// native chrome with the game area consumes logical canvas space.
+type gameViewport struct {
+	box              boxRect
+	top, left, right float64
+}
+
+func (g *nightGame) viewport(vw, vh float64) gameViewport {
+	b := fitRect(vw, vh)
+	v := gameViewport{box: b}
+	bar := g.caption
+	if bar.Height > 0 {
+		k := canvasW / b.w
+		v.top = max(0, float64(max(bar.Height, bar.Bottom))-b.y) * k
+		if v.top > 0 {
+			v.left = max(0, float64(bar.Left)-b.x) * k
+			v.right = max(0, float64(bar.Right)-b.x) * k
+		}
+	}
+	return v
+}
+
+func (v gameViewport) logical(x, y float64) (vec, bool) {
+	b := v.box
+	p := vec{(x - b.x) * canvasW / b.w, (y - b.y) * canvasH / b.h}
+	return p, p.x >= 0 && p.x < canvasW && p.y >= v.top && p.y < canvasH
+}
+
+// Preserve the loadout columns. Only the toolbar compacts in a small window.
+func (g *nightGame) setupHeader(r boxRect) boxRect {
+	top := g.viewport(g.viewW, g.viewH).top
+	if top > 0 {
+		r.y = max(r.y, top+5)
+		r.h = min(r.h, 89-r.y)
+	}
+	return r
+}
+
 // fitRect returns where the 16:9 logical canvas sits inside a view.
 func fitRect(vw, vh float64) boxRect {
 	if vw <= 0 || vh <= 0 {
@@ -23,21 +63,15 @@ func upgradeCardRects() [3]boxRect {
 	}
 }
 
-func titleCTARect() boxRect {
-	return boxRect{x: 104, y: 518, w: 414, h: 76}
-}
+func titleCTARect() boxRect { return boxRect{x: 94, y: 435, w: 342, h: 68} }
 
-func titleReducedRect() boxRect {
-	return boxRect{x: 1024, y: 28, w: 204, h: 42}
-}
+func titleReducedRect() boxRect { return boxRect{x: 840, y: 51, w: 194, h: 42} }
 
-func titleRecordsRect() boxRect {
-	return boxRect{x: 538, y: 525, w: 200, h: 62}
-}
+func titleRecordsRect() boxRect { return boxRect{x: 452, y: 435, w: 216, h: 68} }
 
-func titleTrainingRect() boxRect { return boxRect{x: 104, y: 596, w: 194, h: 28} }
-func titleBossRushRect() boxRect { return boxRect{x: 314, y: 596, w: 204, h: 28} }
-func titleEndlessRect() boxRect  { return boxRect{x: 532, y: 596, w: 222, h: 28} }
+func titleTrainingRect() boxRect { return boxRect{x: 94, y: 523, w: 182, h: 45} }
+func titleBossRushRect() boxRect { return boxRect{x: 290, y: 523, w: 182, h: 45} }
+func titleEndlessRect() boxRect  { return boxRect{x: 486, y: 523, w: 182, h: 45} }
 
 func recordsPanelRect() boxRect {
 	return boxRect{x: 140, y: 36, w: 1000, h: 648}
@@ -47,13 +81,9 @@ func recordsCloseRect() boxRect {
 	return boxRect{x: 944, y: 56, w: 150, h: 44}
 }
 
-func setupCTARect() boxRect {
-	return boxRect{x: 1024, y: 20, w: 228, h: 54}
-}
+func setupCTARect() boxRect { return boxRect{x: 1024, y: 24, w: 228, h: 56} }
 
-func setupReducedRect() boxRect {
-	return boxRect{x: 798, y: 26, w: 198, h: 42}
-}
+func setupReducedRect() boxRect { return boxRect{x: 788, y: 28, w: 210, h: 48} }
 
 func setupArrowRects() (left, right [setupSlotCount]ui.Rect) {
 	slots := setupSlotRects()
@@ -106,10 +136,10 @@ func achievementCardRect(slot int) boxRect {
 func setupWeaponPrevRect() boxRect { return boxRect{x: 636, y: 104, w: 34, h: 28} }
 func setupWeaponNextRect() boxRect { return boxRect{x: 714, y: 104, w: 34, h: 28} }
 
-func titleSettingsRect() boxRect    { return boxRect{x: 1024, y: 80, w: 204, h: 40} }
-func pauseSettingsRect() boxRect    { return boxRect{x: 740, y: 154, w: 160, h: 36} }
-func pauseCombatStatsRect() boxRect { return boxRect{x: 560, y: 154, w: 160, h: 36} }
-func pauseReplayRect() boxRect      { return boxRect{x: 380, y: 154, w: 160, h: 36} }
+func titleSettingsRect() boxRect    { return boxRect{x: 1052, y: 51, w: 172, h: 42} }
+func pauseSettingsRect() boxRect    { return boxRect{x: 740, y: 211, w: 160, h: 38} }
+func pauseCombatStatsRect() boxRect { return boxRect{x: 560, y: 211, w: 160, h: 38} }
+func pauseReplayRect() boxRect      { return boxRect{x: 380, y: 211, w: 160, h: 38} }
 func settingsPanelRect() boxRect    { return boxRect{x: 160, y: 38, w: 960, h: 644} }
 func settingsCloseRect() boxRect    { return boxRect{x: 920, y: 54, w: 160, h: 42} }
 func settingsResetRect() boxRect    { return boxRect{x: 210, y: 594, w: 200, h: 46} }
@@ -134,8 +164,8 @@ func settingsBindRect(action int) boxRect {
 	return boxRect{x: 210 + float64(action)*122, y: 512, w: 110, h: 46}
 }
 
-func tutorialCardRect() boxRect     { return boxRect{x: 906, y: 108, w: 350, h: 68} }
-func tutorialSkipRect() boxRect     { return boxRect{x: 1186, y: 114, w: 62, h: 22} }
+func tutorialCardRect() boxRect     { return boxRect{x: 906, y: 108, w: 350, h: 78} }
+func tutorialSkipRect() boxRect     { return boxRect{x: 1178, y: 114, w: 68, h: 26} }
 func setupRuneGridBtnRect() boxRect { return boxRect{x: 1076, y: 102, w: 160, h: 32} }
 func runeGridPanelRect() boxRect    { return boxRect{x: 130, y: 46, w: 1020, h: 628} }
 func runeGridCloseRect() boxRect    { return boxRect{x: 950, y: 62, w: 164, h: 42} }
@@ -155,13 +185,13 @@ func upgradeRerollRect() boxRect { return boxRect{x: 900, y: 146, w: 284, h: 36}
 
 // Batch 4 practice / boss-rush layout.
 func practicePanelRect() boxRect { return boxRect{x: 120, y: 42, w: 1040, h: 636} }
-func practiceCloseRect() boxRect { return boxRect{x: 1004, y: 60, w: 126, h: 40} }
+func practiceCloseRect() boxRect { return boxRect{x: 948, y: 62, w: 166, h: 42} }
 func practiceModeRect(i int) boxRect {
-	return boxRect{x: 166 + float64(i)*236, y: 126, w: 220, h: 58}
+	return boxRect{x: 166 + float64(i)*320, y: 144, w: 308, h: 62}
 }
 func practiceEnemyRect(i int) boxRect {
 	col, row := i%4, i/4
-	return boxRect{x: 166 + float64(col)*236, y: 250 + float64(row)*118, w: 220, h: 100}
+	return boxRect{x: 166 + float64(col)*240, y: 270 + float64(row)*118, w: 228, h: 102}
 }
 func practiceStartRect() boxRect { return boxRect{x: 430, y: 570, w: 420, h: 56} }
 
@@ -222,13 +252,13 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 			return uiTarget{kind: targetSettingsOpen}
 		}
 	case stateSetup:
-		if inRect(setupTalentsBtnRect()) {
+		if inRect(g.setupHeader(setupTalentsBtnRect())) {
 			return uiTarget{kind: targetTalentsOpen}
 		}
 		if inRect(setupChallengeBtnRect()) {
 			return uiTarget{kind: targetChallengeOpen}
 		}
-		if inRect(setupReducedRect()) {
+		if inRect(g.setupHeader(setupReducedRect())) {
 			return uiTarget{kind: targetSetupReduced}
 		}
 		if inRect(setupRuneGridBtnRect()) {
@@ -267,7 +297,7 @@ func (g *nightGame) targetAtLogical(x, y float64) uiTarget {
 				return uiTarget{kind: targetSetupSlot, index: int16(i)}
 			}
 		}
-		if inRect(setupCTARect()) {
+		if inRect(g.setupHeader(setupCTARect())) {
 			return uiTarget{kind: targetSetupCTA}
 		}
 	case stateIntro:
@@ -344,7 +374,7 @@ func pauseRowTarget(i int) uiTarget {
 }
 
 // Batch 4A setup talent button and talents modal rectangles (shared by draw & hit).
-func setupTalentsBtnRect() boxRect { return boxRect{x: 526, y: 26, w: 240, h: 44} }
+func setupTalentsBtnRect() boxRect { return boxRect{x: 553, y: 28, w: 213, h: 48} }
 func talentsPanelRect() boxRect    { return boxRect{x: 96, y: 44, w: 1088, h: 632} }
 func talentsCloseRect() boxRect    { return boxRect{x: 1006, y: 60, w: 146, h: 42} }
 func talentShardPillRect() boxRect { return boxRect{x: 768, y: 60, w: 224, h: 42} }
@@ -371,7 +401,7 @@ func talentUnlockAllRect() boxRect { return boxRect{x: 788, y: 542, w: 362, h: 6
 const recordsTabCount = 4
 
 func recordsTabRect(i int) boxRect {
-	return boxRect{x: 186 + float64(i)*166, y: 106, w: 154, h: 32}
+	return boxRect{x: 186 + float64(i)*230, y: 106, w: 218, h: 32}
 }
 func recordsCodexCatRect(i int) boxRect {
 	return boxRect{x: 186 + float64(i)*118, y: 146, w: 108, h: 28}
@@ -430,7 +460,7 @@ func (g *nightGame) targetAtRecordsLogical(x, y float64) uiTarget {
 
 // --- Batch 4C: Ascension & seed challenge layout rectangles ---
 
-func setupChallengeBtnRect() boxRect { return boxRect{x: 46, y: 501, w: 336, h: 30} }
+func setupChallengeBtnRect() boxRect { return boxRect{x: 46, y: 489, w: 336, h: 36} }
 
 func challengePanelRect() boxRect { return boxRect{x: 130, y: 40, w: 1020, h: 640} }
 func challengeCloseRect() boxRect { return boxRect{x: 962, y: 58, w: 152, h: 42} }

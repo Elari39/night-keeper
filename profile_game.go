@@ -53,7 +53,7 @@ func (g *nightGame) syncProfile() {
 	}
 	// Persist settled non-fullscreen window content size at most once per second
 	// when it actually moved (never resizes the window back -> no feedback loop).
-	if !g.fullscreen && g.viewContentW >= 960 && g.viewContentH >= 540 &&
+	if !g.fullscreen && (g.queryMaximized == nil || !g.queryMaximized()) && g.viewContentW >= 960 && g.viewContentH >= 540 &&
 		g.steps-g.lastWindowSaveStep >= 60 {
 		wInt := int(math.Round(g.viewContentW))
 		hInt := int(math.Round(g.viewContentH))
@@ -305,8 +305,16 @@ func (g *nightGame) drawAchievementToast(pt *ui.Painter) {
 		return
 	}
 	const toastW = 480.0
-	r := boxRect{x: (canvasW - toastW) / 2, y: 26 - (1-enter)*10, w: toastW, h: 82}
-	drawPanel(pt, r, 16, panelRaised, uiLamp, 0)
+	y := 26.0
+	if g.w.state == stateBattle && !g.w.paused {
+		y = canvasH - 140
+	}
+	if !g.ui.reduced && !g.ui.motionReduced {
+		y -= (1 - enter) * 10
+	}
+	r := boxRect{x: (canvasW - toastW) / 2, y: y, w: toastW, h: 82}
+	drawPanel(pt, r, 6, panelRaised, uiLamp, 0)
+	drawInlays(pt, r, uiLamp.Alpha(.75*a))
 	cy := r.y + r.h/2
 	gx := r.x + 44
 	glow(pt, gx, cy, 30, uiLamp, 0.22*a)
@@ -315,5 +323,5 @@ func (g *nightGame) drawAchievementToast(pt *ui.Painter) {
 	labelMid(pt, gx, cy, ui.Span{Text: "印", Size: 20, Weight: 800, Color: cGold.Alpha(a), Font: fontSerif})
 	textLeftMid(pt, r.x+78, r.y+22, ui.Span{Text: "新印记点亮", Size: 12, Weight: 700, Color: cGold.Alpha(a), Font: fontSans, LetterSpacing: 2}, false)
 	textLeftMid(pt, r.x+78, r.y+44, ui.Span{Text: g.toastTitle, Size: 19, Weight: 800, Color: uiPaper.Alpha(a), Font: fontSerif}, false)
-	textLeftMid(pt, r.x+78, r.y+66, ui.Span{Text: g.toastDesc, Size: 13, Weight: 500, Color: uiPaperDim.Alpha(a), Font: fontSans}, false)
+	textLeftMid(pt, r.x+78, r.y+66, ui.Span{Text: fitText(pt, g.toastDesc, 13, 500, r.w-102), Size: 13, Weight: 500, Color: uiPaperDim.Alpha(a), Font: fontSans}, false)
 }

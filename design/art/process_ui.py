@@ -9,6 +9,7 @@ Run with `py -3` (uses Pillow).
 """
 from __future__ import annotations
 
+import argparse
 import math
 import statistics
 from collections import deque
@@ -20,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RAW_DIR = HERE / "ui_raw"
 OUT_DIR = ROOT / "assets" / "ui"
-PANEL_INK = (13, 21, 42)
+PANEL_INK = (28, 21, 34)
 
 
 def cover_crop(im: Image.Image, tw: int, th: int, anchor_y: float = 0.5) -> Image.Image:
@@ -112,7 +113,8 @@ def edge_flood_alpha(im: Image.Image, threshold: float = 44.0) -> Image.Image:
 
 def process_title_bg() -> Path:
     im = Image.open(RAW_DIR / "ui_bg_title_raw.png").convert("RGB")
-    out = cover_crop(im, 1536, 864, anchor_y=0.38)
+    # Leave the moon and the spires above the skyline visible in 16:9.
+    out = cover_crop(im, 1536, 864, anchor_y=0.23)
     path = OUT_DIR / "ui_bg_title.png"
     out.save(path, format="PNG", optimize=True)
     print(f"ui_bg_title.png: {out.size}")
@@ -166,10 +168,10 @@ def smoothstep(t: float) -> float:
 
 def process_dawn_banner() -> Path:
     im = Image.open(RAW_DIR / "ui_banner_dawn_raw.png").convert("RGB")
-    out = cover_crop(im, 1200, 240, anchor_y=0.50)
+    out = cover_crop(im, 1200, 240, anchor_y=0.47)
     px = out.load()
     w, h = out.size
-    blend_h = 72
+    blend_h = 44
     side_w = 60
     for y in range(h):
         by = smoothstep((y - (h - blend_h)) / blend_h) if y > h - blend_h else 0.0
@@ -217,13 +219,13 @@ def make_contact_sheet() -> Path:
     # Paste on panel ink to verify seamless bottom blend
     sheet.paste(Image.new("RGB", (840, 210), PANEL_INK), (840, 20))
     sheet.paste(dawn, (860, 20))
-    draw.text((860, 188), "ui_banner_dawn on panel ink #0D152A", fill=(230, 220, 195))
+    draw.text((860, 188), "ui_banner_dawn on panel ink #1C1522", fill=(230, 220, 195))
 
     rb = Image.open(OUT_DIR / "ui_banner_ribbon.png").convert("RGBA")
     rb_small = rb.resize((800, 160), Image.Resampling.LANCZOS)
     sheet.paste(Image.new("RGB", (840, 200), PANEL_INK), (840, 240))
     sheet.paste(rb_small, (860, 250), rb_small)
-    draw.text((860, 420), "ui_banner_ribbon alpha-feathered on #0D152A", fill=(230, 220, 195))
+    draw.text((860, 420), "ui_banner_ribbon alpha-feathered on #1C1522", fill=(230, 220, 195))
 
     # Crest inspection on dark ink and light checkerboard at native sizes.
     crest = Image.open(OUT_DIR / "ui_crest_lantern.png").convert("RGBA")
@@ -274,13 +276,23 @@ def make_contact_sheet() -> Path:
 
 
 def main() -> int:
+    tasks = {
+        "ui_bg_title": process_title_bg,
+        "ui_crest_lantern": process_crest,
+        "ui_banner_dawn": process_dawn_banner,
+        "ui_banner_ribbon": process_ribbon_banner,
+    }
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", help="Comma-separated UI asset names. Skip the full preview sheet.")
+    args = parser.parse_args()
+    names = list(tasks) if args.only is None else list(dict.fromkeys(k.strip() for k in args.only.split(",")))
+    if any(k not in tasks for k in names):
+        parser.error("Expected one or more of " + ", ".join(tasks))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    process_title_bg()
-    process_crest()
-    process_dawn_banner()
-    process_ribbon_banner()
-    sheet = make_contact_sheet()
-    print("Contact sheet:", sheet)
+    for name in names:
+        tasks[name]()
+    if args.only is None:
+        print("Contact sheet:", make_contact_sheet())
     return 0
 
 

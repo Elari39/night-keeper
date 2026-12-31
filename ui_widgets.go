@@ -35,7 +35,7 @@ func drawFocusRingRect(pt *ui.Painter, r boxRect, radius float32, focus float64)
 	if focus <= 0.01 {
 		return
 	}
-	pt.Stroke(ur(r.x-3, r.y-3, r.w+6, r.h+6), uiSpirit.Alpha(float32(0.85*clamp01(focus))), radius+3, 2)
+	pt.Stroke(ur(r.x-3, r.y-3, r.w+6, r.h+6), uiLampHot.Alpha(float32(0.92*clamp01(focus))), min(radius, 7)+3, 2)
 }
 
 // labelMid paints text horizontally centered on cx and line-box centered on cy.
@@ -90,10 +90,10 @@ func drawKeyBadge(pt *ui.Painter, right, cy float64, keyBadge string, lightStyle
 	h := 26.0
 	x := right - w
 	y := cy - h/2
-	bg := ui.RGBA(30, 27, 34, 0.92)
+	bg := uiInkDeep.Alpha(.65)
 	border := uiLampHot.Alpha(0.42)
 	if !lightStyle {
-		bg = ui.RGBA(8, 13, 28, 0.85)
+		bg = uiInkDeep.Alpha(.85)
 		border = uiInkLine.Alpha(0.45)
 	}
 	pt.Fill(ur(x, y, w, h), bg, 7)
@@ -101,7 +101,25 @@ func drawKeyBadge(pt *ui.Painter, right, cy float64, keyBadge string, lightStyle
 	labelMid(pt, x+w/2, cy, ui.Span{Text: keyBadge, Size: 13, Weight: 700, Color: uiPaper, Font: fontSans})
 }
 
-// drawPrimaryButton paints the warm lamplight primary CTA. Hit testing uses the
+// Measure the actual label including tracking, keeping shortcut badges clear.
+func drawButtonText(pt *ui.Painter, x, cy float64, text string, width float64, size float32, weight int, ink ui.Color) {
+	span := ui.Span{Text: text, Size: size, Weight: weight, Color: ink, Font: fontSans, LetterSpacing: 1}
+	for {
+		w, _ := pt.MeasureText(0, styleSpan(span))
+		if float64(w) <= width {
+			break
+		}
+		if span.Size <= 13 {
+			span.LetterSpacing = 0
+			span.Text = fitText(pt, text, span.Size, weight, width)
+			break
+		}
+		span.Size--
+	}
+	textLeftMid(pt, x, cy, span, false)
+}
+
+// drawPrimaryButton paints the garnet and gold primary action. Hit testing uses the
 // static rect r; hover and press only apply a small shared offset via slideY.
 func drawPrimaryButton(pt *ui.Painter, r boxRect, text, keyBadge string, hover, pressed, focus float64, disabled bool, crest *ui.Bitmap, t float64, reduced bool) {
 	hover = clamp01(hover)
@@ -109,7 +127,7 @@ func drawPrimaryButton(pt *ui.Painter, r boxRect, text, keyBadge string, hover, 
 	focus = clamp01(focus)
 	eh := effHoverFocus(hover, focus)
 	dy := buttonOffsetY(hover, pressed, disabled)
-	radius := float32(math.Min(14, r.h*0.28))
+	radius := float32(5)
 	cy := r.y + r.h/2
 
 	slideY(pt, dy, func() {
@@ -120,28 +138,25 @@ func drawPrimaryButton(pt *ui.Painter, r boxRect, text, keyBadge string, hover, 
 		}
 
 		// Drop shadow and restrained warm halo.
-		pt.Fill(ur(r.x+3, r.y+7, r.w, r.h), ui.RGBA(1, 4, 12, float32((0.42+0.12*eh)*aMul)), radius)
+		pt.Fill(ur(r.x+3, r.y+7, r.w, r.h), uiInkDeep.Alpha(float32((0.42+0.12*eh)*aMul)), radius)
 		if !disabled {
 			breathe := 0.0
 			if !reduced {
 				breathe = 0.5 + 0.5*math.Sin(t*2.2)
 			}
-			glow(pt, r.x+r.w*0.25, cy, 98+22*eh, uiLamp, float32(0.07+0.07*eh+0.02*breathe))
+			glow(pt, r.x+r.w*0.25, cy, 98+22*eh, uiRuby, float32(0.09+0.15*eh+0.025*breathe))
 		}
 
-		from := mixColor(ui.RGB(210, 154, 88), ui.RGB(238, 186, 114), eh)
-		to := mixColor(ui.RGB(246, 210, 144), ui.RGB(255, 239, 188), eh)
+		from := mixColor(ui.RGB(137, 40, 64), ui.RGB(187, 54, 76), eh)
+		to := mixColor(ui.RGB(75, 14, 37), ui.RGB(118, 22, 50), eh)
 		if disabled {
-			from = ui.RGB(150, 132, 106)
-			to = ui.RGB(172, 152, 120)
+			from, to = ui.RGB(66, 53, 62), ui.RGB(44, 35, 49)
 		}
 		body := ur(r.x, r.y, r.w, r.h)
-		pt.Fill(body, to, radius)
-		pt.FillGradient(body, ui.LinearGradient{Angle: 90, From: from, To: to}, radius)
-		pt.FillGradient(ur(r.x+2, r.y+2, r.w-4, math.Min(28, r.h*0.45)), ui.LinearGradient{
-			Angle: 180, From: ui.RGBA(255, 255, 255, float32((0.22+0.10*eh)*aMul)), To: ui.RGBA(255, 255, 255, 0),
-		}, radius-1)
-		pt.Stroke(body, uiLampHot.Alpha(float32((0.62+0.30*eh)*aMul)), radius, float32(1.4+0.6*eh))
+		pt.FillGradient(body, ui.LinearGradient{Angle: 180, From: from, To: to}, radius)
+		pt.Stroke(body, uiLampHot.Alpha(float32((.82+.18*eh)*aMul)), radius, 1.4)
+		pt.Stroke(ur(r.x+4, r.y+4, r.w-8, r.h-8), uiLamp.Alpha(float32((.36+.24*eh)*aMul)), 2, 1)
+		drawInlays(pt, r, uiLampHot.Alpha(float32(.82*aMul)))
 
 		// Leading crest icon or diamond fallback.
 		textLeftX := r.x + 20
@@ -151,7 +166,7 @@ func drawPrimaryButton(pt *ui.Painter, r boxRect, text, keyBadge string, hover, 
 			drawBitmapAlpha(pt, crest, boxRect{x: r.x + 13, y: cy - 12, w: 24, h: 24}, 1)
 			textLeftX = r.x + 48
 		} else if !disabled {
-			drawDiamond(pt, r.x+27+eh*2, cy, 7, uiRGBAInk(0.85))
+			drawDiamond(pt, r.x+27+eh*2, cy, 7, uiInkDeep.Alpha(.85))
 			drawDiamond(pt, r.x+27+eh*2, cy, 3, ui.RGB(255, 226, 164))
 			textLeftX = r.x + 44
 		} else {
@@ -167,26 +182,12 @@ func drawPrimaryButton(pt *ui.Painter, r boxRect, text, keyBadge string, hover, 
 		} else {
 			textMaxW -= 2
 		}
-		textMaxW = math.Max(40, textMaxW)
-
-		textSize := float32(23)
+		ink := uiPaper.Alpha(float32(aMul))
+		size := float32(23)
 		if r.h < 56 {
-			textSize = 21
+			size = 19
 		}
-		ink := ui.RGBA(25, 21, 27, float32(aMul))
-		shown := fitText(pt, text, textSize, 800, textMaxW)
-		for size := textSize; size > 17; size -= 1 {
-			s := ui.Span{Text: text, Size: size, Weight: 800, Color: ink, Font: fontSans}
-			w, _ := pt.MeasureText(0, s)
-			if float64(w) <= textMaxW {
-				shown = text
-				textSize = size
-				break
-			}
-			textSize = size
-			shown = fitText(pt, text, size, 800, textMaxW)
-		}
-		textLeftMid(pt, textLeftX, cy, ui.Span{Text: shown, Size: textSize, Weight: 800, Color: ink, Font: fontSans, LetterSpacing: 1}, false)
+		drawButtonText(pt, textLeftX, cy, text, textMaxW, size, 800, ink)
 
 		if kw > 0 {
 			drawKeyBadge(pt, badgeRight, cy, keyBadge, true)
@@ -201,27 +202,26 @@ func drawSecondaryButton(pt *ui.Painter, r boxRect, text, keyBadge string, hover
 	focus = clamp01(focus)
 	eh := effHoverFocus(hover, focus)
 	dy := buttonOffsetY(hover, pressed, false)
-	radius := float32(math.Min(14, r.h*0.26))
+	radius := float32(5)
 	cy := r.y + r.h/2
 
 	slideY(pt, dy, func() {
 		drawFocusRingRect(pt, r, radius, focus)
-		bg := mixColor(ui.RGBA(13, 22, 43, 0.96), ui.RGBA(24, 36, 64, 0.98), eh)
+		bg := mixColor(ui.RGBA(36, 30, 42, .96), ui.RGBA(66, 42, 57, .98), eh)
 		body := ur(r.x, r.y, r.w, r.h)
 		pt.Fill(ur(r.x+2, r.y+5, r.w, r.h), ui.RGBA(2, 5, 14, 0.38), radius)
 		pt.Fill(body, bg, radius)
-		pt.Stroke(body, accent.Alpha(float32(0.34+0.46*eh)), radius, float32(1.2+0.4*eh))
+		pt.Stroke(body, mixColor(uiSilver.Alpha(.48), accent.Alpha(1), eh), radius, float32(1.2+0.4*eh))
 		pt.Fill(ur(r.x+1, cy-14, 3, 28), accent.Alpha(float32(0.55+0.40*eh)), 2)
 
-		drawDiamond(pt, r.x+26, cy, 5.5, accent.Alpha(float32(0.85)))
+		drawStar(pt, r.x+25, cy, 9+eh*2, accent.Alpha(.95))
 
 		badgeRight := r.x + r.w - 14
 		kw := keyBadgeWidth(pt, keyBadge)
 		textLeftX := r.x + 42
 		textMaxW := math.Max(40, (badgeRight-kw-12)-textLeftX)
-		shown := fitText(pt, text, 20, 700, textMaxW)
 		col := mixColor(uiPaperDim, uiPaper, max(eh, 0.35))
-		textLeftMid(pt, textLeftX, cy, ui.Span{Text: shown, Size: 20, Weight: 700, Color: col, Font: fontSans, LetterSpacing: 1}, false)
+		drawButtonText(pt, textLeftX, cy, text, textMaxW, min(20, float32(r.h)*.45), 700, col)
 		if kw > 0 {
 			drawKeyBadge(pt, badgeRight, cy, keyBadge, false)
 		}
@@ -235,8 +235,8 @@ func drawSwitchTrack(pt *ui.Painter, x, cy, w, h float64, on bool, accent ui.Col
 		pt.Fill(r, accent.Alpha(0.85), float32(h/2))
 		pt.Stroke(r, accent.Alpha(0.95), float32(h/2), 1.2)
 	} else {
-		pt.Fill(r, ui.RGBA(8, 14, 29, 0.92), float32(h/2))
-		pt.Stroke(r, ui.RGBA(140, 154, 184, 0.45), float32(h/2), 1.2)
+		pt.Fill(r, uiInkDeep.Alpha(.92), float32(h/2))
+		pt.Stroke(r, uiSilver.Alpha(.46), float32(h/2), 1.2)
 	}
 	kr := h/2 - 3.5
 	kx := x + h/2
@@ -254,15 +254,15 @@ func drawSwitchTrack(pt *ui.Painter, x, cy, w, h float64, on bool, accent ui.Col
 func drawTogglePill(pt *ui.Painter, r boxRect, labelText string, on bool, hover, pressed, focus float64) {
 	eh := effHoverFocus(hover, focus)
 	dy := buttonOffsetY(hover, pressed, false)
-	radius := float32(r.h / 2)
+	radius := float32(5)
 	cy := r.y + r.h/2
 
 	slideY(pt, dy, func() {
 		drawFocusRingRect(pt, r, radius, focus)
-		bg := mixColor(ui.RGBA(11, 19, 38, 0.92), ui.RGBA(22, 34, 60, 0.95), eh)
+		bg := mixColor(ui.RGBA(31, 26, 39, .94), ui.RGBA(62, 36, 51, .96), eh)
 		body := ur(r.x, r.y, r.w, r.h)
 		pt.Fill(body, bg, radius)
-		border := ui.RGBA(140, 160, 198, 0.30)
+		border := uiSilver.Alpha(.4)
 		if on {
 			border = uiSpirit.Alpha(float32(0.45 + 0.35*eh))
 		} else if eh > 0 {
@@ -271,7 +271,7 @@ func drawTogglePill(pt *ui.Painter, r boxRect, labelText string, on bool, hover,
 		pt.Stroke(body, border, radius, 1.2)
 
 		// F keycap aligned vertically with pill center.
-		kw := drawKeycap(pt, r.x+10, r.y+9, "F", 12, uiLamp, 1)
+		kw := drawKeycap(pt, r.x+10, cy-keycapHeight(pt, "F", 12)/2, "F", 12, uiLamp, 1)
 		lx := r.x + 10 + kw + 10
 		textLeftMid(pt, lx, cy, ui.Span{Text: labelText, Size: 14, Weight: 600, Color: uiPaper, Font: fontSans}, false)
 
@@ -428,7 +428,7 @@ func drawRuneChipFlowWithMetrics(pt *ui.Painter, cx, y float64, items []runeChip
 			acc := runeTone(it.kind)
 			card := boxRect{x: x, y: ry, w: m.chipW, h: m.chipH}
 			rr := ur(card.x, card.y, card.w, card.h)
-			pt.Fill(rr, ui.RGBA(10, 17, 35, 0.90), radius)
+			pt.Fill(rr, uiInkDeep.Alpha(.90), radius)
 			pt.Stroke(rr, acc.Alpha(0.32), radius, 1)
 
 			icx := card.x + m.leftPad + m.iconW/2

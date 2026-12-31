@@ -32,6 +32,7 @@ type artSet struct {
 	xuanming     *ui.Bitmap
 
 	uiTitleBg      *ui.Bitmap
+	uiXingli       *ui.Bitmap
 	uiCrest        *ui.Bitmap
 	uiBannerDawn   *ui.Bitmap
 	uiBannerRibbon *ui.Bitmap
@@ -95,6 +96,7 @@ func loadArt() (*artSet, error) {
 		dst  **ui.Bitmap
 	}{
 		{"ui_bg_title.png", &a.uiTitleBg},
+		{"ui_xingli.png", &a.uiXingli},
 		{"ui_crest_lantern.png", &a.uiCrest},
 		{"ui_banner_dawn.png", &a.uiBannerDawn},
 		{"ui_banner_ribbon.png", &a.uiBannerRibbon},

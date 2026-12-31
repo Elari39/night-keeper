@@ -15,6 +15,18 @@ func hudWeaponSpan(w *world) ui.Span {
 	return ui.Span{Text: heroDefs[w.loadout.hero].name + " · " + w.weaponLabel(), Size: size, Weight: 700, Color: cGold, Font: fontSans}
 }
 
+// Fit the three readouts between the system buttons, keeping the original
+// vertical budget for boss and spawn warnings. Left and center retain enough
+// room for long weapon/route labels even at the minimum window size.
+func (v gameViewport) hudPanels() (life, stage, energy boxRect) {
+	life = boxRect{x: 24 + v.left, y: 14, w: 360, h: 86}
+	end := canvasW - 24 - v.right
+	gap := max(14, (end-life.x-3*360)/2)
+	stage = boxRect{x: life.x + life.w + gap, y: 14, w: 360, h: 86}
+	energy = boxRect{x: stage.x + stage.w + gap, y: 14, w: end - stage.x - stage.w - gap, h: 86}
+	return
+}
+
 // drawHUDModern is the battle readout. Three aligned top panels end at y=100,
 // clear of the arena top (y=125) and boss spawn circle. Event banners sit in
 // the quiet lower-center band above bottom capsules so they never cover the
@@ -26,104 +38,112 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	t := g.ambientTime()
 
 	// ---- Life and loadout, top left -------------------------------------
-	left := boxRect{x: 24, y: 14, w: 360, h: 86}
-	drawPanel(pt, left, 18, panelGlass, cGold, 0)
-	hero := w.loadout.hero
-	ha := heroAccent(hero)
-	glow(pt, 66, 57, 40, ha, 0.16)
-	fillCircle(pt, 66, 57, 28, ui.RGBA(8, 14, 30, 0.9))
-	pt.Clip(ur(38, 29, 56, 56), 28, func() {
-		pt.ImageRegion(g.art.heroes[hero], ui.Rect{}, ur(36, 27, 60, 60), ui.ImageOptions{})
+	left, center, right := g.viewport(g.viewW, g.viewH).hudPanels()
+	pt.Transform(ui.Translation(float32(left.x-24), 0), 0, 0, func() {
+		left.x = 24
+		drawPanel(pt, left, 7, panelGlass, cGold, 0)
+		drawStar(pt, 67, 25, 5, cGold)
+		hero := w.loadout.hero
+		ha := heroAccent(hero)
+		glow(pt, 66, 57, 40, ha, 0.16)
+		fillCircle(pt, 66, 57, 28, uiInkDeep.Alpha(.9))
+		pt.Clip(ur(38, 29, 56, 56), 28, func() {
+			pt.ImageRegion(g.art.heroes[hero], ui.Rect{}, ur(36, 27, 60, 60), ui.ImageOptions{})
+		})
+		strokeCircle(pt, 66, 57, 28, 1.6, ha.Alpha(0.68))
+
+		textLeft(pt, 104, 20, hudWeaponSpan(w), false)
+		textRight(pt, 366, 21, ui.Span{Text: fmt.Sprintf("灯命 %d/%d", pl.hp, pl.maxHP), Size: 15, Weight: 700, Color: cPaper(), Font: fontSans})
+
+		ratio := clamp01(g.ui.hpShown / float64(max(1, pl.maxHP)))
+		trail := clamp01(g.ui.hpTrail / float64(max(1, pl.maxHP)))
+		hpX, hpY, hpW, hpH := 104.0, 58.0, 262.0, 13.0
+		pt.Fill(ur(hpX, hpY, hpW, hpH), ui.RGBA(255, 255, 255, 0.08), 6)
+		if trail > ratio {
+			pt.Fill(ur(hpX, hpY, max(2, hpW*trail), hpH), ui.RGBA(255, 238, 205, 0.38), 6)
+		}
+		if ratio > 0 {
+			pt.Fill(ur(hpX, hpY, max(2, hpW*ratio), hpH), hpFillColor(pl.hp, pl.maxHP, t, g.ui.reduced), 6)
+		}
+		pt.Fill(ur(hpX+3, hpY+2, max(0, hpW*ratio-6), 2), ui.RGBA(255, 255, 255, 0.17), 1)
+		for _, f := range []float64{0.25, 0.5, 0.75} {
+			x := float32(hpX + hpW*f)
+			seg(pt, x, float32(hpY+2), x, float32(hpY+hpH-2), 1, ui.RGBA(5, 9, 22, 0.42))
+		}
+		pt.Stroke(ur(hpX, hpY, hpW, hpH), ui.RGBA(255, 230, 190, 0.22), 6, 1)
+		drawResonanceHUD(pt, w)
 	})
-	strokeCircle(pt, 66, 57, 28, 1.6, ha.Alpha(0.68))
-
-	textLeft(pt, 104, 20, hudWeaponSpan(w), false)
-	textRight(pt, 366, 21, ui.Span{Text: fmt.Sprintf("灯命 %d/%d", pl.hp, pl.maxHP), Size: 15, Weight: 700, Color: cPaper(), Font: fontSans})
-
-	ratio := clamp01(g.ui.hpShown / float64(max(1, pl.maxHP)))
-	trail := clamp01(g.ui.hpTrail / float64(max(1, pl.maxHP)))
-	hpX, hpY, hpW, hpH := 104.0, 58.0, 262.0, 13.0
-	pt.Fill(ur(hpX, hpY, hpW, hpH), ui.RGBA(255, 255, 255, 0.08), 6)
-	if trail > ratio {
-		pt.Fill(ur(hpX, hpY, max(2, hpW*trail), hpH), ui.RGBA(255, 238, 205, 0.38), 6)
-	}
-	if ratio > 0 {
-		pt.Fill(ur(hpX, hpY, max(2, hpW*ratio), hpH), hpFillColor(pl.hp, pl.maxHP, t, g.ui.reduced), 6)
-	}
-	pt.Fill(ur(hpX+3, hpY+2, max(0, hpW*ratio-6), 2), ui.RGBA(255, 255, 255, 0.17), 1)
-	for _, f := range []float64{0.25, 0.5, 0.75} {
-		x := float32(hpX + hpW*f)
-		seg(pt, x, float32(hpY+2), x, float32(hpY+hpH-2), 1, ui.RGBA(5, 9, 22, 0.42))
-	}
-	pt.Stroke(ur(hpX, hpY, hpW, hpH), ui.RGBA(255, 230, 190, 0.22), 6, 1)
-	drawResonanceHUD(pt, w)
 
 	// ---- Stage, wave and progress, top center ----------------------------
-	center := boxRect{x: 460, y: 14, w: 360, h: 86}
-	drawPanel(pt, center, 18, panelGlass, cGold, 0)
-	stageText := st.label + " · " + st.name
-	if w.arcadeMode == arcadeTraining {
-		stageText = "训练场 · " + enemySpecFor(w.trainingEnemy).name
-	} else if w.arcadeMode == arcadeBossRush {
-		idx := max(0, min(len(bossRushKinds)-1, w.bossRushIndex))
-		stageText = fmt.Sprintf("Boss 连战 · %d/%d · %s", idx+1, len(bossRushKinds), enemySpecFor(bossRushKinds[idx]).name)
-	} else if w.arcadeMode == arcadeEndless {
-		stageText = fmt.Sprintf("无尽守夜 · 第 %d 波", w.endlessWave)
-	}
-	if w.route != routeNone {
-		stageText += " · " + routeName(w.route)
-	}
-	label(pt, 640, 20, ui.Span{Text: stageText, Size: 18, Weight: 700, Color: cCream, Font: fontSans})
-	waveText := ""
-	if w.arcadeMode == arcadeEndless {
-		waveText = fmt.Sprintf("第 %d 波 · 每三波获得一次强化", w.endlessWave)
-	} else {
-		wd := st.waves[w.wave]
-		waveText = waveLabel(wd, w.wave) + " · 共" + ordinal(len(st.waves)) + "阵"
-	}
-	alive := 0
 	var boss *enemy
-	for i := range w.enemies {
-		if w.enemies[i].hp > 0 {
-			alive++
-			if enemySpecFor(w.enemies[i].kind).isBoss && boss == nil {
-				boss = &w.enemies[i]
+	pt.Transform(ui.Translation(float32(center.x-460), 0), 0, 0, func() {
+		center.x = 460
+		drawPanel(pt, center, 7, panelGlass, cGold, 0)
+		drawStar(pt, 482, 33, 7, uiLamp)
+		drawStar(pt, 798, 33, 7, uiLamp)
+		stageText := st.label + " · " + st.name
+		if w.arcadeMode == arcadeTraining {
+			stageText = "训练场 · " + enemySpecFor(w.trainingEnemy).name
+		} else if w.arcadeMode == arcadeBossRush {
+			idx := max(0, min(len(bossRushKinds)-1, w.bossRushIndex))
+			stageText = fmt.Sprintf("Boss 连战 · %d/%d · %s", idx+1, len(bossRushKinds), enemySpecFor(bossRushKinds[idx]).name)
+		} else if w.arcadeMode == arcadeEndless {
+			stageText = fmt.Sprintf("无尽守夜 · 第 %d 波", w.endlessWave)
+		}
+		if w.route != routeNone {
+			stageText += " · " + routeName(w.route)
+		}
+		label(pt, 640, 20, ui.Span{Text: fitText(pt, stageText, 18, 700, 280), Size: 18, Weight: 700, Color: cCream, Font: fontSans})
+		waveText := ""
+		if w.arcadeMode == arcadeEndless {
+			waveText = fmt.Sprintf("第 %d 波 · 每三波获得一次强化", w.endlessWave)
+		} else {
+			wd := st.waves[w.wave]
+			waveText = waveLabel(wd, w.wave) + " · 共" + ordinal(len(st.waves)) + "阵"
+		}
+		alive := 0
+		for i := range w.enemies {
+			if w.enemies[i].hp > 0 {
+				alive++
+				if enemySpecFor(w.enemies[i].kind).isBoss && boss == nil {
+					boss = &w.enemies[i]
+				}
 			}
 		}
-	}
-	if boss != nil {
-		waveText = "终阵 · " + enemySpecFor(boss.kind).name
-	}
-	label(pt, 640, 47, ui.Span{Text: waveText, Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSans})
-	textLeftMid(pt, 476, 56, ui.Span{Text: fmt.Sprintf("妖物 %d", alive), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
-	textRightMid(pt, 804, 56, ui.Span{Text: formatTime(w.stageTime), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans})
+		if boss != nil {
+			waveText = "终阵 · " + enemySpecFor(boss.kind).name
+		}
+		label(pt, 640, 47, ui.Span{Text: waveText, Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSans})
+		textLeftMid(pt, 476, 56, ui.Span{Text: fmt.Sprintf("妖物 %d", alive), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
+		textRightMid(pt, 804, 56, ui.Span{Text: formatTime(w.stageTime), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans})
 
-	if w.arcadeMode == arcadeEndless {
-		fillCircle(pt, 640, 80, 4.4, cCream)
-		strokeCircle(pt, 640, 80, 6.8, 1.3, uiSpirit.Alpha(0.62))
-		label(pt, 672, 75, ui.Span{Text: "第五波起交替首领", Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans})
-	} else {
-		startX := 640 - float64(len(st.waves)-1)*9
-		for i := range st.waves {
-			x, y := startX+float64(i)*18, 80.0
-			switch {
-			case i < w.wave:
-				fillCircle(pt, x, y, 3.6, cGoldSoft.Alpha(0.88))
-			case i == w.wave:
-				fillCircle(pt, x, y, 4.4, cCream)
-				strokeCircle(pt, x, y, 6.8, 1.3, cGold.Alpha(0.62))
-			default:
-				fillCircle(pt, x, y, 3.4, ui.RGBA(255, 255, 255, 0.20))
+		if w.arcadeMode == arcadeEndless {
+			fillCircle(pt, 640, 80, 4.4, cCream)
+			strokeCircle(pt, 640, 80, 6.8, 1.3, uiSpirit.Alpha(0.62))
+			label(pt, 714, 74, ui.Span{Text: "第五波起交替首领", Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans})
+		} else {
+			startX := 640 - float64(len(st.waves)-1)*9
+			for i := range st.waves {
+				x, y := startX+float64(i)*18, 80.0
+				switch {
+				case i < w.wave:
+					fillCircle(pt, x, y, 3.6, cGoldSoft.Alpha(0.88))
+				case i == w.wave:
+					fillCircle(pt, x, y, 4.4, cCream)
+					strokeCircle(pt, x, y, 6.8, 1.3, cGold.Alpha(0.62))
+				default:
+					fillCircle(pt, x, y, 3.4, ui.RGBA(255, 255, 255, 0.20))
+				}
 			}
 		}
-	}
 
+	})
 	if boss != nil {
 		drawBossGauge(pt, boss)
 	}
 
 	// ---- Lantern charge, top right ---------------------------------------
-	right := boxRect{x: 896, y: 14, w: 360, h: 86}
+
 	fullEnergy := pl.energy >= energyMax
 	eAccent := uiSpirit
 	if fullEnergy {
@@ -135,28 +155,29 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		if !g.ui.reduced {
 			a = float32(0.45 + 0.5*min(1, w.burstDenyFX/0.32))
 		}
-		pt.Stroke(ur(right.x-2, right.y-2, right.w+4, right.h+4), uiDanger.Alpha(a), 19, 2.4)
+		pt.Stroke(ur(right.x-2, right.y-2, right.w+4, right.h+4), uiDanger.Alpha(a), 9, 2.4)
 	}
 	energyRatio := clamp01(g.ui.energy / float64(energyMax))
 	energyGhost := clamp01(g.ui.energyUp)
-	ex, ey := 924.0, 57.0
+	ex, ey := right.x+28, 56.0
 	glow(pt, ex, ey, 32, eAccent, float32(0.12+0.06*energyRatio))
 	fillCircle(pt, ex, ey, 20, eAccent.Alpha(0.10))
 	strokeCircle(pt, ex, ey, 20, 1.4, eAccent.Alpha(0.58))
 	drawRuneGlyph(pt, ex, ey, 30, upEnergy, eAccent)
 	ultName := ultimateName(w.loadout.weapon)
+	rightEdge := right.x + right.w - 16
+	textX := right.x + 56
 	if fullEnergy {
-		textLeft(pt, 952, 21, ui.Span{Text: ultName + " · 已就绪", Size: 16, Weight: 800, Color: cGold, Font: fontSans}, false)
-		pill := ur(1128, 20, 104, 26)
-		pt.Fill(pill, ui.RGBA(30, 26, 24, 0.92), 7)
-		pt.Stroke(pill, cGold.Alpha(0.58), 7, 1.2)
-		labelMid(pt, 1180, 33, ui.Span{Text: g.burstHint(), Size: 13, Weight: 700, Color: uiLampHot, Font: fontSans})
-		glow(pt, 1092, 72, 120, cGold, 0.07)
+		hint := g.burstHint()
+		drawKeyBadge(pt, rightEdge, 33, hint, true)
+		width := rightEdge - keyBadgeWidth(pt, hint) - textX - 6
+		drawButtonText(pt, textX, 33, ultName+" · 已就绪", width, 16, 800, cGold)
+		glow(pt, right.x+right.w/2, 67, 95, cGold, .07)
 	} else {
-		textLeft(pt, 952, 22, ui.Span{Text: ultName + "能量", Size: 15, Weight: 700, Color: cGold, Font: fontSans}, false)
-		textRight(pt, 1232, 22, ui.Span{Text: fmt.Sprintf("%d / %d", pl.energy, energyMax), Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans})
+		textLeftMid(pt, textX, 33, ui.Span{Text: ultName + "能量", Size: 15, Weight: 700, Color: cGold, Font: fontSans}, false)
+		textRightMid(pt, rightEdge, 33, ui.Span{Text: fmt.Sprintf("%d / %d", pl.energy, energyMax), Size: 15, Weight: 600, Color: uiPaperDim, Font: fontSans})
 	}
-	enX, enY, enW, enH := 952.0, 58.0, 280.0, 13.0
+	enX, enY, enW, enH := right.x+56, 54.0, right.w-72, 13.0
 	pt.Fill(ur(enX, enY, enW, enH), ui.RGBA(255, 255, 255, 0.08), 6)
 	if energyGhost > energyRatio {
 		pt.Fill(ur(enX, enY, max(2, enW*energyGhost), enH), uiSpirit.Alpha(0.24), 6)
@@ -167,9 +188,13 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 	pt.Fill(ur(enX+3, enY+2, max(0, enW*energyRatio-6), 2), ui.RGBA(255, 255, 255, 0.20), 1)
 	pt.Stroke(ur(enX, enY, enW, enH), ui.RGBA(255, 230, 190, 0.22), 6, 1)
 	if w.burstDenyFX > 0 {
-		labelMid(pt, enX+enW/2, 88, ui.Span{Text: "灯能未满 · 主武命中/斩弹可充能", Size: 12, Weight: 600, Color: uiDanger, Font: fontSans})
+		labelMid(pt, enX+enW/2, 84, ui.Span{Text: "灯能未满 · 主武命中/斩弹可充能", Size: 12, Weight: 600, Color: uiDanger, Font: fontSans})
 	}
 
+	if g.replayActive {
+		// The replay controls occupy the regular key legend area.
+		return
+	}
 	// ---- Quiet bottom legend capsules; center stays open for the keeper ----
 	hint := boxRect{x: 24, y: 680, w: 552, h: 32}
 	drawPanel(pt, hint, 16, panelGlass, cGold, 0)

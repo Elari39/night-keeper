@@ -118,7 +118,14 @@ func (g *nightGame) drawTutorialCard(pt *ui.Painter) {
 		return
 	}
 	r := tutorialCardRect()
-	drawPanel(pt, r, 14, panelGlass, uiSpirit, 0)
+	drawPanel(pt, r, 6, panelGlass, uiSpirit, 0)
+	for i := range 4 {
+		col := uiInkLine
+		if i <= g.tutorialStep {
+			col = uiLamp
+		}
+		drawDiamond(pt, r.x+181+float64(i)*15, r.y+18, 4.5, col)
+	}
 	title, body := g.tutorialCopy()
 	textLeftMid(pt, r.x+14, r.y+18, ui.Span{Text: title, Size: 13, Weight: 700, Color: uiSpirit, Font: fontSans}, false)
 
@@ -132,7 +139,7 @@ func (g *nightGame) drawTutorialCard(pt *ui.Painter) {
 
 	lines := wrapCJK(pt, body, 13, 500, r.w-28)
 	for i := 0; i < len(lines) && i < 2; i++ {
-		textLeftMid(pt, r.x+14, r.y+40+float64(i)*20, ui.Span{
+		textLeftMid(pt, r.x+14, r.y+43+float64(i)*19, ui.Span{
 			Text: lines[i], Size: 13, Weight: 500, Color: uiPaper, Font: fontSans,
 		}, false)
 	}

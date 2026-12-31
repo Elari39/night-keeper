@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "model": "gpt-image-2.6-flare",
+  "endpoint_host": "717333.xyz",
+  "prompt_file": "design/art/pixel_prompts/hero_xingli.txt",
+  "raw_file": "design/art/pixel_raw/hero_xingli.png",
+  "requested": {
+    "model": "gpt-image-2.6-flare",
+    "n": 1,
+    "size": "1024x1024",
+    "background": "transparent"
+  },
+  "response_source_kind": "b64_json",
+  "response_format": "PNG",
+  "width": 1254,
+  "height": 1254,
+  "mode": "RGBA",
+  "alpha_min": 0,
+  "bytes": 1330873,
+  "sha256": "9111d0e005edea1326177498b3d65bebeb943ebf607d125e8e06db5826456d0e",
+  "elapsed_seconds": 29.45,
+  "total_elapsed_seconds": 29.6,
+  "attempts": [],
+  "timestamp_utc": "2026-12-30T14:03:45.547144+00:00"
+}

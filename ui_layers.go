@@ -25,15 +25,28 @@ func drawLayerRibbonHeader(pt *ui.Painter, bm *ui.Bitmap, r boxRect, alpha float
 	if bm == nil {
 		return
 	}
-	pt.Clip(ur(r.x, r.y, r.w, r.h), 20, func() {
-		drawBitmapAlpha(pt, bm, r, alpha)
+	pt.Clip(ur(r.x, r.y, r.w, r.h), 5, func() {
+		pt.ImageRegion(bm, ui.Rect{}, ur(r.x, r.y, r.w, r.h), ui.ImageOptions{Tint: ui.RGBA(255, 175, 130, alpha*.65)})
 		pt.FillGradient(ur(r.x, r.y, r.w, r.h*0.45), ui.LinearGradient{
-			Angle: 0, From: ui.RGBA(13, 22, 43, 0.72), To: ui.RGBA(13, 22, 43, 0),
+			Angle: 0, From: uiInkRaised.Alpha(.72), To: uiInkRaised.Alpha(0),
 		}, 0)
 		pt.FillGradient(ur(r.x, r.y+r.h*0.45, r.w, r.h*0.55), ui.LinearGradient{
-			Angle: 180, From: ui.RGBA(13, 22, 43, 0), To: ui.RGBA(13, 22, 43, 0.96),
+			Angle: 180, From: uiInkRaised.Alpha(0), To: uiInkRaised.Alpha(.96),
 		}, 0)
 	})
+}
+
+func stageBossName(st *stageDef) string {
+	for _, wave := range st.waves {
+		if wave.boss {
+			for _, group := range wave.groups {
+				if spec := enemySpecFor(group.kind); spec.isBoss {
+					return spec.name
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
@@ -46,8 +59,8 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		drawPanel(pt, panel, 26, panelRaised, cGold, 0)
 		drawLayerRibbonHeader(pt, g.art.uiBannerRibbon, boxRect{x: panel.x + 16, y: panel.y + 10, w: panel.w - 32, h: 160}, 0.44)
 		// Soft central scrim guarantees title contrast over decorative ribbon.
-		pt.Fill(ur(320, 102, 640, 108), ui.RGBA(10, 17, 36, 0.30), 24)
-		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.42), 13)
+		pt.Fill(ur(320, 102, 640, 108), uiInkDeep.Alpha(.32), 24)
+
 		cx := float32(640)
 
 		textLeft(pt, 284, 80, ui.Span{Text: fmt.Sprintf("%s / 共%d关", st.label, len(stageDefs)), Size: 14, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
@@ -71,13 +84,9 @@ func (g *nightGame) drawIntroLayer(pt *ui.Painter) {
 		seg(pt, 292, 244, 988, 244, 1, ui.RGBA(203, 213, 232, 0.18))
 
 		textLeft(pt, 292, 258, ui.Span{Text: "今夜目标", Size: 13, Weight: 700, Color: cGold, LetterSpacing: 1, Font: fontSans}, false)
-		objective := "清退三阵妖物，点亮下一盏灯"
-		if st.waves[len(st.waves)-1].boss {
-			bossName := "吞光魇"
-			if w.stage >= len(stageDefs)-1 {
-				bossName = "玄冥灯主"
-			}
-			objective = "击败" + bossName + "，斩断这一夜"
+		objective := fmt.Sprintf("清退%s阵妖物，点亮下一盏灯", ordinal(len(st.waves)))
+		if name := stageBossName(st); name != "" {
+			objective = "击败" + name + "，斩断这一夜"
 		}
 		textLeft(pt, 292, 280, ui.Span{Text: objective, Size: 22, Weight: 700, Color: uiPaper, Font: fontSerif}, false)
 
@@ -131,27 +140,27 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 
 	slideY(pt, (1-g.ui.enter(0, 14))*10, func() {
 		drawPauseRunes(pt, w)
-		panel := boxRect{x: 356, y: 94, w: 568, h: 534}
+		panel := boxRect{x: 356, y: 66, w: 568, h: 564}
 		glow(pt, 640, 336, 330, cGold, 0.05)
 		drawPanel(pt, panel, 24, panelRaised, cGold, 0)
-		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.35), 12)
+
 		cx := float32(640)
-		drawChapterMark(pt, cx, 114, "夜 行 暂 歇", 14, cGold.Alpha(0.85))
-		labelShadow(pt, cx, 138, ui.Span{Text: "暂 停", Size: 44, Weight: 800, Color: uiPaper, LetterSpacing: 8, Font: fontSerif})
+		drawChapterMark(pt, cx, 84, "夜 行 暂 歇", 14, cGold.Alpha(0.85))
+		labelShadow(pt, cx, 104, ui.Span{Text: "暂 停", Size: 36, Weight: 800, Color: uiPaper, LetterSpacing: 8, Font: fontSerif})
 		pauseHint := w.activeEncounterText()
 		if pauseHint == "" {
 			pauseHint = "夜还长，先歇一口气。"
 		}
-		label(pt, cx, 202, ui.Span{Text: pauseHint, Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		label(pt, cx, 151, ui.Span{Text: fitText(pt, pauseHint, 15, 500, 510), Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
 		pauseLocation := fmt.Sprintf("%s · %s", st.label, st.name)
 		if w.arcadeMode == arcadeEndless {
 			pauseLocation = fmt.Sprintf("无尽守夜 · 第 %d 波", w.endlessWave)
 		}
-		label(pt, cx, 228, ui.Span{
+		label(pt, cx, 177, ui.Span{
 			Text: fmt.Sprintf("%s · 本波 %s · 灯命 %d/%d", pauseLocation, formatTime(w.stageTime), w.player.hp, w.player.maxHP),
 			Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
 		})
-		seg(pt, 400, 256, 880, 256, 1, ui.RGBA(203, 213, 232, 0.18))
+		drawHairline(pt, 396, 257, 488, uiBrass.Alpha(.58))
 	})
 
 	rows := pauseRows()
@@ -176,7 +185,7 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 			drawPanel(pt, row, 12, tone, cGold, eh)
 			rr := ur(row.x, row.y, row.w, row.h)
 			if eh > 0 {
-				pt.Stroke(rr, cGold.Alpha(float32(0.22+0.46*eh)), 12, 1.4)
+				pt.Stroke(rr, cGold.Alpha(float32(0.22+0.46*eh)), 7, 1.4)
 				pt.Fill(ur(row.x+1, row.y+10, 3, row.h-20), cGold.Alpha(float32(0.35+0.55*eh)), 2)
 			}
 			kx := row.x + 14
@@ -281,8 +290,8 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 			drawPanel(pt, card, 22, panelRaised, acc, eh)
 			pt.FillGradient(ur(card.x+2, card.y+2, card.w-4, 108), ui.LinearGradient{
 				Angle: 180, From: acc.Alpha(float32(0.13 + 0.07*eh)), To: acc.Alpha(0),
-			}, 20)
-			pt.Stroke(ur(card.x, card.y, card.w, card.h), acc.Alpha(float32(0.50+0.38*eh)), 22, float32(1.5+0.8*eh))
+			}, 6)
+			pt.Stroke(ur(card.x, card.y, card.w, card.h), acc.Alpha(float32(0.50+0.38*eh)), 7, float32(1.5+0.8*eh))
 			if eh > 0 {
 				glow(pt, card.x+card.w/2, card.y+88, 112, acc, float32(0.12*eh))
 			}
@@ -319,6 +328,8 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 			fillCircle(pt, ccx, cy, 34, acc.Alpha(0.11))
 			strokeCircle(pt, ccx, cy, 34, 1.4, acc.Alpha(0.42))
 			drawRuneGlyph(pt, ccx, cy, 54, kind, acc)
+			drawStar(pt, ccx-55, cy, 6, acc.Alpha(.68))
+			drawStar(pt, ccx+55, cy, 6, acc.Alpha(.68))
 
 			labelShadow(pt, float32(ccx), float32(card.y+130), ui.Span{
 				Text: def.name, Size: 32, Weight: 800, Color: uiPaper, LetterSpacing: 3, Font: fontSerif,
@@ -399,8 +410,8 @@ func (g *nightGame) drawStageClearLayer(pt *ui.Painter) {
 		glow(pt, 640, 260, 360, cGold, 0.08)
 		drawPanel(pt, panel, 26, panelRaised, cGold, 0)
 		drawLayerRibbonHeader(pt, g.art.uiBannerRibbon, boxRect{x: panel.x + 18, y: panel.y + 8, w: panel.w - 36, h: 166}, 0.42)
-		pt.Fill(ur(310, 98, 660, 104), ui.RGBA(10, 17, 36, 0.30), 24)
-		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.46), 13)
+		pt.Fill(ur(310, 98, 660, 104), uiInkDeep.Alpha(.32), 24)
+
 		cx := float32(640)
 		drawChapterMark(pt, cx, 76, st.label+" · "+st.name, 15, cGold)
 		labelShadow(pt, cx, 98, ui.Span{Text: "灯火未熄", Size: 44, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif})
@@ -463,7 +474,7 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 		panel := defeatPanelRect()
 		glow(pt, 640, 360, 340, uiDanger, 0.05)
 		drawPanel(pt, panel, 26, panelAlert, uiDanger, 0)
-		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, uiDanger.Alpha(0.36), 13)
+
 		cx := float32(640)
 		chapter := "灯 火 熄 灭"
 		if w.arcadeMode == arcadeTraining {
@@ -542,19 +553,19 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		drawPanel(pt, panel, 28, panelRaised, cGold, 0)
 		// Dawn hero banner blends down into the solid ink panel.
 		if g.art.uiBannerDawn != nil {
-			brect := ur(220, 36, 840, 168)
-			pt.Clip(brect, 20, func() {
+			brect := ur(220, 44, 840, 168)
+			pt.Clip(brect, 4, func() {
 				pt.ImageRegion(g.art.uiBannerDawn, ui.Rect{}, brect, ui.ImageOptions{})
-				pt.FillGradient(ur(220, 142, 840, 62), ui.LinearGradient{
-					Angle: 180, From: ui.RGBA(13, 21, 42, 0), To: ui.RGBA(13, 21, 42, 1),
+				pt.FillGradient(ur(220, 176, 840, 36), ui.LinearGradient{
+					Angle: 180, From: uiInkRaised.Alpha(0), To: uiInkRaised,
 				}, 0)
 			})
 		}
-		drawPixelCorners(pt, panel.x+16, panel.y+16, panel.w-32, panel.h-32, cGold.Alpha(0.50), 13)
+
 		cx := float32(640)
-		chapter := "四 关 尽 破"
+		chapter := ordinal(len(stageDefs)) + " 关 尽 破"
 		title := "魇散灯明"
-		desc := "玄冥灯主已伏诛，灯冢重明，长夜重新有了灯火。"
+		desc := stageBossName(&stageDefs[len(stageDefs)-1]) + "已伏诛，潮门重明，长夜重新有了灯火。"
 		if w.arcadeMode == arcadeBossRush {
 			chapter = "双 首 伏 诛"
 			title = "连战告捷"

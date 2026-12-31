@@ -33,6 +33,8 @@ type nightGame struct {
 	skipDraw   bool // tests drive the real loop without rasterising frames
 
 	viewW, viewH      float64
+	caption           ui.TitleBar
+	outsidePress      bool
 	cursorInit        bool
 	setupSlot         int // selected rune slot on the loadout screen
 	upgradeFocus      int // keyboard focus on upgrade cards (-1 = none)
@@ -86,6 +88,7 @@ type nightGame struct {
 	fullscreen         bool
 	onToggleFullscreen func()
 	queryFullscreen    func() bool
+	queryMaximized     func() bool
 	viewContentW       float64
 	viewContentH       float64
 	lastWindowSaveStep float64
@@ -144,7 +147,13 @@ func newNightGame(art *artSet, withSound bool, seed uint64) *nightGame {
 }
 
 func (g *nightGame) view(c *ui.Context) {
-	e := game.View(c, g).Fill().Background(ui.Hex("#070b16")).Label("夜行灯守")
+	g.caption = c.TitleBar()
+	e := game.View(c, g).Fill().Background(ui.Hex(windowInk)).Label("夜行灯守")
+	// A transparent sibling lets Mygo handle non-client dragging and double
+	// clicks without resizing or moving the focusable game view underneath.
+	if bar := g.caption; bar.Height > 0 {
+		ui.Box(c).Absolute().Top(0).Left(bar.Left).Right(bar.Right).Height(bar.Height).DragWindow()
+	}
 	// First build creates node state; one explicit invalidation lets the second
 	// build read PointerPosition and register pointer tracking.
 	if !g.cursorInit {
@@ -157,11 +166,8 @@ func (g *nightGame) view(c *ui.Context) {
 	}
 	cur := ui.CursorDefault
 	if px, py, over := e.PointerPosition(); over {
-		box := fitRect(vw, vh)
-		lx := (float64(px) - box.x) / box.w * canvasW
-		ly := (float64(py) - box.y) / box.h * canvasH
-		if lx >= 0 && lx < canvasW && ly >= 0 && ly < canvasH &&
-			g.targetAtLogical(lx, ly).kind != targetNone {
+		pos, inside := g.viewport(vw, vh).logical(float64(px), float64(py))
+		if inside && g.targetAtLogical(pos.x, pos.y).kind != targetNone {
 			cur = ui.CursorPointer
 		}
 	}
@@ -172,24 +178,19 @@ func (g *nightGame) updatePointer(in *game.Input) {
 	vw, vh := in.Size()
 	g.viewContentW, g.viewContentH = float64(vw), float64(vh)
 	x, y, over := in.Pointer()
-	box := fitRect(float64(vw), float64(vh))
-	if box.w <= 0 || box.h <= 0 {
-		g.hasPointer = false
-		return
+	pos, inside := g.viewport(float64(vw), float64(vh)).logical(float64(x), float64(y))
+	// A press can arrive before the first move. Conversely, a drag started
+	// outside the game must never turn into an attack when it moves inside.
+	if in.PointerPressed(0) {
+		g.outsidePress = !inside
+	} else if !in.PointerDown(0) {
+		g.outsidePress = false
 	}
-	lx := (float64(x) - box.x) / box.w * canvasW
-	ly := (float64(y) - box.y) / box.h * canvasH
-	inside := lx >= 0 && lx < canvasW && ly >= 0 && ly < canvasH
-	// InputPointerDown updates x,y without setting inside in Mygo's game
-	// plugin; honour click/press positions so clicking without a prior mouse
-	// move still hits buttons, while letterbox clicks stay outside.
-	active := over || in.PointerPressed(0) || in.PointerDown(0) || in.PointerReleased(0)
-	if inside && active {
-		g.pointer = vec{lx, ly}
-		g.hasPointer = true
-		return
+	active := over || in.PointerPressed(0) || in.PointerDown(0) || in.PointerReleased(0) || in.PointerPressed(1)
+	g.hasPointer = inside && active && !g.outsidePress
+	if g.hasPointer {
+		g.pointer = pos
 	}
-	g.hasPointer = false
 }
 
 func (g *nightGame) readBattleInput(in *game.Input) stepInput {
@@ -706,7 +707,22 @@ func (g *nightGame) Draw(p *ui.Painter, r ui.Rect, alpha float64) {
 	if !g.frozen && g.w.state == stateBattle && !g.w.paused {
 		a = alpha
 	}
-	box := fitRect(float64(r.W), float64(r.H))
+	v := g.viewport(g.viewW, g.viewH)
+	box := v.box
+	// Only decoration extends into the margins. The arena, widgets and all
+	// click targets stay in the same letterboxed rectangle as the simulation.
+	if g.caption.Height > 0 && (box.x > 0.5 || box.y > 0.5) && g.art != nil {
+		bg := g.art.uiTitleBg
+		if g.w.state != stateTitle && g.w.state != stateSetup {
+			bg = g.art.bgForStage(g.w.stage)
+		}
+		if bg != nil {
+			cover := max(g.viewW/canvasW, g.viewH/canvasH)
+			bw, bh := canvasW*cover, canvasH*cover
+			p.ImageRegion(bg, ui.Rect{}, ur(float64(r.X)+(g.viewW-bw)/2, float64(r.Y)+(g.viewH-bh)/2, bw, bh), ui.ImageOptions{})
+			p.Fill(r, uiInkDeep.Alpha(0.75), 0)
+		}
+	}
 	k := float32(box.w / canvasW)
 	t := ui.Scaling(k, k).Then(ui.Translation(float32(float64(r.X)+box.x), float32(float64(r.Y)+box.y)))
 	p.Transform(t, 0, 0, func() {

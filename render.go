@@ -326,14 +326,14 @@ func (g *nightGame) drawBackground(pt *ui.Painter, bm *ui.Bitmap) {
 // ambientTime freezes looping shimmer under reduced flashing while leaving
 // event-driven effects (shockwaves, rings, damage numbers) running.
 func (g *nightGame) ambientTime() float64 {
-	if g.ui.reduced {
+	if g.ui.reduced || g.ui.motionReduced {
 		return 0.37
 	}
 	return g.steps / 60
 }
 
 func (g *nightGame) battlePulse(rate, phase float64) float64 {
-	if g.ui.reduced {
+	if g.ui.reduced || g.ui.motionReduced {
 		return 0.5
 	}
 	return 0.5 + 0.5*math.Sin(g.steps*rate+phase)

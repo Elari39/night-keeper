@@ -155,19 +155,24 @@ func (g *nightGame) drawReplayOverlay(pt *ui.Painter) {
 		}
 	}
 
-	bar := boxRect{x: 258, y: 108, w: 764, h: 48}
-	drawPanel(pt, bar, 12, panelRaised, cGold, 0)
-	textLeftMid(pt, bar.x+16, bar.y+16, ui.Span{
+	bar := boxRect{x: 238, y: 651, w: 804, h: 58}
+	drawPanel(pt, bar, 6, panelRaised, cGold, 0)
+	drawInlays(pt, bar, uiLamp.Alpha(.68))
+	pt.Fill(ur(bar.x+22, bar.y+49, bar.w-44, 3), uiInkLine.Alpha(.42), 1)
+	if duration > 0 && progress > 0 {
+		pt.Fill(ur(bar.x+22, bar.y+49, (bar.w-44)*clamp01(progress/duration), 3), uiLamp, 1)
+	}
+	textLeftMid(pt, bar.x+26, bar.y+15, ui.Span{
 		Text: mode + " · " + status, Size: 14, Weight: 800, Color: cGold, Font: fontSans,
 	}, false)
-	textRightMid(pt, bar.x+bar.w-16, bar.y+16, ui.Span{
+	textRightMid(pt, bar.x+bar.w-26, bar.y+15, ui.Span{
 		Text: replayClock(progress) + " / " + replayClock(duration), Size: 13, Weight: 700, Color: uiPaperDim, Font: fontSans,
 	})
 	hint := "P / Space 播放或暂停 · R 重播 · → 单步 · Esc 退出"
 	if g.replayCapture.truncated {
 		hint += " · 已到时长上限"
 	}
-	labelMid(pt, bar.x+bar.w/2, bar.y+36, ui.Span{Text: hint, Size: 12, Weight: 500, Color: uiPaperFade, Font: fontSans})
+	labelMid(pt, bar.x+bar.w/2, bar.y+34, ui.Span{Text: hint, Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
 
 	if !g.replayPaused {
 		return

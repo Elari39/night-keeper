@@ -68,6 +68,22 @@ def process_sprite(src: Path, out_size: int = 256) -> Image.Image:
     return out_im
 
 
+def xingli_sprite(portrait: Image.Image, size: int) -> Image.Image:
+    """Keep the moon and lantern crisp at battle size, without dithering the alpha."""
+    if portrait.getchannel("A").getextrema() != (0, 255):
+        raise ValueError("Xingli needs a transparent background and an opaque silhouette")
+    grid = size // 2
+    small = portrait.convert("RGBa").resize((grid, grid), Image.Resampling.LANCZOS).convert("RGBA")
+    mask = small.getchannel("A").point(lambda v: 255 if v >= 110 else 0)
+    rgb = small.convert("RGB")
+    # Ignore transparent edge colors so they cannot take up palette entries.
+    rgb.paste((24, 16, 28), mask=mask.point(lambda a: 255 - a))
+    indexed = rgb.quantize(colors=64, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    sprite = indexed.convert("RGB")
+    sprite.putalpha(mask)
+    return sprite.resize((size, size), Image.Resampling.NEAREST)
+
+
 def make_review_sheet(images: list[tuple[str, Image.Image]], out_path: Path) -> None:
     """Contact sheet with dark + light halves to expose alpha fringes, plus 48px thumbnails."""
     cell_w, cell_h = 340, 360
@@ -123,7 +139,16 @@ def main() -> int:
                 print(f"[dry-run] would need raw source: {src.name} -> {dst_name}.png (not present yet)")
                 continue
             raise SystemExit(f"Missing raw sprite source: {src}")
-        im = process_sprite(src, size)
+        if src_name == "hero_xingli":
+            portrait = process_sprite(src, 640)
+            im = xingli_sprite(portrait, size)
+            if not args.dry_run:
+                # An explicit output override must never write to the game's assets.
+                ui_dir = out_dir if args.out_dir else ROOT / "assets" / "ui"
+                ui_dir.mkdir(parents=True, exist_ok=True)
+                portrait.save(ui_dir / "ui_xingli.png", optimize=True)
+        else:
+            im = process_sprite(src, size)
         dst = out_dir / f"{dst_name}.png"
         print(f"{dst_name}.png <- {src_name}.png ({im.size}, premultiplied LANCZOS)")
         if not args.dry_run:

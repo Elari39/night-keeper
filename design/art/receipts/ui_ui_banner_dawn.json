@@ -14,11 +14,11 @@
   "height": 1086,
   "mode": "RGB",
   "alpha_min": 255,
-  "bytes": 3305140,
-  "sha256": "c88eff6fc5ccdc1da148f8e5ab2e897c0b95f6c0a79b81d5278631ec231720b1",
-  "elapsed_seconds": 32.89,
-  "total_elapsed_seconds": 33.02,
+  "bytes": 1754864,
+  "sha256": "09d8ddae38a78762387fe84207966f40971cfc2232577dcb142f76a8a0dd0944",
+  "elapsed_seconds": 32.66,
+  "total_elapsed_seconds": 32.71,
   "attempts": [],
   "revised_prompt_present": false,
-  "timestamp_utc": "2026-12-28T13:11:03.000741+00:00"
+  "timestamp_utc": "2026-12-30T14:04:58.351621+00:00"
 }

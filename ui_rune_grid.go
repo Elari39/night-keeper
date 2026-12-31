@@ -114,14 +114,12 @@ func (g *nightGame) updateRuneGridInput(in *game.Input, focused bool, leftClick 
 
 func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 	w := g.w
-	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(3, 7, 18, 0.82), 0)
 	panel := runeGridPanelRect()
-	drawPanel(pt, panel, 22, panelRaised, cGold, 0)
-	glow(pt, panel.x+panel.w/2, panel.y+24, 300, cGold, 0.08)
+	drawOverlayFrame(pt, panel)
 
 	textLeft(pt, 166, 62, ui.Span{Text: "灯印总览 · 直选四印", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 3, Font: fontSerif}, true)
 	pages := runeGridPageCount()
-	textLeftMid(pt, 488, 83, ui.Span{Text: w.loadout.evolutionHint(), Size: 15, Weight: 700, Color: uiSpirit, Font: fontSans}, false)
+	textLeftMid(pt, 510, 83, ui.Span{Text: w.loadout.evolutionHint(), Size: 15, Weight: 700, Color: uiSpirit, Font: fontSans}, false)
 	textLeftMid(pt, 166, 124, ui.Span{
 		Text: fmt.Sprintf("点击卡片填入当前选中的第 %d 槽（已携带自动互换） · 共 %d 枚灯印分 %d 页", g.setupSlot+1, upgradeCount, pages),
 		Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
@@ -143,13 +141,17 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 		carriedIn := slices.Index(w.loadout.skills, kind)
 		t := uiTarget{kind: targetRuneGridPick, index: int16(idx)}
 		hv, _ := g.ui.hoverOf(t)
-		drawPanel(pt, r, 14, panelHollow, acc, effHoverFocus(hv, 0))
+		drawPanel(pt, r, 7, panelHollow, acc, effHoverFocus(hv, boolToFloat(carriedIn >= 0)*.6))
 		if carriedIn >= 0 {
-			pt.Stroke(ur(r.x, r.y, r.w, r.h), cGold.Alpha(0.55), 14, 1.4)
+			pt.Stroke(ur(r.x, r.y, r.w, r.h), cGold.Alpha(0.9), 7, 1.4)
+			if carriedIn == g.setupSlot {
+				drawInlays(pt, r, uiLampHot)
+			}
 		}
 
 		// Icon medallion and name.
 		fillCircle(pt, r.x+32, r.y+32, 21, acc.Alpha(0.12))
+		strokeCircle(pt, r.x+32, r.y+32, 21, 1.2, acc.Alpha(.42))
 		drawRuneGlyph(pt, r.x+32, r.y+32, 34, kind, acc)
 		textLeftMid(pt, r.x+62, r.y+22, ui.Span{Text: def.name, Size: 18, Weight: 800, Color: uiPaper, Font: fontSans}, false)
 
@@ -177,7 +179,7 @@ func (g *nightGame) drawRuneGridScreen(pt *ui.Painter) {
 		})
 	}
 
-	labelMid(pt, 640, 652, ui.Span{
+	labelMid(pt, 640, 645, ui.Span{
 		Text: "←/→（A/D）翻页 · 1–4 选目标槽 · Esc / G / Enter 或「完成」返回整备 · 四枚开局灯印互不重复",
 		Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
 	})

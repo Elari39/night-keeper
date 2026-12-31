@@ -77,16 +77,14 @@ func (g *nightGame) settingRowLabelValue(row int) (string, string) {
 }
 
 func (g *nightGame) drawSettingsScreen(pt *ui.Painter) {
-	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(3, 7, 18, 0.84), 0)
 	panel := settingsPanelRect()
-	drawPanel(pt, panel, 22, panelRaised, cGold, 0)
-	glow(pt, panel.x+panel.w/2, panel.y+20, 320, cGold, 0.08)
+	drawOverlayFrame(pt, panel)
 
 	textLeft(pt, 210, 54, ui.Span{Text: "设  置", Size: 34, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif}, true)
 	textLeft(pt, 332, 70, ui.Span{
 		Text: "音量 / 光敏与动态 / 显示 / 键位 · 修改即时生效并自动保存", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	}, false)
-	seg(pt, 210, 126, 1070, 126, 1, ui.RGBA(255, 215, 132, 0.16))
+	drawHairline(pt, 210, 122, 860, uiBrass.Alpha(.65))
 
 	closeH, closeP := g.ui.hoverOf(uiTarget{kind: targetSettingsClose})
 	drawSecondaryButton(pt, settingsCloseRect(), "返回", "Esc", closeH, closeP, 0, cGold)
@@ -108,18 +106,7 @@ func (g *nightGame) drawSettingsScreen(pt *ui.Painter) {
 		isToggle := row >= 4
 		if isToggle {
 			on := val == "开"
-			bx := minusR.x - 8
-			pill := boxRect{x: bx, y: r.y + 9, w: 76, h: 32}
-			bg := panelHollow
-			acc := uiInkLine
-			if on {
-				bg = panelRaised
-				acc = uiSpirit
-			}
-			drawPanel(pt, pill, 16, bg, acc, hv*0.6)
-			labelMid(pt, pill.x+pill.w/2, pill.y+pill.h/2, ui.Span{
-				Text: val, Size: 14, Weight: 800, Color: acc, Font: fontSans,
-			})
+			drawSwitchRowRight(pt, r, on, "开", "关")
 			continue
 		}
 
@@ -140,9 +127,9 @@ func (g *nightGame) drawSettingsScreen(pt *ui.Painter) {
 		}
 	}
 
-	seg(pt, 210, 446, 1070, 446, 1, ui.RGBA(186, 198, 224, 0.14))
+	drawHairline(pt, 210, 444, 860, uiBrass.Alpha(.64))
 	textLeft(pt, 210, 458, ui.Span{
-		Text: "自定义主键（点击键帽后按新键；冲突自动互换；方向键/鼠标左键右键/Esc/P 副键始终可用）",
+		Text: "自定义键位  ·  点击键帽后按新键，冲突时自动互换。方向键、鼠标左右键和 Esc / P 始终可用。",
 		Size: 13, Weight: 600, Color: cGoldSoft, Font: fontSans,
 	}, false)
 
@@ -175,7 +162,7 @@ func (g *nightGame) drawSettingsScreen(pt *ui.Painter) {
 	drawSecondaryButton(pt, settingsResetRect(), "恢复默认", "", resetH, resetP, 0, cGold)
 
 	// Right of reset button: capture prompt or transient feedback.
-	msg := "Esc / O 返回设置前页面；点击任意滑条 −/+ 或开关胶囊调整"
+	msg := "Esc / O 返回  ·  点击 − / + 或开关调整"
 	msgColor := uiPaperDim
 	if g.bindCapture >= 0 && g.bindCapture < bindActionCount {
 		msg = fmt.Sprintf("请按下「%s」的新按键…（按 Esc 取消改键）", bindActionNames[g.bindCapture])

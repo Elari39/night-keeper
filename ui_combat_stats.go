@@ -49,13 +49,11 @@ func combatStatValue(name, value string, accent ui.Color) [3]string {
 func (g *nightGame) drawCombatStatsScreen(pt *ui.Painter) {
 	w := g.w
 	s := w.stats()
-	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(2, 5, 14, 0.82), 0)
 	panel := combatStatsPanelRect()
-	drawPanel(pt, panel, 24, panelRaised, cGold, 0)
-	glow(pt, 640, 74, 360, cGold, 0.08)
-	textLeft(pt, panel.x+34, panel.y+28, ui.Span{Text: "战斗属性", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 2, Font: fontSerif}, true)
-	textLeftMid(pt, panel.x+34, panel.y+72, ui.Span{
-		Text: "实时读取当前英雄、灯器、灯印、共鸣与奇遇效果 · 数值在下一次攻击或闪步前生效",
+	drawOverlayFrame(pt, panel)
+	textLeftMid(pt, panel.x+34, panel.y+39, ui.Span{Text: "战斗属性", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 2, Font: fontSerif}, true)
+	textLeftMid(pt, panel.x+34, panel.y+79, ui.Span{
+		Text: "包含守夜人、灯器、灯印、共鸣与奇遇效果  ·  下次攻击或闪步时生效",
 		Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	}, false)
 	ch, cp := g.ui.hoverOf(uiTarget{kind: targetCombatStatsClose})
@@ -85,7 +83,7 @@ func (g *nightGame) drawCombatStatsScreen(pt *ui.Painter) {
 			drawPanel(pt, r, 10, panelHollow, uiGoldSoft, 0)
 			textLeftMid(pt, r.x+14, r.y+16, ui.Span{Text: row[0], Size: 14, Weight: 700, Color: uiPaper, Font: fontSans}, false)
 			textRightMid(pt, r.x+r.w-14, r.y+16, ui.Span{Text: row[1], Size: 16, Weight: 800, Color: cGoldSoft, Font: fontSans})
-			textLeftMid(pt, r.x+14, r.y+36, ui.Span{Text: row[2], Size: 11, Weight: 500, Color: uiPaperFade, Font: fontSans}, false)
+			textLeftMid(pt, r.x+14, r.y+36, ui.Span{Text: row[2], Size: 12, Weight: 500, Color: uiPaperFade, Font: fontSans}, false)
 		}
 	}
 
@@ -101,5 +99,5 @@ func (g *nightGame) drawCombatStatsScreen(pt *ui.Painter) {
 	if w.evolved() {
 		textRightMid(pt, bottom.x+bottom.w-16, bottom.y+20, ui.Span{Text: "武器已进化", Size: 13, Weight: 700, Color: uiLamp, Font: fontSans})
 	}
-	labelMid(pt, 640, 650, ui.Span{Text: "暂停期间打开 · Esc / I 返回战场", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
+	labelMid(pt, 640, 646, ui.Span{Text: "Esc / I 返回暂停菜单", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans})
 }

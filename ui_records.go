@@ -21,9 +21,7 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 	if g.prof != nil {
 		st = g.prof.statsSnapshot()
 	}
-	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(4, 8, 21, 0.86), 0)
-	glow(pt, 640, 24, 420, uiLamp, 0.10)
-	drawPanel(pt, recordsPanelRect(), 18, panelRaised, cGold, 0)
+	drawOverlayFrame(pt, recordsPanelRect())
 
 	subtitle := "守夜人的战绩、印记、专精与图鉴 · 自动随每次守夜记录"
 	subColor := uiPaperDim
@@ -32,7 +30,7 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 		subColor = uiDanger
 	}
 	textLeft(pt, 186, 56, ui.Span{Text: "灯录", Size: 36, Weight: 800, Color: uiPaper, Font: fontSerif, LetterSpacing: 6}, true)
-	textLeftMid(pt, 300, 88, ui.Span{Text: subtitle, Size: 14, Weight: 500, Color: subColor, Font: fontSans}, false)
+	textLeftMid(pt, 300, 80, ui.Span{Text: fitText(pt, subtitle, 14, 500, 492), Size: 14, Weight: 500, Color: subColor, Font: fontSans}, false)
 	unlocked := g.litCountView(st)
 	textRightMid(pt, 922, 78, ui.Span{Text: fmt.Sprintf("印记 %d / %d", unlocked, len(achievementDefs)), Size: 15, Weight: 700, Color: cGold, Font: fontSans})
 	closeHover, closePressed := g.ui.hoverOf(uiTarget{kind: targetRecordsClose})
@@ -47,7 +45,8 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 		active := g.recordsTab == i
 		if active {
 			drawPanel(pt, r, 9, panelRaised, cGold, 0.8)
-			pt.Fill(ur(r.x+10, r.y+r.h-4, r.w-20, 3), cGold.Alpha(0.9), 1.5)
+			drawStar(pt, r.x+19, r.y+r.h/2, 8, uiLamp)
+			drawStar(pt, r.x+r.w-19, r.y+r.h/2, 8, uiLamp)
 		} else {
 			drawPanel(pt, r, 9, panelHollow, uiPaperFade, effHoverFocus(hv, 0))
 		}
@@ -91,9 +90,9 @@ func (g *nightGame) drawRecordsScreen(pt *ui.Painter) {
 
 func (g *nightGame) drawRecordsPageButton(pt *ui.Painter, r boxRect, glyph string, target uiTarget) {
 	hv, _ := g.ui.hoverOf(target)
-	drawPanel(pt, r, 8, panelHollow, cGold, hv)
+	drawPanel(pt, r, 5, panelGlass, cGold, hv)
 	labelMid(pt, r.x+r.w/2, r.y+r.h/2+1, ui.Span{
-		Text: glyph, Size: 18, Weight: 700, Color: cGold, Font: fontSans,
+		Text: glyph, Size: 21, Weight: 700, Color: cGold, Font: fontSans,
 	})
 }
 

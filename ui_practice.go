@@ -166,15 +166,10 @@ func practiceAccent(kind enemyKind) ui.Color {
 }
 
 func (g *nightGame) drawPracticeScreen(pt *ui.Painter) {
-	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(3, 7, 18, 0.88), 0)
 	panel := practicePanelRect()
-	drawPanel(pt, panel, 24, panelRaised, cGold, 0)
-	glow(pt, 640, 70, 340, cGold, 0.08)
-	textLeft(pt, 166, 64, ui.Span{Text: "训练场 · Boss 连战 · 无尽守夜", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 2, Font: fontSerif}, true)
-	textLeftMid(pt, 166, 104, ui.Span{
-		Text: "使用当前整备进入无奖励练习 · 训练靶自动刷新 · 连战挑战两位首领 · 无尽模式逐波增强并定期提供灯印强化",
-		Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans,
-	}, false)
+	drawOverlayFrame(pt, panel)
+	textLeftMid(pt, 166, 82, ui.Span{Text: "试炼场", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif}, true)
+	textLeftMid(pt, 166, 118, ui.Span{Text: "沿用当前配装  ·  练习不消耗资源，也不计入主线成绩和奖励", Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
 	ch, cp := g.ui.hoverOf(uiTarget{kind: targetPracticeClose})
 	drawSecondaryButton(pt, practiceCloseRect(), "返回", "Esc", ch, cp, 0, cGold)
 
@@ -184,7 +179,7 @@ func (g *nightGame) drawPracticeScreen(pt *ui.Painter) {
 		r := practiceModeRect(i)
 		t := uiTarget{kind: targetPracticeMode, index: int16(i)}
 		hv, _ := g.ui.hoverOf(t)
-		selected := (i == 0 && g.practiceMode == arcadeTraining) || (i == 1 && g.practiceMode == arcadeBossRush)
+		selected := g.practiceMode == [3]arcadeMode{arcadeTraining, arcadeBossRush, arcadeEndless}[i]
 		acc := cGold
 		if i == 1 {
 			acc = ui.RGB(225, 130, 236)
@@ -196,12 +191,16 @@ func (g *nightGame) drawPracticeScreen(pt *ui.Painter) {
 			tone = panelRaised
 		}
 		drawPanel(pt, r, 12, tone, acc, effHoverFocus(hv, boolToFloat(selected)))
-		labelMid(pt, r.x+r.w/2, r.y+22, ui.Span{Text: modeNames[i], Size: 18, Weight: 800, Color: uiPaper, Font: fontSans})
-		labelMid(pt, r.x+r.w/2, r.y+43, ui.Span{Text: modeSubs[i], Size: 12, Weight: 500, Color: acc, Font: fontSans})
+		if selected {
+			drawStar(pt, r.x+20, r.y+r.h/2, 10, cGold)
+			drawStar(pt, r.x+r.w-20, r.y+r.h/2, 10, cGold)
+		}
+		labelMid(pt, r.x+r.w/2, r.y+20, ui.Span{Text: modeNames[i], Size: 18, Weight: 800, Color: uiPaper, Font: fontSans})
+		labelMid(pt, r.x+r.w/2, r.y+45, ui.Span{Text: modeSubs[i], Size: 14, Weight: 500, Color: acc, Font: fontSans})
 	}
 
 	if g.practiceMode == arcadeTraining {
-		labelMid(pt, 640, 220, ui.Span{Text: "选择训练目标", Size: 16, Weight: 700, Color: cGold, Font: fontSans})
+		drawChapterMark(pt, 640, 226, "选择训练目标", 16, cGold)
 		for i, kind := range practiceEnemyKinds {
 			r := practiceEnemyRect(i)
 			t := uiTarget{kind: targetPracticeEnemy, index: int16(i)}
@@ -209,32 +208,43 @@ func (g *nightGame) drawPracticeScreen(pt *ui.Painter) {
 			selected := kind == g.practiceEnemy
 			acc := practiceAccent(kind)
 			drawPanel(pt, r, 12, panelHollow, acc, effHoverFocus(hv, boolToFloat(selected)))
-			fillCircle(pt, r.x+34, r.y+50, 21, acc.Alpha(0.12))
-			strokeCircle(pt, r.x+34, r.y+50, 21, 1.4, acc.Alpha(0.60))
-			glyph := "妖"
-			if enemySpecFor(kind).isBoss {
-				glyph = "主"
+			bm := g.enemyBitmap(&enemy{kind: kind})
+			drawLancet(pt, r.x+44, r.y+12, 31, r.y+85, acc.Alpha(.63), 1)
+			drawBitmapAlpha(pt, bm, boxRect{r.x + 12, r.y + 24, 64, 64}, 1)
+			if selected {
+				drawStar(pt, r.x+r.w-16, r.y+14, 8, uiLamp)
 			}
-			labelMid(pt, r.x+34, r.y+50, ui.Span{Text: glyph, Size: 18, Weight: 800, Color: acc, Font: fontSerif})
-			textLeftMid(pt, r.x+68, r.y+35, ui.Span{Text: enemySpecFor(kind).name, Size: 17, Weight: 800, Color: uiPaper, Font: fontSans}, false)
+			textLeftMid(pt, r.x+84, r.y+35, ui.Span{Text: enemySpecFor(kind).name, Size: 17, Weight: 800, Color: uiPaper, Font: fontSans}, false)
 			sub := "普通目标"
 			if enemySpecFor(kind).isBoss {
 				sub = fmt.Sprintf("首领 · %d HP", enemySpecFor(kind).hp)
 			} else {
 				sub = fmt.Sprintf("敌人 · %d HP", enemySpecFor(kind).hp)
 			}
-			textLeftMid(pt, r.x+68, r.y+64, ui.Span{Text: sub, Size: 12, Weight: 500, Color: acc, Font: fontSans}, false)
+			textLeftMid(pt, r.x+84, r.y+64, ui.Span{Text: sub, Size: 14, Weight: 500, Color: acc, Font: fontSans}, false)
 		}
 	} else if g.practiceMode == arcadeBossRush {
-		labelMid(pt, 640, 280, ui.Span{Text: "首领会在每轮结束后自动回复灯命，保留当前灯印和绝技节奏", Size: 17, Weight: 600, Color: uiPaper, Font: fontSans})
-		labelMid(pt, 640, 326, ui.Span{Text: "第一轮 · 吞光魇", Size: 22, Weight: 800, Color: ui.RGB(225, 130, 236), Font: fontSerif})
-		labelMid(pt, 640, 370, ui.Span{Text: "↓", Size: 28, Weight: 800, Color: cGold, Font: fontSans})
-		labelMid(pt, 640, 414, ui.Span{Text: "第二轮 · 玄冥灯主", Size: 22, Weight: 800, Color: cGold, Font: fontSerif})
-		labelMid(pt, 640, 466, ui.Span{Text: "不计入普通最佳时间、每日首胜或局外奖励", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		drawChapterMark(pt, 640, 235, "双首连战", 16, cGold)
+		for i, kind := range bossRushKinds {
+			x := 451 + 378*float64(i)
+			drawLancet(pt, x, 282, 83, 424, uiBrass, 1.3)
+			drawBitmapAlpha(pt, g.enemyBitmap(&enemy{kind: kind}), boxRect{x - 72, 294, 144, 144}, 1)
+			labelMid(pt, x, 456, ui.Span{Text: "第" + ordinal(i+1) + "轮  ·  " + enemySpecFor(kind).name, Size: 21, Weight: 800, Color: uiPaper, Font: fontSerif})
+		}
+		drawKnot(pt, 640, 372, 32, uiLamp)
+		labelMid(pt, 640, 514, ui.Span{Text: "连续击败两位首领，轮次之间自动回复灯命", Size: 16, Weight: 600, Color: uiPaperDim, Font: fontSans})
 	} else {
-		labelMid(pt, 640, 280, ui.Span{Text: "在永夜灯冢连续守住越来越密的妖潮，第五波起每五波交替出现首领", Size: 17, Weight: 600, Color: uiPaper, Font: fontSans})
-		labelMid(pt, 640, 332, ui.Span{Text: "每三波可选择一次灯印强化，波次之间回复少量灯命", Size: 20, Weight: 800, Color: uiSpirit, Font: fontSerif})
-		labelMid(pt, 640, 388, ui.Span{Text: "敌人生命与伤害随波次上升 · 不计入普通最佳时间、每日首胜或局外奖励", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		drawChapterMark(pt, 640, 235, stageDefs[len(stageDefs)-1].name, 16, cGold)
+		for i, info := range [3][2]string{
+			{"每波结束", "回复 8% 灯命"}, {"每三波", "选择一次灯印强化"}, {"每五波", "两位首领交替出现"},
+		} {
+			x := 320 + 320*float64(i)
+			drawLancet(pt, x, 288, 86, 428, uiBrass, 1.2)
+			drawRuneGlyph(pt, x, 356, 55, []upgradeKind{upEnergy, upQte, upEdge}[i], uiLamp)
+			labelMid(pt, x, 415, ui.Span{Text: info[0], Size: 20, Weight: 800, Color: uiPaper, Font: fontSerif})
+			labelMid(pt, x, 458, ui.Span{Text: info[1], Size: 16, Weight: 600, Color: uiLamp, Font: fontSans})
+		}
+		labelMid(pt, 640, 514, ui.Span{Text: "妖潮越来越密，敌人的生命与伤害也会随波次上升", Size: 16, Weight: 600, Color: uiPaperDim, Font: fontSans})
 	}
 
 	start := practiceStartRect()

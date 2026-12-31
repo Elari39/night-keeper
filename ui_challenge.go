@@ -360,14 +360,12 @@ func (g *nightGame) drawChallengeScreen(pt *ui.Painter) {
 	prog := g.ascensionProgress()
 	unlocked := clampAscension(prog.unlocked)
 
-	pt.Fill(ur(0, 0, canvasW, canvasH), ui.RGBA(3, 7, 18, 0.84), 0)
 	panel := challengePanelRect()
-	drawPanel(pt, panel, 22, panelRaised, cGold, 0)
-	glow(pt, 640, 56, 340, cGold, 0.09)
+	drawOverlayFrame(pt, panel)
 
 	textLeft(pt, 166, 56, ui.Span{Text: "进阶难度 · 种子挑战", Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 2, Font: fontSerif}, true)
 	textLeftMid(pt, 166, 116, ui.Span{
-		Text: "普通/进阶与种子挑战互斥 · 种子挑战固定 A0 基础 + 1 正 1 负词缀，只记场次胜场，不刷新最佳通关时间",
+		Text: "种子挑战固定为 A0 难度，附带一正一负两条词缀  ·  记录场次和胜场，最佳时间保持不变",
 		Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans,
 	}, false)
 	ch, cp := g.ui.hoverOf(uiTarget{kind: targetChallengeClose})
@@ -404,7 +402,7 @@ func (g *nightGame) drawChallengeScreen(pt *ui.Painter) {
 		}
 		textLeftMid(pt, r.x+54, r.y+18, ui.Span{Text: title, Size: 14, Weight: 700, Color: nameCol, Font: fontSans}, false)
 		summary := ascensionSummaryText(a)
-		textLeftMid(pt, r.x+54, r.y+38, ui.Span{Text: fitText(pt, summary, 11, 500, 330), Size: 11, Weight: 500, Color: subCol, Font: fontSans}, false)
+		textLeftMid(pt, r.x+54, r.y+38, ui.Span{Text: fitText(pt, summary, 12, 500, 330), Size: 12, Weight: 500, Color: subCol, Font: fontSans}, false)
 
 		// Right side: lock badge or best time + wins.
 		if locked {
@@ -438,7 +436,7 @@ func (g *nightGame) drawChallengeScreen(pt *ui.Painter) {
 	sel0 := g.setupMode == runModeNormal
 	drawPanel(pt, r0, 12, panelGlass, cGold, selectionFocus(sel0))
 	if sel0 {
-		pt.Stroke(ur(r0.x, r0.y, r0.w, r0.h), cGold.Alpha(0.9), 12, 1.6)
+		pt.Stroke(ur(r0.x, r0.y, r0.w, r0.h), cGold.Alpha(0.9), 7, 1.6)
 	}
 	textLeftMid(pt, r0.x+18, r0.y+22, ui.Span{
 		Text: challengeModeLabel(runModeNormal, g.selectedAscension, ""), Size: 16, Weight: 800, Color: cGold, Font: fontSans,
@@ -460,7 +458,7 @@ func (g *nightGame) drawChallengeScreen(pt *ui.Painter) {
 	sel1 := g.setupMode == runModeDaily
 	drawPanel(pt, r1, 12, panelGlass, uiSpirit, selectionFocus(sel1))
 	if sel1 {
-		pt.Stroke(ur(r1.x, r1.y, r1.w, r1.h), uiSpirit.Alpha(0.9), 12, 1.6)
+		pt.Stroke(ur(r1.x, r1.y, r1.w, r1.h), uiSpirit.Alpha(0.9), 7, 1.6)
 	}
 	textLeftMid(pt, r1.x+18, r1.y+20, ui.Span{Text: "每日种子挑战", Size: 16, Weight: 800, Color: uiSpirit, Font: fontSans}, false)
 	dailyClaimed := prog.dailyDate == dateStr && dateStr != ""
@@ -479,7 +477,7 @@ func (g *nightGame) drawChallengeScreen(pt *ui.Painter) {
 	sel2 := g.setupMode == runModeCustom
 	drawPanel(pt, r2, 12, panelGlass, uiLamp, selectionFocus(sel2))
 	if sel2 {
-		pt.Stroke(ur(r2.x, r2.y, r2.w, r2.h), uiLamp.Alpha(0.9), 12, 1.6)
+		pt.Stroke(ur(r2.x, r2.y, r2.w, r2.h), uiLamp.Alpha(0.9), 7, 1.6)
 	}
 	custCode := normalizeSeedInput(g.customSeedInput)
 	if custCode == "" {

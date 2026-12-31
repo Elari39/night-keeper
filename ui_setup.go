@@ -37,26 +37,28 @@ func slotShort(kind upgradeKind) string {
 // shell and contents in one shared slideY so they never drift apart.
 func (g *nightGame) drawSetupScreen(pt *ui.Painter) {
 	full := ur(0, 0, canvasW, canvasH)
-	pt.ImageRegion(g.art.bgForStage(0), ui.Rect{}, full, ui.ImageOptions{})
-	pt.FillGradient(full, ui.LinearGradient{Angle: 180, From: ui.RGBA(4, 8, 20, 0.85), To: ui.RGBA(3, 6, 17, 0.93)}, 0)
+	pt.ImageRegion(g.art.uiTitleBg, ui.Rect{}, full, ui.ImageOptions{})
+	pt.FillGradient(full, ui.LinearGradient{Angle: 180, From: uiInkDeep.Alpha(.66), To: uiInkDeep.Alpha(.92)}, 0)
 	g.drawMotes(pt)
 	t := g.ambientTime()
 
 	// Header: title on the left, clickable F switch and primary CTA on right.
-	textLeft(pt, 40, 16, ui.Span{Text: "战 前 整 备", Size: 14, Weight: 700, Color: cGold, LetterSpacing: 3, Font: fontSans}, false)
-	textLeft(pt, 38, 34, ui.Span{Text: "整 备", Size: 38, Weight: 800, Color: cCream, LetterSpacing: 5, Font: fontSerif}, true)
-	textLeft(pt, 190, 50, ui.Span{Text: "择定守夜人、灯器与四枚开局灯印，再入长夜", Size: 16, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
+	headerY := g.setupHeader(setupCTARect())
+	mid := headerY.y + headerY.h/2
+	drawStar(pt, 50, mid, 16, uiLamp)
+	textLeftMid(pt, 76, mid, ui.Span{Text: "整备", Size: 34, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif}, true)
+	textLeftMid(pt, 190, mid, ui.Span{Text: "择定守夜人、灯器与四枚开局灯印，再入长夜", Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
 
 	rTarget := uiTarget{kind: targetSetupReduced}
 	rHover, rPressed := g.ui.hoverOf(rTarget)
-	drawTogglePill(pt, setupReducedRect(), "低特效", g.ui.reduced, rHover, rPressed, 0)
+	drawTogglePill(pt, g.setupHeader(setupReducedRect()), "低特效", g.ui.reduced, rHover, rPressed, 0)
 	tBtn := uiTarget{kind: targetTalentsOpen}
 	tbv, tbp := g.ui.hoverOf(tBtn)
-	drawSecondaryButton(pt, setupTalentsBtnRect(), "天赋·预设", "B", tbv, tbp, 0, cGold)
+	drawSecondaryButton(pt, g.setupHeader(setupTalentsBtnRect()), "天赋·预设", "B", tbv, tbp, 0, cGold)
 
 	ctaTarget := uiTarget{kind: targetSetupCTA}
 	ctaHover, ctaPressed := g.ui.hoverOf(ctaTarget)
-	drawPrimaryButton(pt, setupCTARect(), "提灯出发", "Enter", ctaHover, ctaPressed, 0, !g.w.setupValid(), g.art.uiCrest, t, g.ui.reduced)
+	drawPrimaryButton(pt, g.setupHeader(setupCTARect()), "提灯出发", "Enter", ctaHover, ctaPressed, 0, !g.w.setupValid(), g.art.uiCrest, t, g.ui.reduced)
 
 	// Three fixed columns.
 	left := boxRect{x: 28, y: 96, w: 372, h: 552}
@@ -90,28 +92,34 @@ func (g *nightGame) drawSetupHeroColumn(pt *ui.Painter, panel boxRect, t float64
 
 	hero := w.loadout.hero
 	ha := heroAccent(hero)
-	cx, cy := 214.0, 218.0
-	glow(pt, cx, cy, 146, ha, 0.18)
-	strokeCircle(pt, cx, cy, 104, 1.2, ha.Alpha(0.25))
-	strokeCircle(pt, cx, cy, 115, 1, cGold.Alpha(0.11))
-	for i := range 3 {
-		a := t*0.16 + float64(i)*2.05
-		strokeArc(pt, cx, cy, 104, a, a+0.52, 2.2, ha.Alpha(0.50))
+	// The portrait, including its crown and the full bob range, stays between
+	// the header rule and name. Keep all four heroes on the same baseline.
+	cx, cy := panel.x+panel.w/2, 235.0
+	glow(pt, cx, cy, 88, ha, .16)
+	drawLancet(pt, cx, 143, 95, 302, uiLamp.Alpha(.52), 1.1)
+	drawLancet(pt, cx, 150, 87, 296, uiBrass.Alpha(.36), 1)
+	drawStar(pt, cx, 143, 7, uiLamp)
+	for _, side := range []float64{-1, 1} {
+		drawStar(pt, cx+side*105, 256, 8, uiLamp.Alpha(.72))
+		drawDiamond(pt, cx+side*105, 273, 3, ha.Alpha(.76))
 	}
-	pt.Fill(ur(150, 307, 128, 18), ui.RGBA(1, 4, 12, 0.45), 9)
+	pt.Fill(ur(cx-69, cy+78, 138, 12), uiInkDeep.Alpha(.72), 6)
 	bob := math.Sin(t*1.6) * 3
-	pt.ImageRegion(g.art.heroes[hero], ui.Rect{}, ur(cx-105, cy-105+bob, 210, 210), ui.ImageOptions{})
-
-	labelShadow(pt, float32(cx), 322, ui.Span{Text: heroDefs[hero].name, Size: 34, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif})
-	label(pt, float32(cx), 374, ui.Span{Text: heroDefs[hero].title + " · " + heroDefs[hero].trait, Size: 15, Weight: 700, Color: ha, Font: fontSans})
-	lines := wrapCJK(pt, heroDefs[hero].desc, 15, 500, 326)
-	for i, line := range lines {
+	portrait := g.art.heroes[hero]
+	if hero == heroXingli {
+		portrait = g.art.uiXingli
+	}
+	pt.ImageRegion(portrait, ui.Rect{}, ur(cx-94, cy-94+bob, 188, 188), ui.ImageOptions{})
+	def := heroDefs[hero]
+	labelMid(pt, cx, 343, ui.Span{Text: def.name, Size: 30, Weight: 800, Color: uiPaper, LetterSpacing: 4, Font: fontSerif})
+	labelMid(pt, cx, 373, ui.Span{Text: def.title + "  ·  " + def.trait, Size: 15, Weight: 700, Color: ha, Font: fontSans})
+	for i, line := range wrapCJK(pt, def.desc, 15, 500, 326) {
 		if i >= 2 {
 			break
 		}
-		label(pt, float32(cx), float32(404+i*22), ui.Span{Text: line, Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
+		labelMid(pt, cx, 402+float64(i)*22, ui.Span{Text: line, Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
 	}
-	drawKeycapRow(pt, cx, 466, 320, [][2]string{{"A / D", "切换守夜人"}}, 13, ha)
+	drawKeycapRow(pt, cx, 450, 320, [][2]string{{"A / D", "切换守夜人"}}, 13, uiLamp)
 
 	tabs := heroTabRects()
 	for i, r := range tabs {
@@ -130,7 +138,7 @@ func (g *nightGame) drawSetupHeroColumn(pt *ui.Painter, panel boxRect, t float64
 			drawPanel(pt, br, 11, tone, col, effHoverFocus(hover, 0))
 			rr := ur(br.x, br.y, br.w, br.h)
 			if sel {
-				pt.Stroke(rr, cGold.Alpha(0.88), 11, 1.8)
+				pt.Stroke(rr, cGold.Alpha(0.88), 7, 1.8)
 				pt.Stroke(ur(br.x+3, br.y+3, br.w-6, br.h-6), col.Alpha(0.36), 8, 1)
 				pt.Fill(ur(br.x+12, br.y+br.h-3, br.w-24, 2.5), col.Alpha(0.88), 1.2)
 				glow(pt, br.x+br.w/2, br.y+33, 36, col, 0.16)
@@ -193,10 +201,10 @@ func (g *nightGame) drawSetupWeaponColumn(pt *ui.Painter, panel boxRect, t float
 			tone = panelRaised
 		}
 		slideY(pt, dy, func() {
-			drawPanel(pt, card, 12, tone, col, effHoverFocus(hover, 0))
+			drawPanel(pt, card, 7, tone, col, effHoverFocus(hover, 0))
 			rr := ur(card.x, card.y, card.w, card.h)
 			if sel {
-				pt.Stroke(rr, cGold.Alpha(0.90), 12, 1.8)
+				pt.Stroke(rr, cGold.Alpha(0.90), 7, 1.8)
 				pt.Fill(ur(card.x+16, card.y+card.h-3, card.w-32, 2.5), col.Alpha(0.90), 1.2)
 			} else if hover > 0 {
 				pt.Stroke(rr, col.Alpha(float32(0.30+0.38*hover)), 12, 1.3)
@@ -204,6 +212,7 @@ func (g *nightGame) drawSetupWeaponColumn(pt *ui.Painter, panel boxRect, t float
 			cx, cy := card.x+card.w/2, card.y+34
 			if sel {
 				glow(pt, cx, cy, 40, col, 0.18)
+				drawStar(pt, card.x+card.w-14, card.y+14, 7, cGold)
 			}
 			fillCircle(pt, cx, cy, 21, col.Alpha(0.10))
 			strokeCircle(pt, cx, cy, 21, 1.3, col.Alpha(0.52))
@@ -415,11 +424,11 @@ func drawSetupArrowButton(pt *ui.Painter, r ui.Rect, dir int, accent ui.Color, h
 	dy := buttonOffsetY(hover, pressed, false)
 	slideY(pt, dy, func() {
 		rr := ur(x, y, w, h)
-		pt.Fill(rr, mixColor(ui.RGBA(14, 23, 44, 0.92), ui.RGBA(25, 40, 70, 0.96), hover), 10)
+		pt.Fill(rr, mixColor(uiInkRaised, uiWine, .43*hover), 7)
 		if hover > 0 {
-			pt.FillGradient(rr, ui.LinearGradient{Angle: 90, From: accent.Alpha(float32(0.18 * hover)), To: accent.Alpha(0)}, 10)
+			pt.FillGradient(rr, ui.LinearGradient{Angle: 90, From: accent.Alpha(float32(0.18 * hover)), To: accent.Alpha(0)}, 7)
 		}
-		pt.Stroke(rr, accent.Alpha(float32(0.28+0.54*hover)), 10, float32(1.2+0.5*hover))
+		pt.Stroke(rr, accent.Alpha(float32(0.28+0.54*hover)), 7, float32(1.2+0.5*hover))
 		cx, cy := x+w/2, y+h/2
 		dx := float64(dir) * 2.5
 		pts := [][2]float32{
@@ -451,6 +460,6 @@ func (g *nightGame) drawSetupChallengeButton(pt *ui.Painter) {
 		textLeftMid(pt, r.x+12, r.y+r.h/2, ui.Span{
 			Text: fitText(pt, g.setupChallengeSummary(), 13, 700, r.w-66), Size: 13, Weight: 700, Color: acc, Font: fontSans,
 		}, false)
-		drawTagChip(pt, r.x+r.w-44, r.y+5, 34, 20, "V", 11, acc)
+		drawTagChip(pt, r.x+r.w-46, r.y+(r.h-22)/2, 34, 22, "V", 13, acc)
 	})
 }

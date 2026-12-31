@@ -21,174 +21,91 @@ func versionDisplayText() string {
 	return "v" + v
 }
 
-// drawTitleScreen is the opening spread: a generated ink-and-lantern backdrop,
-// left-aligned serif title block with lantern crest and vermilion seal, warm
-// primary button, clickable reduced-flashing toggle, and a single portrait.
+// The backdrop is kept continuous behind both columns. The moon sits between
+// the title and the portrait, with a short, independent row of mode buttons.
 func (g *nightGame) drawTitleScreen(pt *ui.Painter) {
 	full := ur(0, 0, canvasW, canvasH)
 	pt.ImageRegion(g.art.uiTitleBg, ui.Rect{}, full, ui.ImageOptions{})
-	// Keep the left typography area dark and calm while letting the moonlit
-	// bridge, pagoda and river lanterns shine on the right.
-	pt.FillGradient(full, ui.LinearGradient{
-		Angle: 90, From: ui.RGBA(4, 8, 21, 0.80), To: ui.RGBA(4, 8, 21, 0.12),
-	}, 0)
-	pt.FillGradient(full, ui.LinearGradient{
-		Angle: 180, From: ui.RGBA(4, 8, 21, 0.30), To: ui.RGBA(4, 8, 21, 0.55),
-	}, 0)
+	pt.FillGradient(ur(0, 0, 862, canvasH), ui.LinearGradient{Angle: 90, From: uiInkDeep.Alpha(.90), To: uiInkDeep.Alpha(0)}, 0)
+	pt.FillGradient(ur(0, 440, canvasW, 280), ui.LinearGradient{Angle: 180, From: uiInkDeep.Alpha(0), To: uiInkDeep.Alpha(.97)}, 0)
+	pt.FillGradient(ur(0, 0, canvasW, 115), ui.LinearGradient{Angle: 180, From: uiInkDeep.Alpha(.72), To: uiInkDeep.Alpha(0)}, 0)
 	g.drawMotes(pt)
-
 	t := g.ambientTime()
-	portraitX, portraitY := 1012.0, 334.0
-	// Soft ink backing separates the keeper's silhouette from distant roofs.
-	glow(pt, portraitX, portraitY, 218, uiInkDeep, 0.46)
-	glow(pt, portraitX, portraitY+10, 330, uiLamp, 0.13)
-	glow(pt, portraitX+80, portraitY-50, 180, uiSpirit, 0.06)
-	strokeCircle(pt, portraitX, portraitY, 216, 1.2, cGold.Alpha(0.20))
-	strokeCircle(pt, portraitX, portraitY, 234, 1, cGold.Alpha(0.09))
-	for i := range 3 {
-		a := t*0.13 + float64(i)*2.1
-		strokeArc(pt, portraitX, portraitY, 216, a, a+0.55, 2.2, cGold.Alpha(0.36))
+
+	// Brass tracery frames the original, full-resolution keeper. The sprite
+	// used on the battlefield comes from the same transparent source.
+	const cx = 1020.0
+	drawLancet(pt, cx, 110, 183, 531, uiLamp.Alpha(.42), 1)
+	drawLancet(pt, cx, 122, 172, 526, uiLampHot.Alpha(.7), 1.4)
+	drawLancet(pt, cx, 134, 160, 514, uiLamp.Alpha(.22), 1)
+	drawStar(pt, cx, 116, 16, uiLampHot)
+	for _, dir := range []float64{-1, 1} {
+		x := cx + dir*178
+		drawKnot(pt, x, 339, 16, uiLamp)
+		seg(pt, float32(x), 354, float32(x), 496, 1, uiLamp.Alpha(.48))
+		drawDiamond(pt, x, 505, 6, uiLamp)
 	}
-	// Quiet watermark glyph above and behind the portrait.
-	label(pt, float32(portraitX), 128, ui.Span{Text: "夜", Size: 320, Weight: 800, Color: ui.RGBA(255, 240, 214, 0.045), Font: fontSerif})
-
-	keeperSize := 336.0
-	bob := math.Sin(t*1.4) * 5
-	rightIn := (1 - g.ui.enter(2, 20)) * 18
-	pt.Fill(ur(portraitX-132, portraitY+164, 264, 26), ui.RGBA(2, 5, 14, 0.40), 13)
-	pt.ImageRegion(g.art.heroes[heroXingli], ui.Rect{},
-		ur(portraitX-keeperSize/2, portraitY-keeperSize/2+bob+rightIn, keeperSize, keeperSize), ui.ImageOptions{})
-	for i := range 9 {
-		a := t*(0.22+0.02*float64(i%3)) + float64(i)*1.17
-		rx := 138 + 26*math.Sin(a*0.7+float64(i))
-		ry := 166 + 20*math.Cos(a*0.5+float64(i))
-		x := portraitX + math.Cos(a)*rx
-		y := portraitY + math.Sin(a)*ry
-		p := 0.5 + 0.5*math.Sin(t*1.9+float64(i)*1.6)
-		col := cGold
-		if i%4 == 0 {
-			col = cCyan
-		}
-		glow(pt, x, y, 9+5*p, col, float32(0.14+0.22*p))
-		fillCircle(pt, x, y, 1.4+0.9*p, col.Alpha(float32(0.34+0.30*p)))
+	glow(pt, cx, 359, 216, uiInkDeep, .56)
+	glow(pt, cx+107, 370, 130, uiEmber, .13)
+	pt.Fill(ur(cx-122, 512, 244, 17), uiInkDeep.Alpha(.55), 8)
+	bob := 4 * math.Sin(t*1.25)
+	pt.ImageRegion(g.art.uiXingli, ui.Rect{}, ur(cx-203, 144+bob+(1-g.ui.enter(0, 20))*14, 406, 406), ui.ImageOptions{})
+	for i := range 11 {
+		a := float64(i) * 2.4
+		x, y := cx+153*math.Cos(a), 358+151*math.Sin(a)+math.Sin(t+a)*9
+		drawStar(pt, x, y, 3+1.7*math.Sin(t+a), uiLampHot.Alpha(.68))
 	}
+	nameplate := boxRect{x: cx - 157, y: 540, w: 314, h: 65}
+	drawPanel(pt, nameplate, 6, panelGlass, uiLamp, 0)
+	drawInlays(pt, nameplate, uiLamp.Alpha(.72))
+	hero := heroDefs[heroXingli]
+	labelMid(pt, cx, 561, ui.Span{Text: hero.name, Size: 24, Weight: 800, Color: uiPaper, LetterSpacing: 6, Font: fontSerif})
+	labelMid(pt, cx, 588, ui.Span{Text: hero.title + "  ·  " + hero.trait, Size: 14, Weight: 600, Color: uiLamp, LetterSpacing: 2, Font: fontSans})
 
-	// Nameplate card grounds the portrait and carries the meta info line that
-	// previously sat flush against the bottom canvas edge.
-	nameplate := boxRect{x: portraitX - 158, y: 512, w: 316, h: 62}
-	drawPanel(pt, nameplate, 14, panelGlass, cGold, 0)
-	labelMid(pt, portraitX, nameplate.y+21, ui.Span{
-		Text: "星 璃  ·  蓝 蝶 提 灯 人", Size: 14, Weight: 600, Color: uiPaper, Font: fontSans, LetterSpacing: 1,
+	slideY(pt, (1-g.ui.enter(0, 18))*12, func() {
+		drawBitmapAlpha(pt, g.art.uiCrest, boxRect{x: 85, y: 64, w: 38, h: 38}, 1)
+		textLeftMid(pt, 134, 83, ui.Span{Text: "NIGHT KEEPER", Size: 17, Weight: 700, LetterSpacing: 5, Color: uiLamp, Font: fontSerif}, true)
+		seg(pt, 348, 83, 555, 83, 1, uiLamp.Alpha(.45))
+		drawStar(pt, 568, 83, 8, uiLamp)
+		textLeft(pt, 82, 111, ui.Span{Text: "夜行灯守", Size: 112, Weight: 800, Color: uiPaper, LetterSpacing: 9, Font: fontSerif}, true)
+		textLeftMid(pt, 94, 285, ui.Span{Text: "提灯破夜，" + ordinal(len(stageDefs)) + "关斩魇", Size: 30, Weight: 700, Color: uiLamp, Font: fontSerif, LetterSpacing: 3}, true)
+		textLeftMid(pt, 96, 330, ui.Span{Text: "四名守夜人   ·   六件灯器   ·   二十四枚灯印", Size: 17, Weight: 500, Color: uiPaperDim, LetterSpacing: 1, Font: fontSans}, true)
 	})
-	labelMid(pt, portraitX, nameplate.y+43, ui.Span{
-		Text: "单机离线 · 失败重试保留灯印", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
-	})
-
-	// Left title block.
-	intro := g.ui.enter(0, 18)
-	slideY(pt, (1-intro)*16, func() {
-		drawBitmapAlpha(pt, g.art.uiCrest, boxRect{x: 104, y: 53, w: 38, h: 38}, 1)
-		textLeftMid(pt, 150, 72, ui.Span{
-			Text: "灯守夜话  ·  NIGHT KEEPER", Size: 15, Weight: 700, Color: cGold, LetterSpacing: 2, Font: fontSans,
-		}, false)
-
-		textLeft(pt, 96, 112, ui.Span{
-			Text: "夜行灯守", Size: 106, Weight: 800, Color: uiPaper, LetterSpacing: 8, Font: fontSerif,
-		}, true)
-		// Vermilion seal beside the display title.
-		seal := ur(560, 132, 46, 46)
-		pt.Fill(seal, uiVermilion.Alpha(0.92), 8)
-		pt.Stroke(seal, cGold.Alpha(0.58), 8, 1.3)
-		pt.Stroke(ur(564, 136, 38, 38), uiPaper.Alpha(0.32), 5, 1)
-		labelMid(pt, 583, 155, ui.Span{Text: "灯", Size: 24, Weight: 800, Color: uiPaper, Font: fontSerif})
-
-		textLeft(pt, 104, 262, ui.Span{
-			Text: "提灯破夜，五关斩魇", Size: 32, Weight: 700, Color: uiLamp, Font: fontSerif, LetterSpacing: 2,
-		}, true)
-		textLeft(pt, 106, 314, ui.Span{
-			Text: "四名守夜人 · 六件灯器 · 二十四枚灯印", Size: 18, Weight: 500, Color: uiPaperDim, Font: fontSans,
-		}, false)
-		seg(pt, 106, 358, 476, 358, 1, cGold.Alpha(0.32))
-		drawDiamond(pt, 488, 358, 3.5, cGold.Alpha(0.72))
-	})
-
-	featureIn := g.ui.enter(4, 18)
-	features := []struct {
-		title, sub string
-		col        ui.Color
-	}{
-		{"完美闪避", "穿身而过，令敌人迟滞", uiSpirit},
-		{"灯器绝技", "灯能蓄满，一键破阵", uiLamp},
-		{"关间择印", "三选一，把流派握在手里", uiJade},
+	for i, name := range []string{"完美闪避", "灯器绝技", "关间择印"} {
+		x := 109 + float64(i)*166
+		drawRuneGlyph(pt, x, 387, 30, []upgradeKind{upQte, upEnergy, upEdge}[i], uiLamp)
+		textLeftMid(pt, x+25, 387, ui.Span{Text: name, Size: 16, Weight: 600, Color: uiPaper, LetterSpacing: 1, Font: fontSans}, true)
 	}
-	slideY(pt, (1-featureIn)*10, func() {
-		for i, f := range features {
-			cy := 386.0 + float64(i)*34
-			glow(pt, 112, cy, 13, f.col, 0.32)
-			fillCircle(pt, 112, cy, 3.2, f.col)
-			textLeftMid(pt, 128, cy, ui.Span{Text: f.title, Size: 17, Weight: 700, Color: uiPaper, Font: fontSans}, false)
-			textLeftMid(pt, 218, cy, ui.Span{Text: f.sub, Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)
-		}
-	})
-
-	ctaIn := g.ui.enter(7, 16)
-	ctaTarget := uiTarget{kind: targetTitleCTA}
-	hover, pressed := g.ui.hoverOf(ctaTarget)
-	cta := titleCTARect()
-	slideY(pt, (1-ctaIn)*10, func() {
-		drawPrimaryButton(pt, cta, "进入整备", "Enter", hover, pressed, 0, false, g.art.uiCrest, t, g.ui.reduced)
-	})
-	labelMid(pt, cta.x+cta.w/2, 602, ui.Span{
-		Text: "点击内容区任意处亦可入场", Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
-	})
-
-	// Secondary action opening the local 灯录 (records and achievements) page.
-	recTarget := uiTarget{kind: targetTitleRecords}
-	recHover, recPressed := g.ui.hoverOf(recTarget)
-	recText := "灯录"
+	h, p := g.ui.hoverOf(uiTarget{kind: targetTitleCTA})
+	drawPrimaryButton(pt, titleCTARect(), "进入整备", "Enter", h, p, 0, false, g.art.uiCrest, t, g.ui.reduced)
+	rec := "灯录"
 	if g.prof != nil {
-		recText = fmt.Sprintf("灯录 %d/%d", unlockedAchievementCount(g.prof.statsSnapshot()), len(achievementDefs))
+		rec = fmt.Sprintf("灯录 %d/%d", unlockedAchievementCount(g.prof.statsSnapshot()), len(achievementDefs))
 	}
-	slideY(pt, (1-ctaIn)*10, func() {
-		drawSecondaryButton(pt, titleRecordsRect(), recText, "L", recHover, recPressed, 0, cGold)
-	})
-
-	practiceTarget := uiTarget{kind: targetTitleTraining}
-	practiceHover, practicePressed := g.ui.hoverOf(practiceTarget)
-	drawMiniButton(pt, titleTrainingRect(), "训练场 · Y", cGold, false, practiceHover, practicePressed)
-
-	rushTarget := uiTarget{kind: targetTitleBossRush}
-	rushHover, rushPressed := g.ui.hoverOf(rushTarget)
-	drawMiniButton(pt, titleBossRushRect(), "Boss 连战 · H", ui.RGB(225, 130, 236), false, rushHover, rushPressed)
-
-	endlessTarget := uiTarget{kind: targetTitleEndless}
-	endlessHover, endlessPressed := g.ui.hoverOf(endlessTarget)
-	drawMiniButton(pt, titleEndlessRect(), "无尽守夜 · Z", uiSpirit, false, endlessHover, endlessPressed)
-
-	// Clickable low-effects switch pill in the top-right corner.
-	rt := titleReducedRect()
-	rHover, rPressed := g.ui.hoverOf(uiTarget{kind: targetTitleReduced})
-	drawTogglePill(pt, rt, "低特效", g.ui.reduced, rHover, rPressed, 0)
-
-	setTarget := uiTarget{kind: targetSettingsOpen}
-	sHover, sPressed := g.ui.hoverOf(setTarget)
-	drawSecondaryButton(pt, titleSettingsRect(), "设置", "O", sHover, sPressed, 0, cGold)
-
-	// Build version small print in the bottom-right open band (no click target, no layout shift).
-	textRightMid(pt, 1170, 596, ui.Span{
-		Text: versionDisplayText(), Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans,
-	})
-
-	// Bottom control band with generous safe margin above the canvas edge.
-	seg(pt, 104, 628, 1176, 628, 1, ui.RGBA(186, 198, 224, 0.18))
-	drawKeycapRow(pt, 640, 640, 1060, [][2]string{
-		{g.movementKeys() + " / 方向键", "移动"},
-		{g.attackHint(), "灯器攻击"},
-		{g.bindLabel(bindDash), "闪步"},
-		{g.burstHint(), "灯器绝技"},
-		{"Esc / P", "暂停"},
-		{"M", "静音"},
+	h, p = g.ui.hoverOf(uiTarget{kind: targetTitleRecords})
+	drawSecondaryButton(pt, titleRecordsRect(), rec, "L", h, p, 0, cGold)
+	for _, item := range []struct {
+		r      boxRect
+		target uiTarget
+		name   string
+	}{
+		{titleTrainingRect(), uiTarget{kind: targetTitleTraining}, "训练场  ·  Y"},
+		{titleBossRushRect(), uiTarget{kind: targetTitleBossRush}, "Boss 连战  ·  H"},
+		{titleEndlessRect(), uiTarget{kind: targetTitleEndless}, "无尽守夜  ·  Z"},
+	} {
+		h, p = g.ui.hoverOf(item.target)
+		drawMiniButton(pt, item.r, item.name, uiLamp, false, h, p)
+	}
+	textLeftMid(pt, 96, 601, ui.Span{Text: "点击空白处也可进入整备     ·     单机离线，失败重试保留灯印", Size: 14, Weight: 500, Color: uiPaperFade, Font: fontSans}, false)
+	h, p = g.ui.hoverOf(uiTarget{kind: targetTitleReduced})
+	drawTogglePill(pt, titleReducedRect(), "低特效", g.ui.reduced, h, p, 0)
+	h, p = g.ui.hoverOf(uiTarget{kind: targetSettingsOpen})
+	drawSecondaryButton(pt, titleSettingsRect(), "设置", "O", h, p, 0, cGold)
+	drawHairline(pt, 56, 633, 1168, uiBrass.Alpha(.70))
+	drawKeycapRow(pt, 614, 655, 1080, [][2]string{
+		{g.movementKeys() + " / 方向键", "移动"}, {g.attackHint(), "灯器攻击"},
+		{g.bindLabel(bindDash), "闪步"}, {g.burstHint(), "灯器绝技"},
+		{"Esc / P", "暂停"}, {"M", "静音"},
 	}, 14, cGold)
+	textRightMid(pt, 1232, 696, ui.Span{Text: versionDisplayText(), Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans})
 }
-
-func uiRGBAInk(a float32) ui.Color { return ui.RGB(29, 25, 31).Alpha(a) }

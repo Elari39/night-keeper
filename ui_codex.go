@@ -99,7 +99,7 @@ func (g *nightGame) drawEnemyListIcon(pt *ui.Painter, r boxRect, kind enemyKind)
 	if enemySpecFor(kind).isBoss {
 		acc = cGold
 	}
-	fillCircle(pt, r.x+30, r.y+28, 22, ui.RGBA(10, 18, 34, 0.9))
+	fillCircle(pt, r.x+30, r.y+28, 22, uiInkDeep.Alpha(0.9))
 	strokeCircle(pt, r.x+30, r.y+28, 22, 1.2, acc.Alpha(0.45))
 	e := enemy{kind: kind}
 	bm := g.enemyBitmap(&e)
@@ -129,7 +129,7 @@ func (g *nightGame) drawEnemyCodexDetail(pt *ui.Painter, kind enemyKind) {
 
 	// Portrait frame: reuse runtime bitmap.
 	px, py := r.x+80, r.y+92
-	pt.Fill(ur(px-60, py-64, 120, 128), ui.RGBA(9, 15, 30, 0.75), 14)
+	pt.Fill(ur(px-60, py-64, 120, 128), uiInkDeep.Alpha(0.75), 14)
 	pt.Stroke(ur(px-60, py-64, 120, 128), cGold.Alpha(0.3), 14, 1.2)
 	g.ensureEnemySprites()
 	var bm = g.enemyBitmap(&enemy{kind: kind})
@@ -162,7 +162,7 @@ func (g *nightGame) drawEnemyCodexDetail(pt *ui.Painter, kind enemyKind) {
 
 	// Stats row.
 	statStr := fmt.Sprintf("生命 %d    移速 %d    碰撞伤害 %d    弹体/爆伤 %d", spec.hp, int(spec.speed), spec.damage, spec.shotDamage)
-	pt.Fill(ur(r.x+158, r.y+104, r.w-178, 42), ui.RGBA(16, 26, 48, 0.85), 8)
+	pt.Fill(ur(r.x+158, r.y+104, r.w-178, 42), uiInkRaised.Alpha(0.85), 8)
 	labelMid(pt, r.x+158+(r.w-178)/2, r.y+125, ui.Span{Text: statStr, Size: 13, Weight: 600, Color: uiPaper, Font: fontSans})
 
 	textLeftMid(pt, r.x+22, r.y+176, ui.Span{Text: "行为与应对", Size: 14, Weight: 700, Color: cGold, Font: fontSans}, false)
@@ -185,7 +185,7 @@ func (g *nightGame) drawWeaponCodexDetail(pt *ui.Painter, wk weaponKind) {
 	wd := weaponDefs[wk]
 	drawPanel(pt, r, 14, panelHollow, uiSpirit, 0)
 
-	pt.Fill(ur(r.x+20, r.y+20, 96, 96), ui.RGBA(10, 20, 38, 0.8), 16)
+	pt.Fill(ur(r.x+20, r.y+20, 96, 96), uiInkDeep.Alpha(0.8), 16)
 	strokeCircle(pt, r.x+68, r.y+68, 38, 1.4, uiSpirit.Alpha(0.4))
 	drawWeaponGlyph(pt, r.x+68, r.y+68, 54, wk, uiSpirit)
 
@@ -196,7 +196,7 @@ func (g *nightGame) drawWeaponCodexDetail(pt *ui.Painter, wk weaponKind) {
 	// Derived weapon numbers from weaponDef table.
 	statLine := fmt.Sprintf("出手周期 %.2fs · 前摇 %.2fs · 自动索敌 %d · 挥动移速系数 ×%.2f",
 		wd.interval, wd.windup, int(wd.autoAim), wd.moveFactor)
-	pt.Fill(ur(r.x+22, r.y+132, r.w-44, 38), ui.RGBA(16, 26, 48, 0.85), 8)
+	pt.Fill(ur(r.x+22, r.y+132, r.w-44, 38), uiInkRaised.Alpha(0.85), 8)
 	labelMid(pt, r.x+r.w/2, r.y+151, ui.Span{Text: statLine, Size: 13, Weight: 600, Color: uiPaper, Font: fontSans})
 
 	textLeftMid(pt, r.x+22, r.y+194, ui.Span{Text: "主武", Size: 14, Weight: 800, Color: uiSpirit, Font: fontSans}, false)
@@ -232,7 +232,7 @@ func (g *nightGame) drawRuneCodexDetail(pt *ui.Painter, kind upgradeKind) {
 
 	// Clean description box with 2 wrapped lines.
 	descBox := ur(r.x+18, r.y+108, r.w-36, 62)
-	pt.Fill(descBox, ui.RGBA(14, 23, 44, 0.92), 8)
+	pt.Fill(descBox, uiInkRaised.Alpha(0.92), 8)
 	dLines := wrapCJK(pt, def.desc, 13, 500, r.w-48)
 	for i := 0; i < len(dLines) && i < 2; i++ {
 		textLeftMid(pt, r.x+30, r.y+128+float64(i)*22, ui.Span{Text: dLines[i], Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans}, false)

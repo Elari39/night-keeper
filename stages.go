@@ -79,7 +79,7 @@ var stageDefs = []stageDef{
 	{
 		label: "第三关", name: "星陨灯台", bg: "bg_stage3.png",
 		huntFoes: [2]enemyKind{kindMoth, kindWarden},
-		tagline:  "蚀月临空，魇物吞光。斩断这最后一夜。",
+		tagline:  "蚀月临空，魇物吞光。击退吞光魇，守住星陨灯台。",
 		waves: []waveDef{
 			{groups: []spawnGroup{{kindMist, 2}, {kindMoth, 2}, {kindCrow, 2}, {kindCandlePuppet, 1}}},
 			{groups: []spawnGroup{{kindStone, 2}, {kindWarden, 1}, {kindPaper, 1}, {kindBellPriest, 1}, {kindCandlePuppet, 1}}},

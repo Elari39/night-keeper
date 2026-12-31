@@ -7,20 +7,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The interface uses two materials throughout: cool ink-glass for structure
-// and warm lamplight for anything the player can act on. Threat red and spirit
-// violet are reserved for the battlefield so they never read as decoration.
+// Shared typography and materials. Keep the combat warning/energy colors
+// independent from the decorative garnet, silver and antique brass.
 var (
-	uiInk       = ui.RGB(7, 12, 27)
-	uiInkDeep   = ui.RGB(4, 8, 20)
-	uiInkRaised = ui.RGB(13, 21, 42)
-	uiInkLine   = ui.RGB(92, 111, 148)
-	uiPaper     = ui.RGB(255, 246, 228)
-	uiPaperDim  = ui.RGB(199, 207, 222)
-	uiPaperFade = ui.RGB(150, 164, 190)
-	uiLamp      = ui.RGB(255, 215, 132)
-	uiLampHot   = ui.RGB(255, 232, 181)
-	uiGoldSoft  = ui.RGB(238, 183, 111)
+	uiInk       = ui.RGB(16, 12, 22)
+	uiInkDeep   = ui.RGB(9, 6, 14)
+	uiInkRaised = ui.RGB(28, 21, 34) // also used to feather the dawn banner
+	uiInkLine   = ui.RGB(145, 125, 151)
+	uiPaper     = ui.RGB(255, 245, 222)
+	uiPaperDim  = ui.RGB(222, 211, 218)
+	uiPaperFade = ui.RGB(181, 166, 193)
+	uiLamp      = ui.RGB(238, 198, 127)
+	uiLampHot   = ui.RGB(255, 230, 183)
+	uiGoldSoft  = ui.RGB(212, 167, 104)
+	uiBrass     = ui.RGB(161, 120, 71)
+	uiSilver    = ui.RGB(200, 188, 205)
+	uiWine      = ui.RGB(115, 28, 52)
+	uiRuby      = ui.RGB(213, 79, 100)
 	uiEmber     = ui.RGB(232, 165, 98)
 	uiSpirit    = ui.RGB(139, 232, 230)
 	uiDanger    = ui.RGB(255, 151, 142)
@@ -37,62 +40,110 @@ const (
 	panelAlert
 )
 
-// drawPanel paints the shared ink-glass shell at its exact rect. Lift controls
-// lamplight rim, border glow and soft shadow strength, never geometry: callers
-// that move a card wrap shell and contents in one shared slideY.
+// Overlay headers stay within the frame even when the parent is animated.
+func drawOverlayFrame(pt *ui.Painter, panel boxRect) {
+	pt.Fill(ur(0, 0, canvasW, canvasH), uiInkDeep.Alpha(.85), 0)
+	drawPanel(pt, panel, 7, panelRaised, cGold, 0)
+	cx := panel.x + panel.w/2
+	seg(pt, float32(cx-97), float32(panel.y+6), float32(cx+97), float32(panel.y+6), 1, uiBrass.Alpha(.9))
+	drawKnot(pt, cx, panel.y+10, 15, uiLamp)
+}
+
+// Metal frames use two thin rails and corner inlays on large surfaces.
+// Small items keep a single bevel so dense lists remain legible.
 func drawPanel(pt *ui.Painter, r boxRect, radius float32, tone panelTone, accent ui.Color, lift float64) {
 	lift = clamp01(lift)
-	y := r.y
-	rr := ur(r.x, y, r.w, r.h)
-
-	bg := ui.RGBA(8, 14, 31, 0.90)
-	edge := ui.RGBA(120, 142, 181, 0.26)
-	glint := accent
+	large := r.w >= 272 && r.h >= 250
+	radius = min(radius, 7)
+	body := ur(r.x, r.y, r.w, r.h)
+	bg, edge := ui.RGBA(22, 17, 29, .95), uiSilver.Alpha(.26)
 	switch tone {
 	case panelRaised:
-		bg = ui.RGBA(13, 22, 43, 0.95)
-		edge = ui.RGBA(152, 172, 205, 0.32)
+		bg, edge = uiInkRaised.Alpha(.98), uiBrass.Alpha(.82)
 	case panelHollow:
-		bg = ui.RGBA(6, 11, 25, 0.68)
-		edge = ui.RGBA(110, 128, 164, 0.20)
+		bg, edge = uiInkDeep.Alpha(.72), uiInkLine.Alpha(.33)
 	case panelAlert:
-		bg = ui.RGBA(22, 14, 29, 0.95)
-		edge = ui.RGBA(255, 151, 142, 0.40)
+		bg, edge = ui.RGBA(41, 15, 28, .97), uiRuby.Alpha(.66)
 	}
-	// Layered translucent shadow instead of per-frame Gaussian blur keeps HUD
-	// drawing cheap on both software and GPU rasterisers.
-	pt.Fill(ur(r.x-2, y+4, r.w+4, r.h+2), ui.RGBA(1, 4, 12, float32(0.16+0.06*lift)), radius+2)
-	pt.Fill(ur(r.x+1, y+6, r.w, r.h), ui.RGBA(1, 4, 12, float32(0.26+0.10*lift)), radius)
-	pt.Fill(rr, bg, radius)
-	if r.h > 16 {
-		pt.FillGradient(ur(r.x+2, y+2, r.w-4, min(r.h-4, 68)), ui.LinearGradient{
-			Angle: 180, From: glint.Alpha(float32(0.085 + 0.055*lift)), To: glint.Alpha(0),
+	if large {
+		edge = uiBrass.Alpha(.82)
+	}
+	if lift > 0 {
+		edge = mixColor(edge, accent.Alpha(.96), lift)
+		bg = mixColor(bg, ui.RGBA(59, 30, 47, .98), .78*lift)
+	}
+	if tone != panelHollow {
+		pt.Fill(ur(r.x, r.y+3, r.w, r.h+1), uiInkDeep.Alpha(.48), radius)
+	}
+	pt.Fill(body, bg, radius)
+	if r.h > 14 && tone != panelHollow {
+		shade := uiSilver.Alpha(.055)
+		if large {
+			shade = uiWine.Alpha(.30)
+		}
+		pt.FillGradient(ur(r.x+1, r.y+1, r.w-2, min(r.h-2, 112)), ui.LinearGradient{
+			Angle: 180, From: mixColor(shade, accent.Alpha(.14), lift), To: shade.Alpha(0),
 		}, max(0, radius-1))
 	}
-	if edge.A > 0 || lift > 0 {
-		if lift > 0 {
-			edge = edge.Alpha(float32(min(1, float64(edge.A)+0.25*lift)))
-			if accent.A > 0 {
-				edge = ui.RGBA(
-					uint8(float32(accent.R)*float32(lift)+float32(edge.R)*(1-float32(lift))),
-					uint8(float32(accent.G)*float32(lift)+float32(edge.G)*(1-float32(lift))),
-					uint8(float32(accent.B)*float32(lift)+float32(edge.B)*(1-float32(lift))),
-					float32(min(1, float64(edge.A)+0.32*lift)),
-				)
-			}
+	pt.Stroke(body, edge, radius, 1.15)
+	if large {
+		pt.Stroke(ur(r.x+5, r.y+5, r.w-10, r.h-10), uiBrass.Alpha(.29), 3, 1)
+		drawInlays(pt, r, uiLamp.Alpha(.82))
+	} else if r.w > 30 && r.h > 20 {
+		pt.Line(float32(r.x+9), float32(r.y+1.5), float32(r.x+r.w-9), float32(r.y+1.5), 1, uiPaper.Alpha(.09))
+	}
+}
+
+// Paired chamfered leaves follow the frame. They stay inside its padding.
+func drawInlays(pt *ui.Painter, r boxRect, col ui.Color) {
+	for _, sx := range []float64{1, -1} {
+		for _, sy := range []float64{1, -1} {
+			x, y := r.x+(1-sx)*r.w/2, r.y+(1-sy)*r.h/2
+			pt.StrokePolyline([][2]float32{
+				{float32(x + sx*32), float32(y + sy*5)},
+				{float32(x + sx*15), float32(y + sy*5)},
+				{float32(x + sx*5), float32(y + sy*15)},
+				{float32(x + sx*5), float32(y + sy*32)},
+			}, 1.2, col)
+			drawDiamond(pt, x+sx*8, y+sy*8, 3.4, col)
 		}
-		pt.Stroke(rr, edge, radius, 1.25)
 	}
-	if radius >= 8 && r.w > 24 {
-		pt.Line(float32(r.x+float64(radius)+5), float32(y+1.5), float32(r.x+r.w-float64(radius)-5), float32(y+1.5), 1,
-			ui.RGBA(255, 247, 230, float32(0.07+0.10*lift)))
+}
+
+// A pointed lancet, open at the spring line below the portrait.
+func drawLancet(pt *ui.Painter, cx, top, half, base float64, col ui.Color, weight float32) {
+	x, y, w, b := float32(cx), float32(top), float32(half), float32(base)
+	spring := min(b-2, y+w*1.18)
+	arch := &ui.Path{}
+	arch.MoveTo(x-w, b).LineTo(x-w, spring).
+		QuadTo(x-w, y+w*.48, x, y).
+		QuadTo(x+w, y+w*.48, x+w, spring).LineTo(x+w, b)
+	pt.StrokePath(arch, weight, col)
+}
+
+func drawStar(pt *ui.Painter, x, y, size float64, col ui.Color) {
+	star := &ui.Path{}
+	for i := range 8 {
+		a := float64(i) * math.Pi / 4
+		r := size
+		if i%2 != 0 {
+			r *= .27
+		}
+		px, py := float32(x+.68*r*math.Sin(a)), float32(y-r*math.Cos(a))
+		if i == 0 {
+			star.MoveTo(px, py)
+		} else {
+			star.LineTo(px, py)
+		}
 	}
+	pt.FillPath(star.Close(), col)
 }
 
 // drawHairline is the quiet divider used inside panels.
 func drawHairline(pt *ui.Painter, x, y, w float64, col ui.Color) {
-	pt.Line(float32(x), float32(y), float32(x+w), float32(y), 1, col)
-	pt.Fill(ur(x+w/2-18, y-0.5, 36, 1), cGold.Alpha(0.36), 0)
+	pt.Line(float32(x), float32(y), float32(x+w/2-10), float32(y), 1, col)
+	pt.Line(float32(x+w/2+10), float32(y), float32(x+w), float32(y), 1, col)
+	drawStar(pt, x+w/2, y, 5, uiLamp.Alpha(.8))
 }
 
 func drawDiamond(pt *ui.Painter, cx, cy, r float64, col ui.Color) {
@@ -105,21 +156,11 @@ func drawDiamond(pt *ui.Painter, cx, cy, r float64, col ui.Color) {
 	pt.FillPath(p, col)
 }
 
-// drawKnot draws the small knotted-lamp mark used as a chapter ornament.
+// Two leaves around the star of the night watch.
 func drawKnot(pt *ui.Painter, cx, cy, size float64, col ui.Color) {
-	r := size / 2
-	pt.StrokePolyline([][2]float32{
-		{float32(cx - r), float32(cy + r*0.45)},
-		{float32(cx - r*0.45), float32(cy - r*0.45)},
-		{float32(cx + r*0.45), float32(cy + r*0.45)},
-		{float32(cx + r), float32(cy - r*0.45)},
-	}, 2, col)
-	pt.StrokePolyline([][2]float32{
-		{float32(cx - r*0.55), float32(cy - r*0.45)},
-		{float32(cx), float32(cy + r*0.15)},
-		{float32(cx + r*0.55), float32(cy - r*0.45)},
-	}, 2, col)
-	fillCircle(pt, cx, cy+r*0.72, max(1.5, size*0.1), col)
+	drawStar(pt, cx, cy, size*.62, col)
+	drawDiamond(pt, cx-size*.6, cy, size*.18, col)
+	drawDiamond(pt, cx+size*.6, cy, size*.18, col)
 }
 
 // drawChapterMark draws a centered chapter title flanked by knots and rules.
@@ -161,8 +202,8 @@ func drawKeycap(pt *ui.Painter, x, y float64, key string, size float32, accent u
 	h := math.Max(float64(size)+10, float64(th)+8)
 	r := ur(x, y, w, h)
 	pt.Fill(ur(x, y+2, w, h), ui.RGBA(2, 5, 13, float32(0.55*a)), 6)
-	pt.Fill(r, ui.RGBA(27, 38, 63, float32(0.94*a)), 6)
-	pt.Stroke(r, ui.RGBA(196, 208, 228, float32(0.36*a)), 6, 1)
+	pt.Fill(r, ui.RGBA(44, 34, 49, float32(0.94*a)), 6)
+	pt.Stroke(r, ui.RGBA(215, 184, 137, float32(0.36*a)), 6, 1)
 	pt.Line(float32(x+6), float32(y+1.5), float32(x+w-6), float32(y+1.5), 1, ui.RGBA(255, 255, 255, float32(0.16*a)))
 	pt.RichText(float32(x)+9, float32(y+(h-float64(th))/2-1), 0, span)
 	if accent.A > 0 {
