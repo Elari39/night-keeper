@@ -60,7 +60,11 @@ func talentRowDesc(i, lv int) string {
 	if i == talentCadence {
 		sign = "-"
 	}
-	return fmt.Sprintf("%s %s%s%% → %s%s%%", t.unit, sign, compactNum(t.perPct*float64(lv)), sign, compactNum(t.perPct*float64(next)))
+	current := "0"
+	if lv > 0 {
+		current = sign + compactNum(t.perPct*float64(lv))
+	}
+	return fmt.Sprintf("%s %s%% → %s%s%%", t.unit, current, sign, compactNum(t.perPct*float64(next)))
 }
 
 func (g *nightGame) openTalents() {

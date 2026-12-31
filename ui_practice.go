@@ -236,7 +236,7 @@ func (g *nightGame) drawPracticeScreen(pt *ui.Painter) {
 	} else {
 		drawChapterMark(pt, 640, 235, stageDefs[len(stageDefs)-1].name, 16, cGold)
 		for i, info := range [3][2]string{
-			{"每波结束", "回复 8% 灯命"}, {"每三波", "选择一次灯印强化"}, {"每五波", "两位首领交替出现"},
+			{"每波结束", fmt.Sprintf("回复 %.0f%% 灯命", endlessHealFraction*100)}, {"每三波", "选择一次灯印强化"}, {"每五波", "两位首领交替出现"},
 		} {
 			x := 320 + 320*float64(i)
 			drawLancet(pt, x, 288, 86, 428, uiBrass, 1.2)

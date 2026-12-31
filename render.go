@@ -613,12 +613,8 @@ func (g *nightGame) drawTelegraphs(pt *ui.Painter) {
 			continue
 		}
 		if e.kind == kindTideWarden && e.action == actTideWindup {
-			progress := clamp01(1 - e.actionTimer/e.windupTotal(tideWardenBurstWindup))
-			for _, pos := range tideWardenBurstPositions(e.targetPos) {
-				glow(pt, pos.x, pos.y, riftPulseRadius*1.2, ui.RGB(102, 220, 232), float32(0.08+0.12*progress))
-				strokeCircle(pt, pos.x, pos.y, riftPulseRadius, 3, ui.RGBA(112, 224, 236, float32(0.42+0.26*progress)))
-				strokeCircle(pt, pos.x, pos.y, riftPulseRadius*(1-0.78*progress), 2, ui.RGBA(206, 248, 244, float32(0.46+0.24*progress)))
-			}
+			// The three live hazards in drawHazards already own the clamped positions
+			// and actual fuse. Only the caster-to-target tether belongs here.
 			seg(pt, float32(e.pos.x), float32(e.pos.y), float32(e.targetPos.x), float32(e.targetPos.y), 2.2, ui.RGBA(120, 228, 238, 0.40))
 			continue
 		}
@@ -744,6 +740,10 @@ func (g *nightGame) drawHazards(pt *ui.Painter) {
 		h := &w.hazards[i]
 		k := clamp01(1 - h.fuse/max(0.01, h.maxFuse))
 		pulse := g.battlePulse(0.6, float64(i))
+		if h.source.enemy == uint8(kindTideWarden) && h.source.attack == attackLightning {
+			g.drawTideWarning(pt, h, k)
+			continue
+		}
 		// The inner disc closes in as the fuse runs out so danger reads at a glance.
 		strokeCircle(pt, h.pos.x, h.pos.y, h.radius, 3, ui.RGBA(255, 117, 104, float32(0.48+0.18*pulse)))
 		if g.prefs.HighContrast {
@@ -1057,6 +1057,10 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			if e.phase >= 2 {
 				aura = ui.RGB(232, 125, 218)
 			}
+			if e.kind == kindTideWarden {
+				aura = uiSpirit
+				g.drawTideCrown(pt, at, e.phase)
+			}
 			if e.action == actPhaseShift {
 				aura = cCyan
 			}
@@ -1092,6 +1096,8 @@ func (g *nightGame) drawEnemy(pt *ui.Painter, e *enemy, alpha float64) {
 			tint = ui.RGBA(255, 234, 204, 1)
 		} else if e.kind == kindStone && e.action == actCharge {
 			tint = ui.RGBA(255, 206, 186, 1)
+		} else if e.kind == kindTideWarden {
+			tint = ui.RGB(207, 225, 255)
 		} else if isBossKind(e.kind) && e.phase >= 2 {
 			tint = ui.RGBA(255, 222, 255, 1)
 		}

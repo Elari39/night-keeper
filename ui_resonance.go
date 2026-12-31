@@ -114,6 +114,9 @@ func drawPauseRunes(pt *ui.Painter, w *world) {
 	}
 	recipe := evolutionRecipes[w.loadout.weapon]
 	heading, detail := "本轮灯印", "第二关起  "+recipe.pair()+" → "+recipe.name
+	if w.arcadeMode != arcadeNone {
+		detail = "进化配方  " + recipe.pair() + " → " + recipe.name
+	}
 	if w.evolved() {
 		heading, detail = w.weaponLabel(), evolutionEffects[w.loadout.weapon]
 	}
@@ -134,9 +137,20 @@ func drawPauseRunes(pt *ui.Painter, w *world) {
 	}
 	seg(pt, 976, 520, 1220, 520, 1, uiInkLine.Alpha(0.5))
 	title, note := w.currentStage().name, "过关后可选择下一关路线"
-	if w.route != routeNone {
-		title, note = routeName(w.route), routeHint(w.route, w.currentStage())
+	switch w.arcadeMode {
+	case arcadeTraining:
+		title, note = "训练场", "击破后自动刷新目标"
+	case arcadeBossRush:
+		title, note = "首领连战", "轮次之间自动回复灯命"
+	case arcadeEndless:
+		note = "每三波择印 · 每五波迎战首领"
+	default:
+		if w.route != routeNone {
+			title, note = routeName(w.route), routeHint(w.route, w.currentStage())
+		} else if w.stage+1 == len(stageDefs) {
+			note = "击败" + stageBossName(w.currentStage()) + "，完成守夜"
+		}
 	}
 	labelMid(pt, 1098, 544, ui.Span{Text: title, Size: 17, Weight: 700, Color: cGoldSoft, Font: fontSans})
-	labelMid(pt, 1098, 572, ui.Span{Text: note, Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
+	labelMid(pt, 1098, 572, ui.Span{Text: fitText(pt, note, 13, 500, 260), Size: 13, Weight: 500, Color: uiPaperDim, Font: fontSans})
 }

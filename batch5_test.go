@@ -123,6 +123,9 @@ func TestBatch5RenderSnapshots(t *testing.T) {
 	g.w.endlessWave = 5
 	g.w.clearBattlefield()
 	g.w.startEndlessWave()
+	g.w.spawnQueue = nil
+	g.w.addEnemy(endlessBossKind(g.w.endlessWave), vec{arenaCX, 265})
+	g.w.bannerTime = .95
 	g.ui.settle(g.w)
 	saveGameFrame(t, g, "endless_boss_hud.png")
 	g.w.TogglePause()

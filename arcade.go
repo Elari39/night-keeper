@@ -5,6 +5,8 @@ import (
 	"math"
 )
 
+const endlessHealFraction = 0.08
+
 // practiceEnemyKinds is the curated training roster. Paperlets are omitted
 // because they are a death split rather than a standalone lesson target.
 var practiceEnemyKinds = [...]enemyKind{
@@ -227,7 +229,7 @@ func (w *world) advanceEndlessWave() {
 	w.clearBattlefield()
 	w.prepareStage(false)
 	w.resetArcadeRoundCounters()
-	w.healInBattle(int(math.Ceil(float64(w.player.maxHP) * 0.08)))
+	w.healInBattle(int(math.Ceil(float64(w.player.maxHP) * endlessHealFraction)))
 	if completed > 0 && completed%3 == 0 {
 		w.choices = w.pickUpgrades()
 		if len(w.choices) > 0 {

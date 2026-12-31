@@ -95,9 +95,17 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		}
 		label(pt, 640, 20, ui.Span{Text: fitText(pt, stageText, 18, 700, 280), Size: 18, Weight: 700, Color: cCream, Font: fontSans})
 		waveText := ""
-		if w.arcadeMode == arcadeEndless {
-			waveText = fmt.Sprintf("第 %d 波 · 每三波获得一次强化", w.endlessWave)
-		} else {
+		switch w.arcadeMode {
+		case arcadeTraining:
+			waveText = fmt.Sprintf("已击破 %d 次", w.trainingRounds)
+		case arcadeBossRush:
+			waveText = "击退当前首领"
+		case arcadeEndless:
+			waveText = "每三波择印 · 每五波首领"
+			if endlessBossWave(w.endlessWave) {
+				waveText = "首领波 · " + enemySpecFor(endlessBossKind(w.endlessWave)).name
+			}
+		default:
 			wd := st.waves[w.wave]
 			waveText = waveLabel(wd, w.wave) + " · 共" + ordinal(len(st.waves)) + "阵"
 		}
@@ -110,33 +118,37 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 				}
 			}
 		}
-		if boss != nil {
+		if boss != nil && w.arcadeMode == arcadeNone {
 			waveText = "终阵 · " + enemySpecFor(boss.kind).name
 		}
 		label(pt, 640, 47, ui.Span{Text: waveText, Size: 14, Weight: 600, Color: cGoldSoft, Font: fontSans})
 		textLeftMid(pt, 476, 56, ui.Span{Text: fmt.Sprintf("妖物 %d", alive), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans}, false)
 		textRightMid(pt, 804, 56, ui.Span{Text: formatTime(w.stageTime), Size: 13, Weight: 600, Color: uiPaperFade, Font: fontSans})
 
-		if w.arcadeMode == arcadeEndless {
-			fillCircle(pt, 640, 80, 4.4, cCream)
-			strokeCircle(pt, 640, 80, 6.8, 1.3, uiSpirit.Alpha(0.62))
-			label(pt, 714, 74, ui.Span{Text: "第五波起交替首领", Size: 12, Weight: 600, Color: uiPaperFade, Font: fontSans})
-		} else {
-			startX := 640 - float64(len(st.waves)-1)*9
-			for i := range st.waves {
-				x, y := startX+float64(i)*18, 80.0
-				switch {
-				case i < w.wave:
-					fillCircle(pt, x, y, 3.6, cGoldSoft.Alpha(0.88))
-				case i == w.wave:
-					fillCircle(pt, x, y, 4.4, cCream)
-					strokeCircle(pt, x, y, 6.8, 1.3, cGold.Alpha(0.62))
-				default:
-					fillCircle(pt, x, y, 3.4, ui.RGBA(255, 255, 255, 0.20))
-				}
+		if w.arcadeMode == arcadeTraining {
+			labelMid(pt, 640, 81, ui.Span{Text: "无限刷新", Size: 12, Weight: 600, Color: uiSpirit, Font: fontSans})
+			return
+		}
+		count, current := len(st.waves), w.wave
+		switch w.arcadeMode {
+		case arcadeBossRush:
+			count, current = len(bossRushKinds), w.bossRushIndex
+		case arcadeEndless:
+			count, current = 5, (w.endlessWave-1)%5
+		}
+		startX := 640 - float64(count-1)*9
+		for i := range count {
+			x := startX + float64(i)*18
+			switch {
+			case i < current:
+				fillCircle(pt, x, 80, 3.6, cGoldSoft.Alpha(.88))
+			case i == current:
+				fillCircle(pt, x, 80, 4.4, cCream)
+				strokeCircle(pt, x, 80, 6.8, 1.3, cGold.Alpha(.62))
+			default:
+				fillCircle(pt, x, 80, 3.4, uiPaper.Alpha(.20))
 			}
 		}
-
 	})
 	if boss != nil {
 		drawBossGauge(pt, boss)
@@ -191,6 +203,9 @@ func (g *nightGame) drawHUDModern(pt *ui.Painter) {
 		labelMid(pt, enX+enW/2, 84, ui.Span{Text: "灯能未满 · 主武命中/斩弹可充能", Size: 12, Weight: 600, Color: uiDanger, Font: fontSans})
 	}
 
+	if w.stageHasRiftTide() {
+		g.drawRiftMeter(pt)
+	}
 	if g.replayActive {
 		// The replay controls occupy the regular key legend area.
 		return
@@ -332,7 +347,7 @@ func (g *nightGame) drawBattleBanner(pt *ui.Painter, bannerY float64) {
 	}
 	fullH := 40.0
 	panelW, panelH := fullW, fullH
-	if !g.ui.reduced {
+	if !g.ui.reduced && !g.ui.motionReduced {
 		panelW = 46 + (fullW-46)*ease
 		panelH = 14 + (fullH-14)*ease
 		alpha *= 0.42 + 0.58*float32(ease)
@@ -356,7 +371,7 @@ func (g *nightGame) drawBattleBanner(pt *ui.Painter, bannerY float64) {
 	}
 	textScale := 1.0
 	textAlpha := alpha
-	if !g.ui.reduced {
+	if !g.ui.reduced && !g.ui.motionReduced {
 		textScale = 0.88 + 0.12*ease
 		textAlpha *= float32(ease)
 	}
@@ -364,9 +379,11 @@ func (g *nightGame) drawBattleBanner(pt *ui.Painter, bannerY float64) {
 		Text: w.banner, Size: float32(25 * textScale), Weight: 800, Color: cGold.Alpha(textAlpha), Font: fontSerif,
 		Shadow: ui.NewTextShadow(0, 2, 4, ui.RGBA(2, 5, 14, 0.75*textAlpha)),
 	}
-	labelMid(pt, 640, panelY+panelH/2, span)
+	if textAlpha > .01 {
+		labelMid(pt, 640, panelY+panelH/2, span)
+	}
 
-	if !g.ui.reduced && total > 0.55 {
+	if !g.ui.reduced && !g.ui.motionReduced && total > 0.55 {
 		start := min(0.24, total*0.28)
 		end := max(start+0.01, total-0.34)
 		if age >= start && age <= end {

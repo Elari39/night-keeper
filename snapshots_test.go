@@ -680,7 +680,7 @@ func TestRenderSnapshots(t *testing.T) {
 	w.NewRun()
 	w.stage = len(stageDefs) - 1
 	w.state = stateVictory
-	w.stageSummaries = []stageSummary{{}, {stage: 1, route: routeWarm}, {stage: 2, route: routeHunt}, {stage: 3, route: routeHunt}}
+	w.stageSummaries = []stageSummary{{}, {stage: 1, route: routeWarm}, {stage: 2, route: routeHunt}, {stage: 3, route: routeHunt}, {stage: 4, route: routeWarm}}
 	w.levels[upCadence] = 1
 	w.levels[upUltDamage] = 1
 	w.levels[upEdge] = 2
@@ -850,7 +850,7 @@ func TestRenderSnapshots(t *testing.T) {
 	{
 		st := newProfileStore(t.TempDir() + "/hub_snap.json")
 		st.mutate(func(p *profile) {
-			p.Stats.Runs, p.Stats.Wins, p.Stats.BestStage = 18, 7, 4
+			p.Stats.Runs, p.Stats.Wins, p.Stats.BestStage = 18, 7, len(stageDefs)
 			p.Stats.BestTime, p.Stats.TotalKills, p.Stats.TotalQtes = 232, 1420, 186
 			p.Stats.NoHitStages, p.Stats.TotalSeconds, p.Stats.EliteKills = 12, 3820, 64
 			p.Meta.Shards = 66
@@ -860,7 +860,7 @@ func TestRenderSnapshots(t *testing.T) {
 			p.Meta.Mastery[7] = masteryEntry{Runs: 5, Wins: 2, BestClearSeconds: 249}
 			for i := 0; i < 6; i++ {
 				p.Meta.RecentRuns = append(p.Meta.RecentRuns, runRecord{
-					Hero: i % 4, Weapon: (i * 2) % 6, StageReached: 4 - (i % 2), Victory: i%2 == 0,
+					Hero: i % 4, Weapon: (i * 2) % 6, StageReached: len(stageDefs) - (i % 2), Victory: i%2 == 0,
 					Defeats: i % 3, Kills: 40 + i*9, Qtes: 4 + i, ClearSeconds: 180 + float64(i*13), TotalSeconds: 210 + float64(i*20),
 					Mode: runModeNormal,
 				})
@@ -1034,7 +1034,7 @@ func TestRenderSnapshots(t *testing.T) {
 	w.loadout.hero = heroBailu
 	w.loadout.weapon = weaponGreatsword
 	w.stage = 4
-	w.wave = 1
+	w.wave = len(stageDefs[w.stage].waves) - 1
 	w.state = stateBattle
 	w.clearBattlefield()
 	w.waveBreak = 1e9
@@ -1049,10 +1049,12 @@ func TestRenderSnapshots(t *testing.T) {
 	tide := enemyByID(w, tideID)
 	tide.phase = 2
 	tide.hp = tide.maxHP * 2 / 5
-	tide.action = actTideWindup
-	tide.actionTimer = tideWardenBurstWindup * 0.35
-	tide.windupDur = tideWardenBurstWindup
-	tide.targetPos = w.player.pos
+	w.startTideWardenBurst(tide)
+	elapsed := tide.windupDur * .65
+	tide.actionTimer -= elapsed
+	for i := range w.hazards {
+		w.hazards[i].fuse -= elapsed
+	}
 	g.ui.settle(g.w)
 	saveGameFrame(t, g, "stage5_rift_battle.png")
 

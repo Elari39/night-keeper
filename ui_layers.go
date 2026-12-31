@@ -152,12 +152,17 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 			pauseHint = "夜还长，先歇一口气。"
 		}
 		label(pt, cx, 151, ui.Span{Text: fitText(pt, pauseHint, 15, 500, 510), Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans})
-		pauseLocation := fmt.Sprintf("%s · %s", st.label, st.name)
-		if w.arcadeMode == arcadeEndless {
+		pauseLocation := st.label + " · " + st.name
+		switch w.arcadeMode {
+		case arcadeTraining:
+			pauseLocation = "训练场 · " + enemySpecFor(w.trainingEnemy).name
+		case arcadeBossRush:
+			pauseLocation = fmtBossRushBanner(w.bossRushIndex, bossRushKinds[w.bossRushIndex])
+		case arcadeEndless:
 			pauseLocation = fmt.Sprintf("无尽守夜 · 第 %d 波", w.endlessWave)
 		}
 		label(pt, cx, 177, ui.Span{
-			Text: fmt.Sprintf("%s · 本波 %s · 灯命 %d/%d", pauseLocation, formatTime(w.stageTime), w.player.hp, w.player.maxHP),
+			Text: fmt.Sprintf("%s · 用时 %s · 灯命 %d/%d", pauseLocation, formatTime(w.stageTime), w.player.hp, w.player.maxHP),
 			Size: 13, Weight: 500, Color: uiPaperFade, Font: fontSans,
 		})
 		drawHairline(pt, 396, 257, 488, uiBrass.Alpha(.58))
@@ -165,7 +170,7 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 
 	rows := pauseRows()
 	keys := []string{"Esc / P", "R", "T", "M", "F"}
-	actions := []string{"继续夜行", "重试本关", "返回标题", "静音开关", "低特效"}
+	actions := []string{"继续夜行", retryLabel(w), "返回标题", "静音开关", "低特效"}
 	subtitles := []string{"返回战场", "生命回满 · 保留灯印", "结束本轮 · 清空灯印"}
 	for i, row := range rows {
 		target := pauseRowTarget(i)
@@ -223,7 +228,25 @@ func (g *nightGame) drawPauseLayer(pt *ui.Painter) {
 	label(pt, 640, 572, ui.Span{Text: bottomHint, Size: 13, Weight: 500, Color: bottomColor, Font: fontSans})
 }
 
+func retryLabel(w *world) string {
+	switch w.arcadeMode {
+	case arcadeTraining:
+		return "重新训练"
+	case arcadeBossRush:
+		return "重试本轮"
+	case arcadeEndless:
+		return "从首波重试"
+	}
+	return "重试本关"
+}
+
 func stageHealLabel(w *world) string {
+	if w.draftCtx == draftEndlessWave {
+		return fmt.Sprintf("波间回复 %.0f%%", endlessHealFraction*100)
+	}
+	if w.draftCtx == draftResumeBattle {
+		return "战斗中强化"
+	}
 	return fmt.Sprintf("过关回复 %.0f%%", w.stageHealFraction()*100)
 }
 
@@ -235,7 +258,14 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 	pt.Fill(ur(360, 44, 560, 108), ui.RGBA(5, 10, 24, 0.42), 28)
 
 	cx := float32(640)
-	label(pt, cx, 34, ui.Span{Text: fmt.Sprintf("%s · 阵线已清", stageDefs[w.stage].label), Size: 14, Weight: 700, Color: cGold, LetterSpacing: 2, Font: fontSans})
+	chapter := stageDefs[w.stage].label + " · 阵线已清"
+	switch w.draftCtx {
+	case draftEndlessWave:
+		chapter = fmt.Sprintf("无尽守夜 · 第 %d 波已清", w.endlessWave-1)
+	case draftResumeBattle:
+		chapter = "战斗中强化"
+	}
+	label(pt, cx, 34, ui.Span{Text: chapter, Size: 14, Weight: 700, Color: cGold, LetterSpacing: 2, Font: fontSans})
 	labelShadow(pt, cx, 56, ui.Span{Text: "择一枚灯印，继续夜行", Size: 38, Weight: 800, Color: uiPaper, LetterSpacing: 3, Font: fontSerif})
 	label(pt, cx, 118, ui.Span{
 		Text: "按 1–3 直接选印，←/→（A/D）选牌后 Enter 确认，或点击牌面 · R 重骰", Size: 15, Weight: 500, Color: uiPaperDim, Font: fontSans,
@@ -375,7 +405,7 @@ func (g *nightGame) drawUpgradeLayer(pt *ui.Painter) {
 	nextIndex := min(w.stage+1, len(stageDefs)-1)
 	nextLabel := "下一关：" + stageDefs[nextIndex].label + " · " + stageDefs[nextIndex].name
 	if w.draftCtx == draftEndlessWave {
-		nextLabel = fmt.Sprintf("无尽守夜 · 下一波第 %d 波 · 选印后继续", w.endlessWave)
+		nextLabel = fmt.Sprintf("无尽守夜 · 选印后进入第 %d 波", w.endlessWave)
 	} else if w.draftCtx == draftResumeBattle {
 		nextLabel = "强化生效后将立即返回当前战斗"
 	} else if w.stage+1 >= len(stageDefs) {
@@ -513,19 +543,23 @@ func (g *nightGame) drawDefeatLayer(pt *ui.Painter) {
 
 		drawFatalHit(pt, w.fatal)
 		drawRuneChipFlowInBand(pt, 640, 414, 492, 704, leveledChipItems(w.levels), 14, 28, 6, "尚未获得关间灯印强化")
+		retryHint := "重试回满灯命，保留灯印、路线与奇遇效果"
+		if w.arcadeMode != arcadeNone {
+			retryHint = retryLabel(w) + "，回满灯命并保留灯印"
+		}
 		label(pt, cx, 498, ui.Span{
-			Text: "开局灯印  " + joinStartingNames(w.loadout.skills) + "     /     重试回满灯命，保留灯印、路线与奇遇效果", Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
+			Text: "开局灯印  " + joinStartingNames(w.loadout.skills) + "     /     " + retryHint, Size: 14, Weight: 500, Color: uiPaperDim, Font: fontSans,
 		})
 
 		rt := defeatRetryRect()
 		rh, rp := g.ui.hoverOf(uiTarget{kind: targetDefeatRetry})
-		drawPrimaryButton(pt, rt, "重试本关", "R / Enter", rh, rp, 0, false, g.art.uiCrest, g.ambientTime(), g.ui.reduced)
+		drawPrimaryButton(pt, rt, retryLabel(w), "R / Enter", rh, rp, 0, false, g.art.uiCrest, g.ambientTime(), g.ui.reduced)
 
 		tt := defeatTitleRect()
 		th, tp := g.ui.hoverOf(uiTarget{kind: targetDefeatTitle})
 		drawSecondaryButton(pt, tt, "返回标题", "T", th, tp, 0, uiDanger)
 
-		foot := "点击「重试本关」或内容区空白处重试 · 夜还长，灯仍会再亮"
+		foot := "点击「" + retryLabel(w) + "」或内容区空白处重试 · 夜还长，灯仍会再亮"
 		if g.replayAvailable() {
 			foot = "V 查看本关回放 · " + foot
 		}
@@ -569,7 +603,7 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		if w.arcadeMode == arcadeBossRush {
 			chapter = "双 首 伏 诛"
 			title = "连战告捷"
-			desc = "两位首领接连倒下，训练场记录了这一轮完整的战斗表现。"
+			desc = "两位首领已伏诛。本次试炼不计入主线战绩。"
 		}
 		drawChapterMark(pt, cx, 210, chapter, 14, cGold)
 		labelShadow(pt, cx, 230, ui.Span{Text: title, Size: 44, Weight: 800, Color: cGold, LetterSpacing: 6, Font: fontSerif})
@@ -599,7 +633,7 @@ func (g *nightGame) drawVictoryLayer(pt *ui.Painter) {
 		if path := routeHistory(w.stageSummaries); path != "" {
 			summary = path + "     /     " + summary
 		}
-		labelMid(pt, 640, 540, ui.Span{Text: summary, Size: 14, Weight: 600, Color: uiLamp, Font: fontSans})
+		labelMid(pt, 640, 540, ui.Span{Text: fitText(pt, summary, 14, 600, 790), Size: 14, Weight: 600, Color: uiLamp, Font: fontSans})
 
 		pr := victoryPrimaryRect()
 		ph, pp := g.ui.hoverOf(uiTarget{kind: targetVictoryPrimary})

@@ -815,7 +815,7 @@ func TestDraftScreensAtWindowSizes(t *testing.T) {
 	w.state = stateVictory
 	w.player.hp = w.player.maxHP
 	w.stage = len(stageDefs) - 1
-	w.stageSummaries = []stageSummary{{}, {stage: 1, route: routeHunt}, {stage: 2, route: routeWarm}, {stage: 3, route: routeHunt}}
+	w.stageSummaries = []stageSummary{{}, {stage: 1, route: routeHunt}, {stage: 2, route: routeWarm}, {stage: 3, route: routeHunt}, {stage: 4, route: routeWarm}}
 	w.runHits, w.runQtes, w.kills, w.retries, w.runTime = 12, 18, 97, 1, 311
 	g.runBonusNote = formatRunBonusNote(dailyFirstWinShardBonus, 0)
 	capture("victory")

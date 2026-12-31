@@ -1,5 +1,7 @@
 # 《夜行灯守》美术资产说明
 
+第五关可使用 `python design/art/process_tide_gate.py` 离线重建。脚本读取第四关石台和标题城堡，在地面加入潮光、倒影和断续刻度，仅写入 `assets/px/bg_stage5.png`。
+
 ## 暗夜哥特版
 
 星璃的透明原画保存在 `pixel_raw/hero_xingli.png`。对应的提示词在 `pixel_prompts/`，最新回执在 `receipts/content_hero_xingli.json`。标题与整备使用 640×640 立绘，头像、战斗与残影使用同源的 256×256 像素精灵。处理时先清理透明边缘，预乘透明度缩放到 128×128，量化为 64 色，再用最近邻放大两倍。
