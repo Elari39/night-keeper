@@ -216,6 +216,7 @@ const (
 	// [evMenu + 1] buffers across audio and tests.
 	evWarnCharge // enemy heavy telegraph start (positional stereo pan)
 	evWarnBlast  // hazard rune explosion (positional stereo pan)
+	evCrit       // critical strike impact (reuses synthesized PCM via pitch/volume)
 	evMenu
 )
 
@@ -1150,6 +1151,11 @@ type hitFeedback struct {
 	noProc      bool
 	bypassGuard bool
 	ultCast     int
+	// Presentation-only fields below never alter damage, energy, procs, RNG draws
+	// or hitstop steps. fxKind selects the weapon palette & impact geometry;
+	// splashSub marks secondary splash victims (minimal sparks, no heavy burst).
+	fxKind    hitFXKind
+	splashSub bool
 }
 
 func (w *world) hitEnemy(e *enemy, dmg int, dir vec, knock, stun float64, interrupt, gainHitEnergy bool) {
@@ -1182,7 +1188,8 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 		}
 	}
 	// 鸣铃祭司铃膜: 25% incoming damage reduction; 破影 bypassGuard pierces it.
-	if e.bellShieldT > 0 && !feedback.bypassGuard {
+	bellReduced := e.bellShieldT > 0 && !feedback.bypassGuard
+	if bellReduced {
 		dmg = max(1, int(math.Ceil(float64(dmg)*bellShieldDamageMul)))
 	}
 	e.hp -= dmg
@@ -1210,10 +1217,8 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 		}
 	}
 	col := popGold
-	sparkCol := fxGold
 	if isBoss {
 		col = popCream
-		sparkCol = fxCream
 	} else if blocked {
 		col = popCyan
 	}
@@ -1224,12 +1229,12 @@ func (w *world) hitEnemyWithFeedback(e *enemy, dmg int, dir vec, knock, stun flo
 		style = popupCrit
 	}
 	w.addPopupStyled(vec{e.pos.x, e.pos.y - e.radius - 26}, popupPosText(dmg), col, style)
-	w.addDirectedParticles(e.pos, dir, fxGold, 3, 170, 0.7, 3)
-	w.addSparks(e.pos, dir, sparkCol, 5, 440, 1.0, 21)
-	w.addEmbers(e.pos, sparkCol, 2, 85, 2.8)
-	w.addImpact(e.pos, dir, feedback.crit, sparkCol)
-	w.addKick(dir, 1.9)
-	w.events = append(w.events, evHit)
+	w.emitBodyHitFX(e, dir, feedback, isBoss, blocked, bellReduced)
+	if feedback.crit && !blocked {
+		w.events = append(w.events, evCrit)
+	} else {
+		w.events = append(w.events, evHit)
+	}
 
 	if e.hp <= 0 {
 		w.killEnemyWithOptions(e, feedback.noProc)
@@ -1289,22 +1294,28 @@ func (w *world) killEnemyWithOptions(e *enemy, noProc bool) {
 		w.bossDefeated = true
 		w.addParticles(e.pos, fxCyan, 26, 380, 6)
 		w.addParticles(e.pos, fxViolet, 20, 320, 6)
-		w.addImpact(e.pos, vec{1, 0.2}, true, fxGold)
-		w.addImpact(e.pos, vec{-0.2, 1}, true, fxCream)
-		w.addBurstFX(e.pos, 290, 0.85, fxGold)
+		w.addImpactStyled(e.pos, vec{1, 0.2}, 34, 0.26, true, fxGold, impactHeavy, 3)
+		w.addImpactStyled(e.pos, vec{-0.2, 1}, 32, 0.26, true, fxCream, impactHeavy, 3)
+		w.addBurstFXStyle(e.pos, 290, 0.85, fxGold, burstSword)
 		w.addSparks(e.pos, vec{1, 0}, fxCream, 24, 720, math.Pi, 34)
 		w.addEmbers(e.pos, fxCream, 18, 150, 4)
-		w.addShockwave(e.pos, 300, 0.7, fxGold)
-		w.addShockwave(e.pos, 420, 0.9, fxCream)
+		w.addPlayerWave(e.pos, 300, 0.7, fxGold, true, 3)
+		w.addPlayerWave(e.pos, 420, 0.9, fxCream, true, 3)
 		w.shake = max(w.shake, 22)
 		w.beginHitstop(5)
 		w.events = append(w.events, evBossPhase)
 	} else {
 		dir := aimAt(w.player.pos, e.pos, vec{1, 0})
-		w.addShockwave(e.pos, 64, 0.26, col)
+		w.addPlayerWave(e.pos, 64, 0.26, col, true, 2)
 		w.addImpact(e.pos, dir, false, fxWhite)
 		w.addSparks(e.pos, dir, col, 7, 450, math.Pi, 21)
 		w.addEmbers(e.pos, col, 4, 90, 2.9)
+		if eliteMod != eliteNone {
+			w.addPlayerWave(e.pos, 92, 0.32, fxGold, true, 2)
+		}
+		if e.kind == kindPaper || e.kind == kindPaperlet {
+			w.addShards(e.pos, dir, fxCream, 8, 210, math.Pi, 1)
+		}
 		w.beginHitstop(2)
 		w.shake = max(w.shake, 4)
 		if spec.splits {

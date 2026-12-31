@@ -49,7 +49,7 @@ func voicePriority(ev soundEvent) int {
 		return 4 // critical survival/dodge/ultimate cues
 	case evKill, evHeavyHit, evStageClear, evVictory, evDefeat, evChoose:
 		return 3
-	case evDash, evSlash1, evSlash2, evSlash3, evCut, evBow, evCrossbow, evCast, evChakram:
+	case evDash, evSlash1, evSlash2, evSlash3, evCut, evBow, evCrossbow, evCast, evChakram, evCrit:
 		return 2
 	default:
 		return 1 // ordinary hit / slow shimmer / menu
@@ -62,6 +62,8 @@ func voiceEventCap(ev soundEvent) int {
 	switch ev {
 	case evHit:
 		return 4
+	case evCrit:
+		return 3
 	case evCut, evCrossbow, evChakram, evWarnCharge:
 		return 3
 	case evBow, evCast, evSlash1, evSlash2, evSlash3, evKill:

@@ -238,7 +238,7 @@ func (w *world) queueCutWave(lv int) {
 	}
 	w.queueMechanicShot(projectile{
 		pos: p.pos.add(dir.scale(playerRadius + 12)), vel: dir.scale(cutWaveSpeed), radius: 13,
-		damage: scaledProcDamage(cutWaveBaseDamage[lv], s), life: 0.62, shape: projArrow,
+		damage: scaledProcDamage(cutWaveBaseDamage[lv], s), life: 0.62, shape: projSwordWave,
 		pierce: 2, cutBudget: -1, gainEnergy: false, primary: false, noProc: true,
 	})
 }
@@ -404,7 +404,7 @@ func (w *world) stepMech(dt float64) {
 		}
 		pos := w.player.pos
 		w.damageEnemiesInRadius(pos, quakeRadius, scaledProcDamage(quakeBaseDamage[lv], w.stats()))
-		w.addShockwave(pos, quakeRadius, 0.30, fxCyan)
+		w.addPlayerWave(pos, quakeRadius, 0.30, fxCyan, true, 2)
 	}
 	if processedQuakes > 0 {
 		w.events = append(w.events, evHeavyHit)

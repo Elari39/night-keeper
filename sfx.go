@@ -456,6 +456,8 @@ func (s *sounds) play(evs []soundEvent, muted bool) {
 		switch ev {
 		case evHit:
 			limit = 4
+		case evCrit:
+			limit = 3
 		case evHeavyHit, evCut, evKill, evChakram:
 			limit = 2
 		case evBow, evCrossbow, evCast:
@@ -487,6 +489,10 @@ func (s *sounds) play(evs []soundEvent, muted bool) {
 			snd, volume, speed = s.slash3, 0.82, 0.95+rndF()*0.06
 		case evHit:
 			snd, volume, speed = s.hit, 0.62, 0.92+rndF()*0.16
+		case evCrit:
+			// Reuse the metallic cut PCM pitched down for a heavier critical bite.
+			// Uses only the audio layer's own rndF (never world RNG streams).
+			snd, volume, speed = s.cut, 0.72, 0.78+rndF()*0.06
 		case evHeavyHit:
 			snd, volume, speed = s.heavyHit, 0.82, 0.94+rndF()*0.10
 		case evCut:

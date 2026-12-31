@@ -201,6 +201,14 @@ func fxUI(c fxColor) ui.Color {
 		return cViolet
 	case fxMist:
 		return ui.RGB(112, 170, 190)
+	case fxJade:
+		return ui.RGB(142, 228, 192) // #8EE4C0 wind-bell jade (distinct from spirit cyan)
+	case fxEmberCopper:
+		return ui.RGB(235, 142, 82) // #EB8E52 molten copper
+	case fxMoonSilver:
+		return ui.RGB(190, 214, 255) // #BED6FF moonlight silver-blue
+	case fxBronze:
+		return ui.RGB(214, 166, 94) // antique bronze for shields / bell membranes
 	default:
 		return cWhite
 	}
@@ -386,6 +394,7 @@ func (g *nightGame) drawScene(pt *ui.Painter, alpha float64) {
 		// information is never removed by an accessibility preference.
 		if !g.ui.reduced {
 			g.drawMotes(painter)
+			g.drawGroundWaves(painter)
 			g.drawShockwaves(painter)
 			g.drawTrails(painter)
 		}
@@ -1131,8 +1140,8 @@ func (g *nightGame) drawProjectiles(pt *ui.Painter, alpha float64) {
 	for i := range w.projectiles {
 		pr := &w.projectiles[i]
 		at := lerpVec(pr.prev, pr.pos, alpha)
-		prev := lerpVec(pr.prev, pr.pos, max(0, alpha-0.08))
 		if !pr.friendly {
+			prev := lerpVec(pr.prev, pr.pos, max(0, alpha-0.08))
 			pulse := g.battlePulse(7.0, float64(pr.id)*0.9)
 			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*1.25), ui.RGBA(176, 132, 255, 0.22))
 			glow(pt, at.x, at.y, pr.radius*3.2, cViolet, 0.32)
@@ -1153,84 +1162,218 @@ func (g *nightGame) drawProjectiles(pt *ui.Painter, alpha float64) {
 		}
 		ang := math.Atan2(pr.vel.y, pr.vel.x)
 		if pr.evolved {
-			strokeCircle(pt, at.x, at.y, pr.radius+3, 1.5, cGold.Alpha(0.74))
+			// Evolved marker uses four broken corner arcs instead of a closed circle
+			// so it never rounds off star or crescent silhouettes.
+			for k := 0; k < 4; k++ {
+				a := float64(k)*math.Pi/2 + math.Pi/4
+				strokeArc(pt, at.x, at.y, pr.radius+4, a-0.16, a+0.16, 2, cGold.Alpha(0.78))
+			}
 		}
 		switch pr.shape {
 		case projSunArrow:
+			drawDirectionalTrail(pt, at, pr.vel, 92, cGold, g.ui.reduced)
 			g.drawSunArrow(pt, at, ang, pr.radius)
 		case projArrow:
-			col := cCyan
-			length := 26.0 + pr.radius*0.8
-			if l := pr.vel.len(); l > 1e-6 {
-				tail := at.sub(pr.vel.scale(min(34, l*0.05) / l))
-				seg(pt, float32(tail.x), float32(tail.y), float32(at.x), float32(at.y), 10, ui.RGBA(4, 9, 22, 0.58))
+			// 风铃弓 arrows use wind-bell jade (#8EE4C0), never QTE spirit cyan.
+			col := ui.RGB(142, 228, 192)
+			drawDirectionalTrail(pt, at, pr.vel, 56, col, g.ui.reduced)
+			if !g.ui.reduced {
+				glow(pt, at.x, at.y, pr.radius*2.4, col, 0.30)
 			}
+			length := float32(28 + pr.radius*0.85)
+			tipX := length * 0.42
+			neckX := length * 0.10
+			barbY := length * 0.24
+			tailX := -length
+			tipCol := ui.RGB(206, 252, 226)
 			pt.Transform(ui.Rotation(float32(ang*180/math.Pi)), float32(at.x), float32(at.y), func() {
-				// Thin dark backing separates the silhouette from telegraph
-				// amber and fire bursts while the color still names the shot.
-				seg(pt, -float32(length), 0, float32(length*0.36), 0, 7.5, ui.RGBA(4, 9, 22, 0.72))
-				seg(pt, float32(length*0.36), 0, float32(length*0.08), -float32(length*0.20), 7.5, ui.RGBA(4, 9, 22, 0.72))
-				seg(pt, float32(length*0.36), 0, float32(length*0.08), float32(length*0.20), 7.5, ui.RGBA(4, 9, 22, 0.72))
-				fillCircle(pt, length*0.36, 0, 6.2, ui.RGBA(4, 9, 22, 0.78))
-				seg(pt, -float32(length), 0, float32(length*0.36), 0, 3.2, col)
-				seg(pt, float32(length*0.36), 0, float32(length*0.08), -float32(length*0.20), 3.2, cCream)
-				seg(pt, float32(length*0.36), 0, float32(length*0.08), float32(length*0.20), 3.2, cCream)
-				fillCircle(pt, length*0.36, 0, 3.4, cCream)
+				// Dark outline silhouette so the jade arrow reads over bright floor rings.
+				seg(pt, tailX, 0, tipX, 0, 8.2, skillBacking.Alpha(0.85))
+				seg(pt, tipX, 0, neckX, -barbY, 8.4, skillBacking.Alpha(0.85))
+				seg(pt, tipX, 0, neckX, barbY, 8.4, skillBacking.Alpha(0.85))
+				// Jade shaft + broad jade arrowhead (cream kept only as a hairline tip).
+				seg(pt, tailX, 0, tipX, 0, 4.2, col)
+				seg(pt, tipX, 0, neckX, -barbY, 5.2, col)
+				seg(pt, tipX, 0, neckX, barbY, 5.2, col)
+				seg(pt, tipX, 0, neckX*0.6, 0, 2.4, tipCol.Alpha(0.92))
+				// Wind-bell fletching feathers near the tail (three fanned barbs).
+				for f := range 2 {
+					s := float32(1 - 2*f)
+					seg(pt, tailX+2, 0, tailX+12, s*7.5, 3.4, col.Alpha(0.95))
+					seg(pt, tailX+5, 0, tailX+15, s*5.5, 2.4, tipCol.Alpha(0.85))
+				}
+				fillCircle(pt, float64(tipX), 0, 2.6, tipCol)
 			})
 		case projBolt:
-			col := ui.RGB(255, 206, 132)
-			glow(pt, at.x, at.y, 28, col, 0.42)
-			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*1.15), col.Alpha(0.30))
-			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*1.15+7), ui.RGBA(4, 9, 22, 0.62))
+			col := ui.RGB(255, 184, 86) // copper-molten gold
+			wMul := float32(1.0)
+			if pr.evolved {
+				wMul = 1.28 // 破阵 evolution: visibly wider heavy bolt
+			}
+			drawDirectionalTrail(pt, at, pr.vel, 78, col, g.ui.reduced)
+			if !g.ui.reduced {
+				glow(pt, at.x, at.y, float64(28*wMul), col, 0.38)
+			}
+			vaneCol := ui.RGB(218, 124, 62) // warm copper vanes (replaces spirit cyan)
+			tipX := float32(23) * wMul
+			neckX := float32(6) * wMul
+			barbY := float32(12.5) * wMul
+			tailX := float32(-24) * wMul
 			pt.Transform(ui.Rotation(float32(ang*180/math.Pi)), float32(at.x), float32(at.y), func() {
-				seg(pt, -22, 0, 18, 0, 9.5, ui.RGBA(4, 9, 22, 0.74))
-				seg(pt, 18, 0, 7, -8, 8.5, ui.RGBA(4, 9, 22, 0.74))
-				seg(pt, 18, 0, 7, 8, 8.5, ui.RGBA(4, 9, 22, 0.74))
-				fillCircle(pt, 18, 0, 6.5, ui.RGBA(4, 9, 22, 0.78))
-				seg(pt, -22, 0, 18, 0, 5, col)
-				seg(pt, 18, 0, 7, -8, 4, cCream)
-				seg(pt, 18, 0, 7, 8, 4, cCream)
-				seg(pt, -22, 0, -28, -7, 3, cCyan)
-				seg(pt, -22, 0, -28, 7, 3, cCyan)
+				seg(pt, tailX, 0, tipX, 0, 12*wMul, skillBacking.Alpha(0.88))
+				seg(pt, tipX, 0, neckX, -barbY, 11*wMul, skillBacking.Alpha(0.88))
+				seg(pt, tipX, 0, neckX, barbY, 11*wMul, skillBacking.Alpha(0.88))
+				// Heavy copper vanes flare wide at the tail so crossbow reads apart from bow.
+				seg(pt, tailX+3, 0, tailX-8*wMul, -float32(11)*wMul, 5.2*wMul, vaneCol)
+				seg(pt, tailX+3, 0, tailX-8*wMul, float32(11)*wMul, 5.2*wMul, vaneCol)
+				seg(pt, tailX+2, 0, tailX+10*wMul, -float32(9)*wMul, 4.2*wMul, vaneCol.Alpha(0.85))
+				seg(pt, tailX+2, 0, tailX+10*wMul, float32(9)*wMul, 4.2*wMul, vaneCol.Alpha(0.85))
+				// Chunky bolt shaft and broad copper-gold broadhead.
+				seg(pt, tailX, 0, tipX, 0, 7.2*wMul, col)
+				seg(pt, tipX, 0, neckX, -barbY, 8.2*wMul, col)
+				seg(pt, tipX, 0, neckX, barbY, 8.2*wMul, col)
+				seg(pt, tailX+4, 0, tipX-float32(2), 0, 2.8*wMul, ui.RGB(255, 232, 164))
+				fillCircle(pt, float64(tipX), 0, float64(3.4*wMul), ui.RGB(255, 240, 196))
 			})
+		case projOrb:
+			// 星火杖星火：固定的「紫罗兰外晕 + 暖金星核」四角星弹，不再因追踪变金圆球。
+			g.drawStaffOrb(pt, pr, at)
 		case projChakram:
-			spin := math.Atan2(pr.vel.y, pr.vel.x)
-			if pr.returning {
-				spin += math.Pi
+			// Real high-speed spin (no longer just pointing along velocity).
+			spin := pr.age * 16.0
+			if g.ui.reduced {
+				spin = -math.Pi / 2
 			}
-			col := cGold
+			col := ui.RGB(242, 212, 143) // outbound moon-gold
+			rimCol := ui.RGB(226, 234, 255)
 			if pr.returning {
-				col = cCyan
+				col = ui.RGB(226, 234, 255) // return moon-silver (never spirit cyan)
+				rimCol = ui.RGB(255, 226, 156)
 			}
+			drawDirectionalTrail(pt, at, pr.vel, 42, col, g.ui.reduced)
 			fade := clamp01(pr.life/0.22 + 0.35)
-			glow(pt, at.x, at.y, pr.radius*2.2, col, float32(0.32*fade))
+			if !g.ui.reduced {
+				glow(pt, at.x, at.y, pr.radius*2.0, col, float32(0.28*fade))
+			}
 			pt.Transform(ui.Rotation(float32(spin*180/math.Pi)), float32(at.x), float32(at.y), func() {
 				withArcPoints(0, 0, pr.radius, 0.35, math.Pi*1.65, func(pts [][2]float32) {
-					pt.StrokePolyline(pts, 10, ui.RGBA(4, 9, 22, float32(0.62*fade)))
-					pt.StrokePolyline(pts, 5, cCream.Alpha(float32(fade)))
+					pt.StrokePolyline(pts, 10, ui.RGBA(4, 9, 22, float32(0.64*fade)))
+					pt.StrokePolyline(pts, 5, col.Alpha(float32(fade)))
 				})
-				withArcPoints(0, 0, pr.radius*0.46, 0.35, math.Pi*1.65, func(pts [][2]float32) {
-					pt.StrokePolyline(pts, 7, ui.RGBA(4, 9, 22, float32(0.52*fade)))
-				})
-				strokeArc(pt, 0, 0, pr.radius*0.84, 0.35, math.Pi*1.65, 9, col.Alpha(float32(0.35*fade)))
-				fillCircle(pt, pr.radius*0.35, 0, 4, cCream.Alpha(float32(fade)))
-				strokeCircle(pt, 0, 0, pr.radius*1.23, 1.6, cCream.Alpha(float32(0.34*fade)))
+				// Three spinning rim notches make high-speed rotation legible.
+				for k := 0; k < 3; k++ {
+					a := 0.55 + float64(k)*2*math.Pi/3
+					p0 := skillPoint(vec{}, a, pr.radius*0.78)
+					p1 := skillPoint(vec{}, a, pr.radius*1.02)
+					seg(pt, float32(p0.x), float32(p0.y), float32(p1.x), float32(p1.y), 3, rimCol.Alpha(float32(0.88*fade)))
+				}
+				strokeArc(pt, 0, 0, pr.radius*0.84, 0.35, math.Pi*1.65, 4, rimCol.Alpha(float32(0.42*fade)))
+				strokeArc(pt, 0, 0, pr.radius*1.20, -0.4, 1.2, 1.8, rimCol.Alpha(float32(0.52*fade)))
+				fillCircle(pt, 0, 0, 3.4, cCream.Alpha(float32(fade)))
 			})
+		case projSwordWave:
+			// 剑澜刀波：弯月刀气弧 + 金色拖尾（不再是弓矢外形）。
+			drawDirectionalTrail(pt, at, pr.vel, 44, cGold, g.ui.reduced)
+			rWave := max(38.0, pr.radius*2.8)
+			center := skillPoint(at, ang+math.Pi, rWave*0.82)
+			drawTaperedArcRibbon(pt, center.x, center.y, rWave, ang-0.94, ang+0.94, 10.5, cGold, ui.RGB(255, 245, 206), 1, g.ui.reduced, false)
 		case projStar:
 			g.drawStarShot(pt, pr, at, ang)
 		default:
-			col := cCyan
-			if pr.homing {
-				col = cGold
-			}
-			glow(pt, at.x, at.y, pr.radius*2.9, col, 0.40)
-			seg(pt, float32(prev.x), float32(prev.y), float32(at.x), float32(at.y), float32(pr.radius*0.9), col.Alpha(0.30))
-			fillCircle(pt, at.x, at.y, pr.radius*0.94, ui.RGBA(4, 9, 22, 0.66))
-			strokeCircle(pt, at.x, at.y, pr.radius*0.86, 1.8, col.Alpha(0.78))
-			fillCircle(pt, at.x, at.y, pr.radius*0.64, col)
-			fillCircle(pt, at.x, at.y, pr.radius*0.30, cCream)
+			glow(pt, at.x, at.y, pr.radius*2.6, cGold, 0.34)
+			fillCircle(pt, at.x, at.y, pr.radius*0.90, ui.RGBA(4, 9, 22, 0.7))
+			strokeCircle(pt, at.x, at.y, pr.radius*0.84, 1.8, cGold.Alpha(0.85))
+			fillCircle(pt, at.x, at.y, pr.radius*0.5, cCream)
 		}
 	}
+}
+
+// drawDirectionalTrail paints a tapered three-layer tail opposite velocity.
+// Its length is an explicit visual pixel budget rather than one sub-step lerp,
+// so fast arrows and bolts always have a readable wake.
+func drawDirectionalTrail(pt *ui.Painter, at, vel vec, length float64, col ui.Color, reduced bool) {
+	l := vel.len()
+	if l < 1e-6 {
+		return
+	}
+	d := vel.scale(1 / l)
+	if reduced {
+		length *= 0.5
+	}
+	// One monotonic comet wake from head (t=0) to tail (t=1): width and alpha both
+	// taper cleanly. A dark backing pass drawn first keeps the wake legible over
+	// bright mist, lanterns and floor patterns without using spirit cyan.
+	n := 8
+	if reduced {
+		n = 5
+	}
+	for s := range n {
+		t0 := float64(s) / float64(n)
+		t1 := float64(s+1) / float64(n)
+		p0 := at.sub(d.scale(length * t0))
+		p1 := at.sub(d.scale(length * t1))
+		tm := (t0 + t1) * 0.5
+		w := float32(7.2 * (1 - tm*0.88))
+		a := float32(0.48 * (1 - tm*0.86))
+		seg(pt, float32(p0.x), float32(p0.y), float32(p1.x), float32(p1.y), max(1.4, w+4.5), skillBacking.Alpha(a*1.15))
+	}
+	for s := range n {
+		t0 := float64(s) / float64(n)
+		t1 := float64(s+1) / float64(n)
+		p0 := at.sub(d.scale(length * t0))
+		p1 := at.sub(d.scale(length * t1))
+		tm := (t0 + t1) * 0.5
+		w := float32(6.2 * (1 - tm*0.92))
+		a := float32(0.64 * (1 - tm*0.85))
+		seg(pt, float32(p0.x), float32(p0.y), float32(p1.x), float32(p1.y), max(0.9, w), col.Alpha(a))
+	}
+}
+
+// drawStaffOrb renders the Staff's homing starfire: violet outer glow, dark seat,
+// rotating four-point star flare, warm gold heart and a string of trailing sparks.
+func (g *nightGame) drawStaffOrb(pt *ui.Painter, pr *projectile, at vec) {
+	vr := max(pr.radius*1.38, 13.0)
+	violet := ui.RGB(164, 108, 255)
+	gold := ui.RGB(255, 204, 106)
+	dir := vec{1, 0}
+	if l := pr.vel.len(); l > 1e-6 {
+		dir = pr.vel.scale(1 / l)
+	}
+	if !g.ui.reduced {
+		// Trailing violet-gold star beads shrink toward the tail.
+		for i := 0; i < 3; i++ {
+			f := float64(i)
+			p := at.sub(dir.scale(vr*1.1 + f*vr*0.95))
+			rad := vr * (0.42 - 0.10*f)
+			fillCircle(pt, p.x, p.y, rad, violet.Alpha(float32(0.38-0.09*f)))
+			fillCircle(pt, p.x, p.y, rad*0.5, gold.Alpha(float32(0.72-0.16*f)))
+		}
+		glow(pt, at.x, at.y, vr*2.5, violet, 0.48)
+	}
+	ang := pr.age * 4.2
+	if g.ui.reduced {
+		ang = math.Pi / 4
+	}
+	fillCircle(pt, at.x, at.y, vr*0.72, skillBacking.Alpha(0.85))
+	// Four-point star flare outline (8 alternating outer/inner vertices via seg).
+	var ring [9][2]float32
+	for i := range 8 {
+		rad := vr * 1.45
+		if i%2 == 1 {
+			rad = vr * 0.52
+		}
+		p := skillPoint(at, ang+float64(i)*math.Pi/4, rad)
+		ring[i] = [2]float32{float32(p.x), float32(p.y)}
+	}
+	ring[8] = ring[0]
+	for i := range 8 {
+		p0, p1 := ring[i], ring[i+1]
+		seg(pt, p0[0], p0[1], p1[0], p1[1], 5.2, violet.Alpha(0.95))
+		seg(pt, p0[0], p0[1], p1[0], p1[1], 2.0, ui.RGB(214, 184, 255).Alpha(0.92))
+	}
+	fillCircle(pt, at.x, at.y, vr*0.56, violet)
+	fillCircle(pt, at.x, at.y, vr*0.40, gold)
+	fillCircle(pt, at.x, at.y, vr*0.20, ui.RGB(255, 244, 206))
 }
 
 func (g *nightGame) drawTrails(pt *ui.Painter) {
@@ -1345,11 +1488,16 @@ func (g *nightGame) drawSlashArc(pt *ui.Painter, alpha float64) {
 	if opacity <= 0 {
 		return
 	}
-	drawBladeCrescent(pt, at, def, start, end, tp, float32(opacity), g.ui.reduced)
+	drawBladeCrescent(pt, at, def, pl.attackStep, start, end, tp, float32(opacity), g.ui.reduced)
 }
 
+// drawShockwaves paints full-circle rings only (hazards, QTE, shield memos).
+// Player ground shockwaves use broken perspective ellipses in drawGroundWaves.
 func (g *nightGame) drawShockwaves(pt *ui.Painter) {
 	for _, sw := range g.w.shockwaves {
+		if sw.ground {
+			continue
+		}
 		k := clamp01(sw.life / sw.maxLife)
 		col := fxUI(sw.color)
 		if sw.maxRadius > 120 {
@@ -1357,6 +1505,32 @@ func (g *nightGame) drawShockwaves(pt *ui.Painter) {
 		}
 		strokeCircle(pt, sw.pos.x, sw.pos.y, sw.radius, 3.5, col.Alpha(float32(0.65*k)))
 		strokeCircle(pt, sw.pos.x, sw.pos.y, sw.radius*0.92, 8, col.Alpha(float32(0.12*k)))
+	}
+}
+
+// drawGroundWaves renders player shockwaves as broken perspective ellipses on
+// the arena floor beneath actors. The broken outer arc and ground flattening
+// distinguish them instantly from closed circular hazard / warning rings.
+func (g *nightGame) drawGroundWaves(pt *ui.Painter) {
+	for _, sw := range g.w.shockwaves {
+		if !sw.ground {
+			continue
+		}
+		k := clamp01(sw.life / sw.maxLife)
+		col := fxUI(sw.color)
+		r := sw.radius
+		ry := r * 0.46
+		glow(pt, sw.pos.x, sw.pos.y, r*0.72, col, float32(0.10*k))
+		for side := 0; side < 2; side++ {
+			a0 := float64(side)*math.Pi + 0.24
+			a1 := float64(side+1)*math.Pi - 0.24
+			withEllipseArcPoints(sw.pos.x, sw.pos.y, r, ry, a0, a1, 16, func(pts [][2]float32) {
+				pt.StrokePolyline(pts, 7, col.Alpha(float32(0.13*k)))
+				pt.StrokePolyline(pts, 2.8, col.Alpha(float32(0.72*k)))
+			})
+		}
+		// Thin inner echo ring gives heavy waves a double-pulse feel.
+		strokeEllipse(pt, sw.pos.x, sw.pos.y, r*0.82, ry*0.82, 1.2, cCream.Alpha(float32(0.20*k)))
 	}
 }
 
@@ -1383,17 +1557,22 @@ func (g *nightGame) drawArcGhosts(pt *ui.Painter) {
 		end := base + def.halfArc*sign
 		r := def.reach * (0.98 + 0.055*(1-k))
 		mainCol, hotCol := cGold, cCream
+		wMul := 1.0
 		if def.heavy {
 			mainCol = ui.RGB(248, 149, 94)
+			wMul = 1.25
+		} else if gh.step == 2 {
+			wMul = 1.45
+			mainCol = ui.RGB(250, 206, 116)
 		}
-		strokeArc(pt, gh.pos.x, gh.pos.y, r, start, end, float32(12+5*(1-k)), mainCol.Alpha(float32(0.17*k*k)))
-		strokeArc(pt, gh.pos.x, gh.pos.y, r*0.93, start, end, 5, mainCol.Alpha(float32(0.23*k*k)))
+		strokeArc(pt, gh.pos.x, gh.pos.y, r, start, end, float32(12+5*(1-k))*float32(wMul), mainCol.Alpha(float32(0.17*k*k)))
+		strokeArc(pt, gh.pos.x, gh.pos.y, r*0.93, start, end, 5*float32(wMul), mainCol.Alpha(float32(0.23*k*k)))
 		strokeArc(pt, gh.pos.x, gh.pos.y, r*0.995, start, end, 2.4, hotCol.Alpha(float32(0.42*k*k)))
 	}
 }
 
-// drawImpacts paints an elongated star-flash aligned with each blow: a
-// white-hot core, a cross flare, diagonal shards and an expanding thin ring.
+// drawImpacts paints impact bursts by variant so crits, heavy blows, blade
+// finishers, shield guards and bell membranes never share one generic cross.
 func (g *nightGame) drawImpacts(pt *ui.Painter) {
 	for i := range g.w.impacts {
 		im := &g.w.impacts[i]
@@ -1403,6 +1582,23 @@ func (g *nightGame) drawImpacts(pt *ui.Painter) {
 			continue
 		}
 		col := fxUI(im.color)
+		switch im.variant {
+		case impactCrit:
+			g.drawCritImpact(pt, im, k, fade)
+			continue
+		case impactCleave:
+			g.drawCleaveImpact(pt, im, k, fade, col)
+			continue
+		case impactGuard:
+			g.drawGuardImpact(pt, im, k, fade)
+			continue
+		case impactShatter:
+			g.drawShatterImpact(pt, im, k, fade)
+			continue
+		case impactBell:
+			g.drawBellImpact(pt, im, k, fade)
+			continue
+		}
 		grow := 0.6 + 0.6*math.Sqrt(k)
 		length := im.size * grow
 
@@ -1418,19 +1614,33 @@ func (g *nightGame) drawImpacts(pt *ui.Painter) {
 
 		deg := fxAngleDeg(im.dir) + float32((k-0.35)*11)
 		cx, cy := float32(im.pos.x), float32(im.pos.y)
+		// Non-gold weapon palettes (jade bow, violet staff, moon-silver starling)
+		// keep a saturated colored core so cream/white never washes the tint out.
+		coreCol, hotCol := cCream, cWhite
+		coreW, hotW := 0.10, 0.055
+		if im.color != fxGold {
+			coreCol, hotCol = col.Alpha(0.95*fade), ui.RGB(236, 255, 248).Alpha(0.72*fade)
+			if im.color == fxViolet {
+				hotCol = ui.RGB(228, 204, 255).Alpha(0.78 * fade)
+			}
+			if im.color == fxMoonSilver {
+				hotCol = ui.RGB(232, 240, 255).Alpha(0.80 * fade)
+			}
+			coreW, hotW = 0.22, 0.11
+		}
 		pt.Transform(ui.Rotation(deg), cx, cy, func() {
 			long := float32(length)
 			edge := float32(0.42 + 0.42*k)
-			seg(pt, cx-long*1.36*edge, cy, cx+long*1.36*edge, cy, float32(im.size*0.24), col.Alpha(0.48*fade))
-			seg(pt, cx-long*edge, cy, cx+long*edge, cy, float32(im.size*0.10)+1.2, cCream.Alpha(0.92*fade))
-			seg(pt, cx-long*0.58*edge, cy, cx+long*0.58*edge, cy, float32(im.size*0.055)+0.8, cWhite.Alpha(0.94*fade))
+			seg(pt, cx-long*1.36*edge, cy, cx+long*1.36*edge, cy, float32(im.size*0.28), col.Alpha(0.56*fade))
+			seg(pt, cx-long*edge, cy, cx+long*edge, cy, float32(im.size*coreW)+1.2, coreCol.Alpha(0.92*fade))
+			seg(pt, cx-long*0.58*edge, cy, cx+long*0.58*edge, cy, float32(im.size*hotW)+0.8, hotCol.Alpha(0.88*fade))
 
 			plen := float32(length * 0.36)
 			if im.heavy {
 				plen = float32(length * 0.56)
 			}
 			seg(pt, cx, cy-plen*edge, cx, cy+plen*edge, float32(im.size*0.12)+1, col.Alpha(0.78*fade))
-			seg(pt, cx, cy-plen*0.56*edge, cx, cy+plen*0.56*edge, float32(im.size*0.05)+0.7, cWhite.Alpha(0.8*fade))
+			seg(pt, cx, cy-plen*0.56*edge, cx, cy+plen*0.56*edge, float32(im.size*0.05)+0.7, coreCol.Alpha(0.8*fade))
 
 			rays := 4
 			if im.heavy {
@@ -1445,6 +1655,164 @@ func (g *nightGame) drawImpacts(pt *ui.Painter) {
 			}
 		})
 		fillCircle(pt, im.pos.x, im.pos.y, im.size*(0.14+0.18*float64(fade)), cWhite.Alpha(0.84*fade))
+	}
+}
+
+// drawTaperedRay strokes three nested line segments to fake a sharp pointed ray
+// without allocating a ui.Path per burst.
+func drawTaperedRay(pt *ui.Painter, cx, cy, angleDeg, r0, r1, wMax float64, col ui.Color) {
+	rad := angleDeg * math.Pi / 180
+	cs, sn := math.Cos(rad), math.Sin(rad)
+	segLen := r1 - r0
+	for s := 0; s < 3; s++ {
+		a := r0 + segLen*(float64(s)/3*0.72)
+		b := a + segLen*0.5
+		w := float32(wMax * (1 - float64(s)*0.30))
+		seg(pt, float32(cx+cs*a), float32(cy+sn*a), float32(cx+cs*b), float32(cy+sn*b), w, col)
+	}
+}
+
+func (g *nightGame) drawCritImpact(pt *ui.Painter, im *impactFX, k float64, fade float32) {
+	// Razor-sharp four-point star aligned with the blow + gold diamond core.
+	// Palette matches popupCrit (255,228,158) so text and burst read as one event.
+	critCol := ui.RGB(255, 228, 158)
+	base := fxAngleDeg(im.dir)
+	grow := 0.55 + 0.85*math.Sqrt(k)
+	length := im.size * 1.55 * grow
+	if !g.ui.reduced {
+		glow(pt, im.pos.x, im.pos.y, im.size*1.9, critCol, float32(0.42)*fade*fade)
+	}
+	strokeCircle(pt, im.pos.x, im.pos.y, im.size*(0.4+1.2*k), float32(2.2*(1-k)+0.6), critCol.Alpha(0.5*float32(1-k)))
+	deg := float64(base) - 18 + (k * 16) // slight angular snap over its life
+	for i := 0; i < 4; i++ {
+		a := deg + float64(i)*90
+		drawTaperedRay(pt, im.pos.x, im.pos.y, a, length*0.08, length*(1.0-0.12*float64(i%2)), 9, critCol.Alpha(0.85*fade))
+		drawTaperedRay(pt, im.pos.x, im.pos.y, a, length*0.05, length*0.78, 3.2, cWhite.Alpha(0.95*fade))
+	}
+	// Four short diagonal gold ticks for crit uniqueness even in reduced mode.
+	for i := 0; i < 4; i++ {
+		a := deg + 45 + float64(i)*90
+		p0 := skillPoint(im.pos, a*math.Pi/180, length*0.62)
+		p1 := skillPoint(im.pos, a*math.Pi/180, length*0.88)
+		skillSegment(pt, p0, p1, 3, ui.RGB(255, 208, 110).Alpha(0.85*fade))
+	}
+	// Inner diamond flare (2-point seg edges, no stroke masks).
+	r := float32(im.size * 0.34 * (1 - 0.4*k))
+	x, y := float32(im.pos.x), float32(im.pos.y)
+	var diamond [4][2]float32
+	diamond[0] = [2]float32{x, y - r}
+	diamond[1] = [2]float32{x + r, y}
+	diamond[2] = [2]float32{x, y + r}
+	diamond[3] = [2]float32{x - r, y}
+	for i := range 4 {
+		p0, p1 := diamond[i], diamond[(i+1)%4]
+		seg(pt, p0[0], p0[1], p1[0], p1[1], 2, cCream.Alpha(0.9*fade))
+	}
+	fillCircle(pt, im.pos.x, im.pos.y, im.size*0.18, cWhite.Alpha(0.95*fade))
+}
+
+func (g *nightGame) drawCleaveImpact(pt *ui.Painter, im *impactFX, k float64, fade float32, col ui.Color) {
+	// Crossed tapered slash cuts ("X" of two crescent cut lines) oriented along dir,
+	// built from 2-point seg capsules so width tapers to razor tips at both ends.
+	base := math.Atan2(im.dir.y, im.dir.x)
+	grow := 0.75 + 0.45*math.Sqrt(k)
+	halfLen := im.size * 1.15 * grow
+	maxW := im.size * (0.28 - 0.10*k)
+	if !g.ui.reduced {
+		glow(pt, im.pos.x, im.pos.y, im.size*(1.15+0.5*k), col, float32(0.32)*fade*fade)
+	}
+	for side := range 2 {
+		s := 1.0 - 2.0*float64(side)
+		a := base + s*0.64 // crossed cuts ±37° off the strike direction
+		ux, uy := math.Cos(a), math.Sin(a)
+		const n = 8
+		for i := range n {
+			t0 := float64(i) / n
+			t1 := float64(i+1) / n
+			tm := (t0 + t1) * 0.5
+			// Skew peak toward the outer end so each cut sweeps like a blade.
+			prof := math.Sin(math.Pi * math.Pow(tm, 0.8))
+			w := float32(maxW*prof) + 0.8
+			d0 := -halfLen + 2*halfLen*t0
+			d1 := -halfLen + 2*halfLen*t1
+			seg(pt,
+				float32(im.pos.x+ux*d0), float32(im.pos.y+uy*d0),
+				float32(im.pos.x+ux*d1), float32(im.pos.y+uy*d1),
+				w, col.Alpha(0.92*fade))
+			if w > 2.5 {
+				seg(pt,
+					float32(im.pos.x+ux*d0), float32(im.pos.y+uy*d0),
+					float32(im.pos.x+ux*d1), float32(im.pos.y+uy*d1),
+					w*0.36, ui.RGB(255, 246, 214).Alpha(0.88*fade))
+			}
+		}
+	}
+	fillCircle(pt, im.pos.x, im.pos.y, im.size*(0.13+0.07*(1-k)), cCream.Alpha(0.88*fade))
+}
+
+func (g *nightGame) drawGuardImpact(pt *ui.Painter, im *impactFX, k float64, fade float32) {
+	// Bronze shield facet facing the attacker (-im.dir): curved deflection rim plus
+	// a hexagonal bronze shield outline and two metallic ricochet glints.
+	bronze := ui.RGB(232, 178, 96)
+	hiBronze := ui.RGB(255, 226, 158)
+	ang := math.Atan2(-im.dir.y, -im.dir.x) // points back toward attacker
+	r := im.size * (0.72 + 0.20*k)
+	if !g.ui.reduced {
+		glow(pt, im.pos.x, im.pos.y, im.size*1.3, bronze, float32(0.22)*fade)
+	}
+	// Curved bronze wall arc on the attacker's side of the contact point.
+	cx := im.pos.x + math.Cos(ang)*im.size*0.25
+	cy := im.pos.y + math.Sin(ang)*im.size*0.25
+	strokeArc(pt, cx, cy, r, ang-1.05, ang+1.05, 6.5, bronze.Alpha(0.42*fade))
+	strokeArc(pt, cx, cy, r, ang-1.05, ang+1.05, 3.4, bronze.Alpha(0.96*fade))
+	// Hexagonal shield plate outline rotated to present a flat face to the attacker.
+	plateR := im.size * (0.85 + 0.18*k)
+	var hex [6][2]float32
+	for i := range 6 {
+		a := ang + math.Pi/6 + float64(i)*math.Pi/3
+		hex[i] = [2]float32{float32(im.pos.x + plateR*math.Cos(a)), float32(im.pos.y + plateR*math.Sin(a))}
+	}
+	for i := range 6 {
+		p0, p1 := hex[i], hex[(i+1)%6]
+		seg(pt, p0[0], p0[1], p1[0], p1[1], 2.6, bronze.Alpha(0.86*fade))
+	}
+	// Metallic ricochet ticks tangent to the shield face.
+	perp := ang + math.Pi/2
+	for _, s := range [2]float64{-1, 1} {
+		p0 := im.pos.add(vec{math.Cos(perp), math.Sin(perp)}.scale(s * im.size * 0.30))
+		dirA := perp + s*0.45
+		p1 := p0.add(vec{math.Cos(dirA), math.Sin(dirA)}.scale(im.size * 0.55))
+		skillSegment(pt, p0, p1, 2.8, hiBronze.Alpha(0.92*fade))
+	}
+}
+
+func (g *nightGame) drawShatterImpact(pt *ui.Painter, im *impactFX, k float64, fade float32) {
+	// Shattered guard ring: expanding broken gold arcs and six outward wedge lines.
+	gold := ui.RGB(250, 204, 112)
+	r := im.size * (0.35 + 1.35*k)
+	for s := 0; s < 6; s++ {
+		a0 := float64(s)*math.Pi/3 + 0.12 + k*0.2
+		strokeArc(pt, im.pos.x, im.pos.y, r, a0, a0+0.58, 4.2, gold.Alpha(0.90*fade))
+		a := float64(s)*math.Pi/3 + 0.5
+		p0 := skillPoint(im.pos, a, r*0.85)
+		p1 := skillPoint(im.pos, a, r*1.42)
+		skillSegment(pt, p0, p1, 3.2, cCream.Alpha(0.88*fade))
+	}
+	fillCircle(pt, im.pos.x, im.pos.y, im.size*0.18, gold.Alpha(0.9*fade))
+}
+
+func (g *nightGame) drawBellImpact(pt *ui.Painter, im *impactFX, k float64, fade float32) {
+	// Bell-membrane reduction: warm bronze chime ripple (two concentric rings and
+	// three tiny bell-sound ticks), deliberately quieter than real damage bursts.
+	bronze := ui.RGB(238, 180, 94)
+	r1 := im.size * (0.5 + 0.85*k)
+	strokeCircle(pt, im.pos.x, im.pos.y, r1, 3.0, bronze.Alpha(0.85*fade))
+	strokeCircle(pt, im.pos.x, im.pos.y, r1*0.66, 2.0, bronze.Alpha(0.62*fade))
+	for i := 0; i < 3; i++ {
+		a := -math.Pi/2 + (float64(i)-1)*0.55
+		p0 := skillPoint(im.pos, a, r1+3)
+		p1 := skillPoint(im.pos, a, r1+10)
+		skillSegment(pt, p0, p1, 2.4, bronze.Alpha(0.85*fade))
 	}
 }
 
@@ -1470,8 +1838,22 @@ func (g *nightGame) drawParticles(pt *ui.Painter) {
 				float32(pa.size*k+0.6), col.Alpha(float32(0.92*k)))
 			fillCircle(pt, pa.pos.x, pa.pos.y, pa.size*0.62*k+0.3, cWhite.Alpha(float32(0.86*k)))
 		case partEmber:
-			glow(pt, pa.pos.x, pa.pos.y, pa.size*4.2, col, float32(0.24*k))
+			// Two flat circles instead of a per-ember radial gradient cut fill cost.
+			fillCircle(pt, pa.pos.x, pa.pos.y, pa.size*2.0, col.Alpha(float32(0.14*k)))
 			fillCircle(pt, pa.pos.x, pa.pos.y, pa.size*(0.4+0.6*k), col.Alpha(float32(0.82*min(1, k*1.5))))
+		case partShard:
+			// Tumbling triangular shard drawn with three 2-point GPU segments.
+			var tri [3][2]float32
+			r := pa.size * (0.5 + 0.5*k)
+			for v := range 3 {
+				a := pa.rot + float64(v)*2*math.Pi/3
+				tri[v] = [2]float32{float32(pa.pos.x + r*math.Cos(a)), float32(pa.pos.y + r*math.Sin(a))}
+			}
+			for v := range 3 {
+				p0, p1 := tri[v], tri[(v+1)%3]
+				seg(pt, p0[0], p0[1], p1[0], p1[1], 3.0*float32(0.4+0.6*k), col.Alpha(float32(0.88*k)))
+				seg(pt, p0[0], p0[1], p1[0], p1[1], 1.1*float32(0.4+0.6*k), cCream.Alpha(float32(0.55*k)))
+			}
 		default:
 			fillCircle(pt, pa.pos.x, pa.pos.y, pa.size*(0.6+0.4*k), col.Alpha(float32(0.90*k)))
 		}
@@ -1596,9 +1978,13 @@ func (g *nightGame) drawPopupAccent(pt *ui.Painter, pu popup, age float64, alpha
 			ca, sa := float32(math.Cos(angle)), float32(math.Sin(angle))
 			seg(pt, x+ca*inner, y+sa*inner, x+ca*outer, y+sa*outer, 3.0, ui.RGBA(255, 222, 144, 0.80*fade))
 		}
-		pt.StrokePolyline([][2]float32{
-			{x - 18, y - 17}, {x + 18, y - 17}, {x + 18, y + 17}, {x - 18, y + 17}, {x - 18, y - 17},
-		}, 1.4, ui.RGBA(255, 206, 124, 0.36*fade))
+		var box [5][2]float32
+		box[0] = [2]float32{x - 18, y - 17}
+		box[1] = [2]float32{x + 18, y - 17}
+		box[2] = [2]float32{x + 18, y + 17}
+		box[3] = [2]float32{x - 18, y + 17}
+		box[4] = box[0]
+		pt.StrokePolyline(box[:], 1.4, ui.RGBA(255, 206, 124, 0.36*fade))
 		return
 	}
 	exp := clamp01(age / 0.34)

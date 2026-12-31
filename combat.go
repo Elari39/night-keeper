@@ -306,7 +306,7 @@ func (w *world) firePrimary(dir vec) {
 			// bow keeps its fast, direct feel and stays distinct from staff.
 			homing: true, homingRange: 520, turnRate: 2.2,
 		})
-		w.addDirectedParticles(origin, dir, fxCyan, 3, 130, 0.4, 2)
+		w.addDirectedParticles(origin, dir, fxJade, 4, 150, 0.4, 2.2)
 		w.events = append(w.events, evBow)
 	case weaponCrossbow:
 		shotMul, forceCrit := w.consumePrimaryBuffs()
@@ -318,7 +318,7 @@ func (w *world) firePrimary(dir vec) {
 			knock: 70, stun: 0.20, interrupt: true, gainEnergy: true,
 		})
 		w.addDirectedParticles(origin, dir, fxGold, 5, 170, 0.5, 3)
-		w.addKick(dir.scale(-1), 2.0)
+		w.addKick(dir.scale(-1), 1.2)
 		w.events = append(w.events, evCrossbow)
 	case weaponStaff:
 		shotMul, forceCrit := w.consumePrimaryBuffs()
@@ -332,6 +332,7 @@ func (w *world) firePrimary(dir vec) {
 			splashRadius: 50 * s.primaryRangeMul, splashFrac: 0.5,
 		})
 		w.addParticles(origin, fxViolet, 4, 110, 2.2)
+		w.addSparks(origin, dir, fxGold, 3, 260, 0.6, 13)
 		w.events = append(w.events, evCast)
 	case weaponChakram:
 		active := 0
@@ -376,6 +377,12 @@ func (w *world) resolveSlash() {
 		knock *= 1.25
 	}
 
+	slashFX := hitFXBlade
+	if w.loadout.weapon == weaponGreatsword {
+		slashFX = hitFXGreatsword
+	} else if p.attackStep == len(slashDefs)-1 {
+		slashFX = hitFXBladeFinisher
+	}
 	hitAny := false
 	for i := range w.enemies {
 		e := &w.enemies[i]
@@ -396,18 +403,15 @@ func (w *world) resolveSlash() {
 		p.attackHitEnemies[e.id] = struct{}{}
 		hitAny = true
 		dir := aimAt(p.pos, e.pos, p.attackDir)
-		center := e.pos
 		tdmg := dmg
 		if pierceLv > 0 && e.hp*2 > e.maxHP {
 			tdmg = max(1, int(math.Round(float64(tdmg)*pierceCritHighHPMul(pierceLv))))
 		}
-		w.hitEnemyWithFeedback(e, tdmg, dir, knock, stun, def.interrupt, true, hitFeedback{crit: crit, primary: true, bypassGuard: bypass})
-		if def.heavy {
-			w.addImpact(center, dir, true, fxGold)
-			w.addSparks(center, dir, fxGold, 6, 500, 0.95, 25)
-			w.addEmbers(center, fxCream, 3, 95, 3.2)
-			w.addKick(dir, 2.6)
-		}
+		// Heavy swing sparks/impacts/kick are unified inside hitEnemyWithFeedback
+		// via hitFXGreatsword so one blow never stacks duplicate bursts.
+		w.hitEnemyWithFeedback(e, tdmg, dir, knock, stun, def.interrupt, true, hitFeedback{
+			crit: crit, primary: true, bypassGuard: bypass, fxKind: slashFX,
+		})
 		if w.state != stateBattle {
 			return
 		}
@@ -439,7 +443,7 @@ func (w *world) resolveSlash() {
 				cutDir := d.norm()
 				w.addDirectedParticles(pr.pos, cutDir, fxCyan, 4, 150, 0.9, 3)
 				w.addSparks(pr.pos, cutDir, fxCyan, 4, 330, 0.8, 16)
-				w.addImpact(pr.pos, cutDir, false, fxCyan)
+				w.addImpactStyled(pr.pos, cutDir, 20, 0.16, false, fxCyan, impactCleave, 2)
 			}
 		}
 		if !cut {
@@ -517,11 +521,9 @@ func (w *world) tryUltimate(dir vec) {
 			}
 			hitAny = true
 			hitDir := aimAt(p.pos, e.pos, vec{1, 0})
-			center := e.pos
-			w.hitEnemyWithFeedback(e, dmg, hitDir, knock, 0.8, true, false, hitFeedback{crit: crit, ultCast: castID})
-			w.addImpact(center, hitDir, true, fxGold)
-			w.addSparks(center, hitDir, fxCream, 6, 540, 0.95, 26)
-			w.addEmbers(center, fxGold, 4, 105, 3.4)
+			w.hitEnemyWithFeedback(e, dmg, hitDir, knock, 0.8, true, false, hitFeedback{
+				crit: crit, ultCast: castID, fxKind: hitFXUltBurst,
+			})
 		}
 		n := 0
 		for i := range w.projectiles {
@@ -540,9 +542,9 @@ func (w *world) tryUltimate(dir vec) {
 		}
 		clear(w.projectiles[n:])
 		w.projectiles = w.projectiles[:n]
-		w.addShockwave(p.pos, radius, 0.38, fxGold)
-		w.addShockwave(p.pos, radius*0.62, 0.24, fxCyan)
-		w.addBurstFX(p.pos, radius, 0.58, fxGold)
+		w.addPlayerWave(p.pos, radius, 0.38, fxGold, true, 3)
+		w.addPlayerWave(p.pos, radius*0.62, 0.24, fxEmberCopper, true, 3)
+		w.addBurstFXStyle(p.pos, radius, 0.58, fxGold, burstSword)
 		w.addParticles(p.pos, fxGold, 22, 280, 4.5)
 		w.addSparks(p.pos, vec{1, 0}, fxGold, 16, 690, math.Pi, 30)
 		w.addEmbers(p.pos, fxCream, 12, 120, 3.6)
@@ -570,7 +572,7 @@ func (w *world) tryUltimate(dir vec) {
 			life: 1.15, shape: projSunArrow, pierce: -1, cutBudget: sunArrowCutBudget,
 			knock: knock, stun: 0.5, interrupt: true,
 		})
-		w.addShockwave(p.pos, 95*s.ultSizeMul, 0.25, fxGold)
+		w.addPlayerWave(p.pos, 95*s.ultSizeMul, 0.25, fxGold, true, 3)
 		w.addParticles(origin, fxGold, 14, 220, 3.6)
 		w.addPopup(vec{p.pos.x, p.pos.y - 58}, "贯日！", popGold)
 		p.invuln = max(p.invuln, 0.35)
@@ -592,11 +594,12 @@ func (w *world) tryUltimate(dir vec) {
 				pierce: -1, knock: 90, stun: 0.20, interrupt: false,
 			})
 		}
-		w.addShockwave(p.pos, 150*s.ultSizeMul, 0.35, fxCyan)
-		w.addBurstFX(p.pos, 170*s.ultSizeMul, 0.50, fxCyan)
-		w.addParticles(p.pos, fxViolet, 20, 250, 4.0)
-		w.addSparks(p.pos, vec{1, 0}, fxCyan, 12, 580, math.Pi, 24)
-		w.addPopup(vec{p.pos.x, p.pos.y - 58}, "星环！", popCyan)
+		w.addPlayerWave(p.pos, 150*s.ultSizeMul, 0.35, fxViolet, true, 3)
+		w.addBurstFXStyle(p.pos, 170*s.ultSizeMul, 0.50, fxViolet, burstStarRing)
+		w.addParticles(p.pos, fxViolet, 14, 250, 4.0)
+		w.addSparks(p.pos, vec{1, 0}, fxGold, 12, 580, math.Pi, 24)
+		w.addEmbers(p.pos, fxViolet, 6, 120, 3.0)
+		w.addPopup(vec{p.pos.x, p.pos.y - 58}, "星环！", popViolet)
 		p.invuln = max(p.invuln, 0.35)
 		w.shake = max(w.shake, 12)
 		w.beginHitstop(3)

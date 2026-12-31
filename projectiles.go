@@ -12,6 +12,9 @@ const (
 	projChakram
 	projSunArrow
 	projStar
+	// projSwordWave is appended after projStar so legacy shape IDs never shift.
+	// 剑澜刀波 uses a crescent blade wave silhouette instead of a bow arrow.
+	projSwordWave
 )
 
 // projectile is shared by enemy bullets and the keeper's weapons. Friendly
@@ -283,14 +286,18 @@ func (w *world) resolveFriendlyProjectile(index int, dead []bool) {
 		}
 		splashRadius := pr.splashRadius
 		splashDamage := max(1, int(math.Round(float64(dmg)*pr.splashFrac)))
+		fxKind := projectileHitFXKind(pr)
 		w.hitEnemyWithFeedback(e, dmg, dir, pr.knock, pr.stun, pr.interrupt, pr.gainEnergy, hitFeedback{
 			crit:        pr.crit,
 			primary:     primary,
 			noProc:      pr.noProc,
 			bypassGuard: primary && pr.crit && w.levels[upPierceCrit] > 0,
 			ultCast:     pr.ultCast,
+			fxKind:      fxKind,
 		})
-		w.projectileImpactFX(pr.shape, center, dir)
+		// Rhythm (hitstop/shake) stays exactly where legacy projectileImpactFX had it,
+		// while visual sparks/impacts are unified in hitEnemyWithFeedback.
+		w.projectileImpactRhythm(pr.shape)
 		if splashRadius > 0 {
 			for si := 0; si < len(w.enemies); si++ {
 				other := &w.enemies[si]
@@ -302,11 +309,12 @@ func (w *world) resolveFriendlyProjectile(index int, dead []bool) {
 				}
 				pr.markHit(other.id)
 				sdir := aimAt(center, other.pos, dir)
-				scenter := other.pos
-				w.hitEnemy(other, splashDamage, sdir, 40, 0.10, false, false)
-				w.addDirectedParticles(scenter, sdir, fxViolet, 3, 150, 0.5, 3)
+				w.hitEnemyWithFeedback(other, splashDamage, sdir, 40, 0.10, false, false, hitFeedback{
+					fxKind: hitFXStaff, splashSub: true, noProc: false,
+				})
 			}
-			w.addShockwave(center, splashRadius, 0.20, fxViolet)
+			// Ground wave uses the real splashRadius (燎天 evolution enlarges both).
+			w.addPlayerWave(center, splashRadius, 0.26, fxViolet, true, 2)
 		}
 		if pr.pierce >= 0 {
 			if pr.pierce == 0 {
@@ -318,30 +326,49 @@ func (w *world) resolveFriendlyProjectile(index int, dead []bool) {
 	}
 }
 
-func (w *world) projectileImpactFX(shape projectileShape, at, dir vec) {
+// projectileHitFXKind maps a friendly projectile to its weapon hit palette.
+// Star projectiles are separated by role (ultimate star-ring, homing starling
+// passive, star-splash rune) so they never share an indistinguishable look.
+func projectileHitFXKind(pr *projectile) hitFXKind {
+	switch pr.shape {
+	case projArrow:
+		return hitFXBow
+	case projBolt:
+		return hitFXCrossbow
+	case projOrb:
+		return hitFXStaff
+	case projChakram:
+		if pr.returning {
+			return hitFXChakramReturn
+		}
+		return hitFXChakramOut
+	case projSunArrow:
+		return hitFXSunArrow
+	case projStar:
+		if pr.ultCast != 0 {
+			return hitFXStarRing
+		}
+		if pr.homing {
+			return hitFXStarling
+		}
+		return hitFXStarSplash
+	case projSwordWave:
+		return hitFXSwordWave
+	default:
+		return hitFXGeneric
+	}
+}
+
+// projectileImpactRhythm preserves the exact hitstop and shake pulses that used
+// to live in projectileImpactFX for crossbow bolts and piercing sun arrows.
+// Ordinary bow/staff/chakram hits intentionally keep zero global hitstop.
+func (w *world) projectileImpactRhythm(shape projectileShape) {
 	switch shape {
 	case projSunArrow:
-		w.addSparks(at, dir, fxCream, 12, 600, 1.2, 26)
-		w.addEmbers(at, fxGold, 7, 110, 3.4)
-		w.addImpact(at, dir, true, fxGold)
 		w.beginHitstop(2)
 		w.shake = max(w.shake, 8)
 	case projBolt:
-		w.addSparks(at, dir, fxGold, 7, 460, 1.0, 22)
-		w.addImpact(at, dir, true, fxGold)
 		w.beginHitstop(2)
 		w.shake = max(w.shake, 5)
-	case projStar:
-		w.addParticles(at, fxCyan, 4, 170, 3)
-		w.addDirectedParticles(at, dir, fxViolet, 3, 150, 0.6, 3)
-	case projOrb:
-		w.addParticles(at, fxViolet, 4, 160, 2.8)
-		w.addSparks(at, dir, fxViolet, 3, 300, 0.7, 16)
-	case projChakram:
-		w.addDirectedParticles(at, dir, fxGold, 3, 170, 0.6, 3)
-		w.addSparks(at, dir, fxGold, 3, 300, 0.7, 16)
-	default:
-		w.addDirectedParticles(at, dir, fxCyan, 3, 150, 0.6, 3)
-		w.addSparks(at, dir, fxCyan, 3, 300, 0.7, 15)
 	}
 }
